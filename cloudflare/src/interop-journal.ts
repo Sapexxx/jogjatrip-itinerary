@@ -13,7 +13,7 @@ export type JournalState='IN_FLIGHT'|'SUCCEEDED'|'REJECTED'|'UNKNOWN';
 type Purpose='EXECUTE'|'RECONCILE';
 export type CheckoutIntent={
  customer:{name:string;phone:string;email?:string};consent:true;
- /** Trusted internal policy only; existing preparation route does not accept this option. */
+ /** Immutable explicit payment choice, only persisted after trusted server policy and capability validation. */
  paymentMode?:'simulated';
  items:{item:ServiceItem;expectedTotal:number}[];
  source:{kind:'cart'|'plan'|'package';id?:string};

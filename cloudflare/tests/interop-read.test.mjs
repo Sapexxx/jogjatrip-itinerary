@@ -217,3 +217,34 @@ test('I5 internal bridge refuses a checkout whose plan lock was lost or replaced
 test('I5 internal bridge is not imported by Worker routes or legacy orders',()=>{
  for(const name of ['index.ts','orders.ts','plans.ts','packages.ts'])assert.doesNotMatch(readFileSync(new URL('../src/'+name,import.meta.url),'utf8'),/from\s+['"][^'"]*interop-checkout-bridge/);
 });
+
+test('payment preparation: explicit server and customer opt-in, no silent fallback, no HOLD on unsupported provider',async t=>{
+ const f=await planSetup(t),remote=mockProvider('transport');
+ const input={...f.input,paymentMode:'simulated'};
+ await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true}).prepare(f.id,f.auth,input),e=>e.code==='PAYMENT_MODE_NOT_ALLOWED');
+ assert.equal(remote.calls.length,0);
+ await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true},{allowSimulatedPaymentPreparation:true}).prepare(f.id,f.auth,input),e=>e.code==='PAYMENT_CAPABILITY_NOT_READY');
+ assert.ok(remote.calls.every(c=>c.method==='GET'));assert.equal((await f.env.DB.prepare('SELECT order_lock FROM jt_plans WHERE id=?').bind(f.id).first()).order_lock,null);
+ assert.equal((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM jt_checkout_requests').first()).n,1);
+});
+test('payment alignment: paid prepare, authorized HOLD/CONFIRM, voucher and receipt read model; no duplicate inventory reduction',async t=>{
+ const f=await planSetup(t),remote=mockProvider('transport',2,{simulatedPayment:true});
+ const input={...f.input,paymentMode:'simulated'},gateway=createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true},{allowSimulatedPaymentPreparation:true});
+ const prepared=await gateway.prepare(f.id,f.auth,input);assert.equal(prepared.bookingPerformed,false);
+ assert.equal((await f.journal.loadCheckout(prepared.orderId,input.accessToken)).intent.paymentMode,'simulated');
+ assert.ok(remote.calls.every(c=>c.method==='GET'));assert.equal(remote.remaining(),2);
+ await assert.rejects(gateway.prepare(f.id,f.auth,f.input),e=>e.code==='IDEMPOTENCY_CONFLICT');
+ const env={...f.env,BOOKING_ENABLED:'true'},clock=()=>Date.parse('2026-12-01T03:00:00Z'),args=[f.id,f.auth,input.key,input.accessToken];
+ const bridge=createInternalCheckoutBridge(env,remote.fetcher,{now:clock,authorize:()=>true});
+ assert.equal((await bridge.hold(...args)).status,'AWAITING_CONFIRMATION');assert.equal(remote.remaining(),1);
+ const read=async()=> (await worker.fetch(new Request('https://fixture.test/api/interop/checkouts/'+prepared.orderId,{headers:{'X-Interop-Token':input.accessToken}}),f.env)).json();
+ assert.equal((await read()).paymentVerified,false);
+ assert.equal((await bridge.confirm(...args)).status,'CONFIRMED');assert.equal(remote.remaining(),1);
+ const data=await read();assert.equal(data.paymentMode,'simulated');assert.equal(data.paymentVerified,true);assert.equal(data.bookingsAtomic,false);assert.equal(data.items[0].paymentVerified,true);assert.match(data.items[0].voucher.code,/^V-/);
+ const c=remote.calls.find(x=>x.path.endsWith('/confirm'));assert.deepEqual(c.body,{payment:{method:'simulated',reference:'PAY-'+prepared.orderId,amount:10000}});
+ assert.equal((await bridge.confirm(...args)).status,'BLOCKED');assert.equal(remote.calls.filter(x=>x.method==='POST').length,2);assert.equal(remote.remaining(),1);
+});
+test('payment preparation health is disabled unless all three explicit gates are set and booking remains off',async t=>{
+ const f=await planSetup(t),health=async e=>(await (await worker.fetch(new Request('https://fixture.test/api/health'),e)).json()).simulatedPaymentPreparationEnabled;
+ assert.equal(await health(f.env),false);assert.equal(await health({...f.env,INTEROP_PREPARE_ENABLED:'true'}),false);assert.equal(await health({...f.env,INTEROP_PREPARE_ENABLED:'true',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true'}),true);assert.equal(await health({...f.env,INTEROP_PREPARE_ENABLED:'true',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true',BOOKING_ENABLED:'true'}),false);
+});

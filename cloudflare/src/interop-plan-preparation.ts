@@ -17,7 +17,7 @@ export class PreparationError extends Error {
  readonly status:number;readonly code:string;
  constructor(code:string,status=409){super(code);this.name='PreparationError';this.code=code;this.status=status}
 }
-type PreparedInput={approvedItems?:ServiceItem[];key:string;accessToken:string;consent:true;approvedTotal:number;customer:{name:string;phone:string;email?:string}};
+type PreparedInput={approvedItems?:ServiceItem[];key:string;accessToken:string;consent:true;approvedTotal:number;customer:{name:string;phone:string;email?:string};paymentMode?:'simulated'};
 // Compare only contract material fields, not browser display metadata.
 function material(item:ServiceItem){
  if(item?.type==='hotel')return [item.type,item.hotelId,item.roomId,item.checkIn,item.checkOut,item.guests];
@@ -35,7 +35,8 @@ export const preparationLockFor=async(key:string)=>'I5_'+await sha256(key);
 export function createInteropPlanPreparation(
  env:WorkerEnv,
  fetcher:(url:string,init:RequestInit)=>Promise<Response>,
- trustedPolicy:AdapterPolicy={}
+ trustedPolicy:AdapterPolicy={},
+ options:{allowSimulatedPaymentPreparation?:boolean}={}
 ){
  const journal=createInteropJournal(env.DB);
  return Object.freeze({
@@ -53,6 +54,7 @@ export function createInteropPlanPreparation(
    if(!input||typeof input.key!=='string'||typeof input.accessToken!=='string'||!keyPattern.test(input.key)||!tokenPattern.test(input.accessToken)||
       input.consent!==true||!Number.isSafeInteger(input.approvedTotal)||input.approvedTotal<0||!input.customer||typeof input.customer!=='object')
     throw new PreparationError('INVALID_CHECKOUT_INPUT',400);
+   if(input.paymentMode!==undefined&&(input.paymentMode!=='simulated'||options.allowSimulatedPaymentPreparation!==true))throw new PreparationError('PAYMENT_MODE_NOT_ALLOWED',409);
    // Original key/token lets the owner recover an ID after a lost HTTP response,
    // without repeating preflight or creating a second logical order.
    let prior;
@@ -66,7 +68,7 @@ export function createInteropPlanPreparation(
     const original=prior.intent.customer;
     if(prior.intent.source.kind!=='plan'||prior.intent.source.id!==planId)
      throw new PreparationError('SOURCE_CONFLICT',409);
-    if(original.name!==input.customer.name||original.phone!==input.customer.phone||
+    if(prior.intent.paymentMode!==input.paymentMode||original.name!==input.customer.name||original.phone!==input.customer.phone||
        (original.email??undefined)!==(input.customer.email??undefined)||
        prior.intent.items.reduce((sum,i)=>sum+i.expectedTotal,0)!==input.approvedTotal)
      throw new PreparationError('IDEMPOTENCY_CONFLICT',409);
@@ -96,6 +98,7 @@ export function createInteropPlanPreparation(
     const preflight=await adapter.prepareCheckout({items,requestedMode:'CONTRACT_0_2'});
     if(preflight.decision.mode!=='CONTRACT_0_2'||!preflight.preflightComplete)
      throw new PreparationError('PREFLIGHT_NOT_VERIFIED',409);
+    if(input.paymentMode==='simulated'&&!preflight.decision.capabilities.every(c=>c.capabilities?.paymentSupported===true&&c.capabilities.paymentMode==='simulated'&&c.capabilities.holdTtlMinutes===15))throw new PreparationError('PAYMENT_CAPABILITY_NOT_READY',409);
     // Required customer data comes from the provider capability contract, not a browser claim.
     for(const cap of preflight.decision.capabilities){
      for(const field of cap.capabilities?.requiredCustomerFields??['name','phone']){
@@ -113,7 +116,7 @@ export function createInteropPlanPreparation(
     if(!Number.isSafeInteger(actualTotal)||actualTotal!==input.approvedTotal)
      throw new PreparationError('PRICE_CHANGED',409);
     const intent:CheckoutIntent={
-     source:{kind:'plan',id:planId},customer:input.customer,consent:true,
+     source:{kind:'plan',id:planId},customer:input.customer,consent:true,...(input.paymentMode==='simulated'?{paymentMode:'simulated' as const}:{}),
      items:items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice}))
     };
     // A lost D1 acknowledgement cannot prove the INSERT did not commit.
