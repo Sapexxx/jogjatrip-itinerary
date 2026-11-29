@@ -7,7 +7,7 @@ test('one canonical A1 preference form, one scope, header and A2 read-only summa
  assert.equal((h.match(/name="scope"/g)||[]).length,3);assert.match(h,/id="jtTripPrefSummary"/);assert.match(h,/id="jtChangePreferences"/);
 });
 test('TripState owns preference access, itinerary draft and legacy cart without copying PII',()=>{
- const a=read('app.js'),start=a.indexOf('const TripState='),end=a.indexOf('const state=',start);assert.ok(start>=0&&end>start);
+ const a=read('state.js'),start=a.indexOf('const TripState='),end=a.indexOf('const state=',start);assert.ok(start>=0&&end>start);
  const values={jtPrefStart:'2026-12-12',jtPrefNights:'2',jtPrefPeople:'3',jtPrefBudget:'1500000',region:'Sleman',jtPrefVehicle:'motor',jtPrefArrival:'Tugu',jtPrefOwnHotel:''};
  const ctx=vm.createContext({$:x=>({value:values[x.slice(1)]}),$$:x=>[{value:x.includes('scope')?'hotel':'alam'}]});
  vm.runInContext(a.slice(start,end),ctx);const get=()=>JSON.parse(vm.runInContext('JSON.stringify(TripState.preferences())',ctx));assert.equal(get().people,3);values.jtPrefPeople='4';assert.equal(get().people,4);assert.deepEqual(get().scope,['hotel']);
@@ -29,7 +29,7 @@ test('legacy selection migration preserves source fields, protects locks and cle
  vm.runInContext('jtCompleteLegacyMigration({activities:TripState.draft.activities})',ctx);assert.equal(vm.runInContext('state.cart.length',ctx),0);
 });
 test('rupiah, time and date range use Indonesian display helpers',()=>{
- const a=read('app.js');const ctx=vm.createContext({});vm.runInContext(a.slice(a.indexOf('const money='),a.indexOf('const escapeHTML=')),ctx);
+ const a=read('state.js');const ctx=vm.createContext({});vm.runInContext(a.slice(a.indexOf('const money='),a.indexOf('const escapeHTML=')),ctx);
  assert.equal(vm.runInContext('money(1340000)',ctx),'Rp1.340.000');assert.equal(vm.runInContext('jtFormatTime("08:00")',ctx),'08.00');assert.match(vm.runInContext('jtFormatRange("2026-12-12","2026-12-14")',ctx),/12–14 Des 2026/);
 });
 
