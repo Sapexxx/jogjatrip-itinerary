@@ -11,6 +11,7 @@ import {createPlan,getPlan,updatePlan,analyze,quotePlan,bookPlan,syncPlan} from 
 import {authorizedPlan,authorizedOrder} from './db.ts';
 import {templates,getPackage,expand,bookPackage,planFromOrder} from './packages.ts';
 import {quoteCustomPackage} from './custom-package.ts';
+import {quotePackageWithSwap,packageHotelAlternatives} from './package-swap.ts';
 function parts(path: string){return path.split('/').filter(Boolean)}
 async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB)fail(503,'Binding Cloudflare D1 belum dikonfigurasi');let u=new URL(req.url),p=parts(u.pathname),method=req.method;
  if(p[0]!=='api')return env.ASSETS.fetch(req);
@@ -81,7 +82,8 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  if(p[1]==='packages'){
   if(p.length===2&&method==='GET')return json({packages:templates});
   if(p.length>=3){let pack=getPackage(p[2]);if(p.length===3&&method==='GET')return json(pack);
-   if(p.length===4&&p[3]==='quote'&&method==='POST')return json(await expand(env,pack,await readJSON(req)));
+   if(p.length===4&&p[3]==='quote'&&method==='POST')return json(await quotePackageWithSwap(env,pack,await readJSON(req)));
+   if(p.length===4&&p[3]==='alternatives'&&method==='POST')return json(await packageHotelAlternatives(env,pack,await readJSON(req)));
    if(p.length===4&&p[3]==='book'&&method==='POST'){if(env.BOOKING_ENABLED!=='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');return json(await bookPackage(env,pack,await readJSON(req)))}
   }
  }

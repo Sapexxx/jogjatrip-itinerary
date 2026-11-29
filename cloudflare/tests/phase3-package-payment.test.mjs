@@ -29,3 +29,11 @@ test('D1 simulated PaymentAdapter requires server authorization, immutable amoun
  const p=await a.create(id,100000,'2026-12-12T03:15:00Z');assert.equal(p.method,'QRIS_SIMULATED');assert.equal(await a.status(p.paymentId),'unpaid');await assert.rejects(a.create(id,1,'2026-12-12T03:15:00Z'));await assert.rejects(a.settleVerifiedSimulation(p.paymentId));settle=true;assert.equal(await a.settleVerifiedSimulation(p.paymentId),'paid');assert.equal(await a.settleVerifiedSimulation(p.paymentId),'paid');await assert.rejects(a.refund(p.paymentId,100000,'phase4'));
  const id2='JT-'+'b'.repeat(32);await DB.prepare("INSERT INTO jt_checkout_requests(order_id,key_hash,access_hash,request_hash,execution_mode,intent_json,offers_json,created_at) VALUES(?,?,?,?,'CONTRACT_0_2','{}','[]',?)").bind(id2,'key2','access2','hash2','2026-12-12T03:00:00Z').run();const p2=await a.create(id2,1000,'2026-12-12T03:15:00Z');now=Date.parse('2026-12-12T03:15:00Z');assert.equal(await a.status(p2.paymentId),'expired');assert.equal(await a.settleVerifiedSimulation(p2.paymentId),'expired');
 });
+
+import {eligibleSwapPool} from '../src/package-swap.ts';
+test('hotel replacement pool rejects wrong area, room tier, capacity and missing source metadata',()=>{
+ const p={components:[{id:'stay',kind:'hotel',required:true,hotelId:'H1',roomId:'R1'}]};
+ const hotels=[{hotelId:'H1',city:'Sleman'},{hotelId:'H2',city:'Sleman'},{hotelId:'H3',city:'Bantul'},{hotelId:'H4',city:'Sleman'}];
+ const rooms=[{hotelId:'H1',roomId:'R1',roomType:'Standard',capacity:2},{hotelId:'H2',roomId:'R2',roomType:'standard',capacity:2},{hotelId:'H3',roomId:'R3',roomType:'Standard',capacity:2},{hotelId:'H4',roomId:'R4',roomType:'Premium',capacity:2},{hotelId:'H2',roomId:'R5',roomType:'Standard',capacity:1}];
+ assert.deepEqual(eligibleSwapPool(p,hotels,rooms,2).map(x=>x.roomId),['R2']);assert.deepEqual(eligibleSwapPool(p,hotels,rooms.slice(1),2),[]);
+});
