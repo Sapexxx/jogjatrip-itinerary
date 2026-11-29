@@ -6,8 +6,8 @@
   --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px; --s-7:48px; --s-8:72px;
   --r-sm:8px; --r-md:12px; --r-lg:18px; --r-pill:999px;
   --shadow-1:0 2px 8px rgb(23 62 56 / .08); --shadow-2:0 12px 32px rgb(23 62 56 / .14);
-  --font-display:'Playfair Display',Georgia,'Times New Roman',serif;
-  --font-body:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
+  --font-display:'Space Grotesk',system-ui,sans-serif;
+  --font-body:'Inter',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
   --fs-xs:.75rem; --fs-sm:.875rem; --fs-md:1rem; --fs-lg:1.25rem; --fs-xl:clamp(1.75rem,3vw,2.5rem); --fs-2xl:clamp(2.25rem,4.5vw,4rem);
   --lh-body:1.6; --lh-tight:1.2; --t-fast:150ms; --t-base:220ms; --ease:cubic-bezier(.2,.7,.2,1);
   --green:var(--green-700); --green2:var(--green-500); --accent:var(--amber-500);
@@ -88,4 +88,25 @@
   --compat-color-073:#d1ddd3;
   --compat-color-074:#9a5939;
   --compat-color-075:#718077;
+}
+
+/* PDF reference palette: scoped to the hybrid package detail and quote. */
+:root {
+  --pdf-page:#F5F2EB;
+  --pdf-surface:#FFFFFF;
+  --pdf-border:#D9D4C3;
+  --pdf-ink:#1B2330;
+  --pdf-muted:#4D5666;
+  --pdf-primary:#243E8F;
+  --pdf-primary-soft:#F3F6FD;
+  --pdf-warn-bg:#FDEFD6;
+  --pdf-warn-fg:#7A4300;
+  --pdf-hotel-header:#3A2A20;
+}
+
+/* Main application palette: PDF navy and warm neutral, with distinct provider/status semantics. */
+:root {
+ --pdf-provider-hotel-bg:#E8ECF8; --pdf-provider-hotel-fg:#243F8F;
+ --pdf-provider-wisata-bg:#E3F3EA; --pdf-provider-wisata-fg:#1B6B45;
+ --pdf-provider-transport-bg:#FDF0DA; --pdf-provider-transport-fg:#8A4B00;
 }
