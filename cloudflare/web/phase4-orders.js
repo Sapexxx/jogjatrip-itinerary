@@ -8,7 +8,8 @@
  const paymentLabels={paid:'Dibayar (simulasi)',unpaid:'Belum bayar',expired:'Kedaluwarsa',refunded:'Refund penuh (simulasi)',partially_refunded:'Refund sebagian (simulasi)',not_created:'Belum ada ledger'};
  let enabled=false,active=null,generation=0,busy=false,view=null,selectedTicket=0;
  const secrets=new Map(),known=new Map();
- const key='jt_phase4_demo_ids';
+ const key='jt_phase4_demo_ids',journalKey='jt_phase4_journal_ids';
+ const journalIds=()=>{try{return JSON.parse(sessionStorage.getItem(journalKey)||'[]').filter(validId).slice(-20)}catch{return []}};
  const readIds=()=>{try{return JSON.parse(sessionStorage.getItem(key)||'[]').filter(validId).slice(-20)}catch{return []}};
  const remember=id=>{try{sessionStorage.setItem(key,JSON.stringify([...new Set([...readIds(),id])].slice(-20)))}catch{}};
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -21,6 +22,7 @@
  };
  function history(){
   el('jtDemoHistory').hidden=!enabled;
+  const journal=el('jtJournalHistory');const idsJournal=journalIds();journal.hidden=!idsJournal.length;journal.innerHTML=idsJournal.length?'<h2>Referensi checkout jurnal (sesi ini)</h2>'+idsJournal.map(id=>'<button type="button" class="jd-history" data-p4-journal="'+id+'">'+id+' · Periksa jurnal</button>').join(''):'';journal.querySelectorAll('[data-p4-journal]').forEach(b=>b.onclick=()=>nav(b.dataset.p4Journal));
   const ids=readIds();el('jtDemoList').innerHTML=ids.length?ids.map(id=>'<button type="button" class="jd-history" data-p4-open="'+id+'">'+id+' · Contoh simulasi</button>').join(''):'<p>Belum ada contoh pada sesi ini.</p>';
   el('jtDemoList').querySelectorAll('[data-p4-open]').forEach(b=>b.onclick=()=>nav(b.dataset.p4Open));
  }
@@ -90,7 +92,7 @@
   selectedTicket=0;show();el('jtP4Ticket').onchange=e=>{selectedTicket=Number(e.target.value);show()};el('jtP4CopyVoucher').onclick=()=>navigator.clipboard?.writeText(voucherCode(confirmed[selectedTicket]||confirmed[0])).catch(()=>{});
  }
  function renderSchedule(d,head,tabs){
-  const activeKind=k=>d.demo&&d.components.some(x=>x.kind===k&&['CONFIRMED','REPLACED'].includes(x.state));
+  const activeKind=k=>d.demo&&d.status!=='UNKNOWN'&&d.components.some(x=>x.kind===k&&['CONFIRMED','REPLACED'].includes(x.state));
   const s=d.schedule;
   detail.innerHTML=head+'<h2>Perubahan jadwal</h2>'+tabs+(d.demo?banner+'<p class="section-tag">Contoh skenario H-1</p>':'<p>Perubahan provider belum terverifikasi; tidak ada perubahan otomatis.</p>')+
    (activeKind('wisata')?'<section class="panel"><h3>Perubahan besar · Hari 2</h3><p>Destinasi contoh ditutup. Usulan pengganti belum mengubah tiket.</p><div class="jd-item"><p>12.30–15.00 · Destinasi awal · '+(s.major==='accepted'?'Diganti':s.major==='retained'?'Dipertahankan (perlu rencana ulang)':'Ditutup (contoh)')+'</p><p>12.45–15.15 · Destinasi pengganti contoh · '+(s.major==='accepted'?'Diterima':'Usulan')+'</p></div><div class="order-actions">'+(s.major==='pending'?'<button class="primary" data-p4-action="accept-schedule">Terima pengganti</button><button class="btn-secondary" data-p4-action="retain-schedule">Pertahankan rencana asli</button>':'<button class="btn-secondary" data-p4-action="undo-schedule">Urungkan keputusan</button>')+'</div></section>':'')+
@@ -109,6 +111,7 @@
   catch(e){if(at===generation){el('jtP4ActionStatus').textContent=e.message+'; periksa status sebelum mencoba lagi.';const b=doc.createElement('button');b.className='btn-secondary';b.textContent='Periksa status';b.onclick=()=>route({packageId:id,day:active.part});detail.append(b)}}
   finally{busy=false}
  }
- root.JTPhase4Orders=Object.freeze({setEnabled(v){enabled=v===true;history();checkout();if(jtActiveRoute.name==='orders'&&jtActiveRoute.packageId)route(jtActiveRoute)},route,leave,checkout,openJournal(id,token){if(validId(id)&&validToken(token)){secrets.set(id,token);known.set(id,{demo:false});nav(id)}}});
+ root.JTPhase4Orders=Object.freeze({setEnabled(v){enabled=v===true;history();checkout();if(jtActiveRoute.name==='orders'&&jtActiveRoute.packageId)route(jtActiveRoute)},route,leave,checkout,openJournal(id,token){if(validId(id)&&validToken(token)){secrets.set(id,token);known.set(id,{demo:false});try{sessionStorage.setItem(journalKey,JSON.stringify([...new Set([...journalIds(),id])].slice(-20)))}catch{}nav(id)}}});
+ for(const bid of ['lookupBtn','syncBtn'])el(bid)?.addEventListener('click',e=>{const id=el('lookupId').value.trim(),token=el('lookupToken').value.trim();if(validId(id)&&validToken(token)){e.preventDefault();e.stopImmediatePropagation();el('lookupToken').value='';secrets.set(id,token);nav(id)}},true);
  mountDemo();if(jtActiveRoute.name==='orders')route(jtActiveRoute);else checkout();
 })(window);
