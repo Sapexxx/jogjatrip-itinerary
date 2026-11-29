@@ -402,7 +402,7 @@ test('candidate payment: unpaid or wrong receipt remains UNKNOWN; no second prov
 
 import {createSimulatedCheckoutBridge} from '../src/simulated-checkout-bridge.ts';
 async function bridgeFixture(t,opts={}){
- const f=await fixture(t,['hotel','wisata'],'simulated',opts.packagePricing?{source:{kind:'package',id:'custom'},packagePricing:opts.packagePricing}:{});
+ const f=await fixture(t,['hotel','wisata'],'simulated',opts.packagePricing?{source:{kind:'package',id:'custom'},packagePricing:opts.packagePricing}:opts.serviceFee?{source:{kind:'plan',id:'PL-FIXTURE'},serviceFee:opts.serviceFee}:{});
  for(const s of sql('0005_simulated_payments.sql').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await f.db.prepare(s).run();
  const a=fake('hotel'),b=fake('wisata',{ttlMs:12*60000,...opts}),seen=[];
  for(const v of [a,b]){
@@ -464,4 +464,16 @@ test('Phase 3 package: immutable simulated discount reduces customer payable, ne
 });
 test('Phase 3 package: mismatched immutable subsidy cannot be written to the journal',async t=>{
  await assert.rejects(fixture(t,['hotel','wisata'],'simulated',{source:{kind:'package',id:'custom'},packagePricing:{gross:20000,discount:1000,payable:18000}}));
+});
+
+test('Phase 3 plan simulation fee is immutable in ledger, not passed into provider confirmations',async t=>{
+ const f=await bridgeFixture(t,{serviceFee:40000});
+ assert.equal((await f.bridge.hold(f.id,f.token)).status,'AWAITING_CONFIRMATION');
+ await f.bridge.createPayment(f.id,f.token);
+ assert.equal((await f.db.prepare('SELECT amount FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first()).amount,60000);
+ f.allow();assert.equal((await f.bridge.confirm(f.id,f.token)).status,'CONFIRMED');
+ assert.deepEqual(f.seen.map(x=>x.p.amount),[10000,10000]);
+});
+test('Phase 3 plan fee must not be applied to a reservation-only checkout',async t=>{
+ await assert.rejects(fixture(t,['hotel'],undefined,{source:{kind:'plan',id:'PL-FIXTURE'},serviceFee:40000}));
 });
