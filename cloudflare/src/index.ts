@@ -1,4 +1,5 @@
 import type { WorkerEnv } from './types.ts';
+import {eventScope,eventOperatorAuthorized,eventMonitor,syncBookingEvents,planEventFingerprint} from './booking-event-feed.ts';
 import {createInteropReadGateway} from './interop-gateway.ts';
 import {JournalError} from './interop-journal.ts';
 import {createMaterialSelectionPolicy} from './interop-selection.ts';
@@ -12,6 +13,19 @@ import {templates,getPackage,expand,bookPackage,planFromOrder} from './packages.
 function parts(path: string){return path.split('/').filter(Boolean)}
 async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB)fail(503,'Binding Cloudflare D1 belum dikonfigurasi');let u=new URL(req.url),p=parts(u.pathname),method=req.method;
  if(p[0]!=='api')return env.ASSETS.fetch(req);
+ // Candidate event feed: separate opt-in and operator authentication.
+ if(p.length===4&&p[1]==='interop'&&p[2]==='events'&&(p[3]==='monitor'||p[3]==='sync')){
+  if(!eventScope(env))fail(404,'Endpoint tidak tersedia');
+  if(!await eventOperatorAuthorized(env,req))fail(403,'Operator tidak diotorisasi');
+  if(p[3]==='monitor'&&method==='GET')return Response.json(await eventMonitor(env),{headers:{'Cache-Control':'no-store'}});
+  if(p[3]==='sync'&&method==='POST'){if(req.headers.get('Origin')!==u.origin)fail(403,'Origin tidak valid');return Response.json(await syncBookingEvents(env),{headers:{'Cache-Control':'no-store'}});}
+  fail(404,'Endpoint tidak tersedia');
+ }
+ if(p.length===5&&p[1]==='interop'&&p[2]==='itineraries'&&p[4]==='event-hint'&&method==='GET'){
+  if(!eventScope(env))fail(404,'Endpoint tidak tersedia');
+  const plan=await authorizedPlan(env,p[3],req);
+  return Response.json({fingerprint:await planEventFingerprint(env,plan.activities)},{headers:{'Cache-Control':'no-store'}});
+ }
  // I5: recover the original persisted checkout without repeating preflight or creating an order.
  if(p.length===5&&p[1]==='interop'&&p[2]==='itineraries'&&p[4]==='prepare'&&method==='GET'){
   if(env.INTEROP_HOLDS!=='true')fail(404,'Endpoint tidak tersedia');
@@ -41,7 +55,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   return new Response(JSON.stringify(snapshot),{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}});
  }
  if(p.length===2&&p[1]==='semantic'&&method==='GET')return json(semanticVocabulary);
- if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:env.BOOKING_ENABLED==='true',interopPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
+ if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:env.BOOKING_ENABLED==='true',bookingEventFeedEnabled:!!eventScope(env),interopPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
  if(p.length===3&&p[1]==='catalog'&&method==='GET')return json(await catalog(env,p[2],u.searchParams.get('region')||'',u.searchParams));
  if(p.length===2&&p[1]==='recommendations'&&method==='GET')return json(await recommendations(env,u.searchParams.get('hotelId')||''));
  if(p.length===2&&p[1]==='quote'&&method==='POST')return json(await quote(env,await readJSON(req)));
@@ -57,7 +71,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   if(p.length===3&&method==='GET')return json(await getPlan(env,p[2],req));
   if(p.length===3&&method==='PUT')return json(await updatePlan(env,p[2],req,await readJSON(req)));
   if(p.length===4&&p[3]==='analyze'&&method==='POST'){let pl=await authorizedPlan(env,p[2],req);return json(analyze(pl))}
-  if(p.length===4&&p[3]==='quote'&&method==='POST'){let pl=await authorizedPlan(env,p[2],req);return json(await quotePlan(env,pl))}
+  if(p.length===4&&p[3]==='quote'&&method==='POST'){let pl=await authorizedPlan(env,p[2],req);const eventFingerprint=await planEventFingerprint(env,pl.activities);const quoted=await quotePlan(env,pl);return json({...quoted,...(eventFingerprint?{eventFingerprint}:{})})}
   if(p.length===4&&p[3]==='book'&&method==='POST'){if(env.BOOKING_ENABLED!=='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');let pl=await authorizedPlan(env,p[2],req);return json(await bookPlan(env,pl,await readJSON(req)))}
   if(p.length===4&&p[3]==='sync'&&method==='POST'){let pl=await authorizedPlan(env,p[2],req);return json(await syncPlan(env,pl))}
  }
@@ -70,4 +84,4 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  }
  fail(404,'Endpoint tidak tersedia')
 }
-export default {async fetch(request: Request,env: WorkerEnv): Promise<Response>{try{return await handle(request,env)}catch(err){if(err instanceof ApiError)return json({error:err.message},err.code);if(err instanceof PreparationError){return new Response(JSON.stringify({error:err.code}),{status:err.status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}if(err instanceof JournalError){return new Response(JSON.stringify({error:err.status===404?'Checkout tidak ditemukan atau token tidak valid':'Status checkout belum dapat diverifikasi'}),{status:err.status===404?404:409,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}console.error('Worker error',err?.stack||err);return json({error:'Kesalahan server. Periksa Workers Logs dan konfigurasi D1.'},503)}}};
+export default {async scheduled(_controller:unknown,env:WorkerEnv){if(eventScope(env))await syncBookingEvents(env)},async fetch(request: Request,env: WorkerEnv): Promise<Response>{try{return await handle(request,env)}catch(err){if(err instanceof ApiError)return json({error:err.message},err.code);if(err instanceof PreparationError){return new Response(JSON.stringify({error:err.code}),{status:err.status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}if(err instanceof JournalError){return new Response(JSON.stringify({error:err.status===404?'Checkout tidak ditemukan atau token tidak valid':'Status checkout belum dapat diverifikasi'}),{status:err.status===404?404:409,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}console.error('Worker error',err?.stack||err);return json({error:'Kesalahan server. Periksa Workers Logs dan konfigurasi D1.'},503)}}};
