@@ -9,7 +9,7 @@ import {createInteropJournal} from './interop-journal.ts';
 import type {ProviderKind} from './types.ts';
 
 type Journal=ReturnType<typeof createInteropJournal>;
-type Client=Pick<ReturnType<typeof createInteropClient>,'hold'|'confirm'|'release'|'getHold'>;
+type Client=Pick<ReturnType<typeof createInteropClient>,'hold'|'confirm'|'release'|'getHold'>&Partial<Pick<ReturnType<typeof createInteropClient>,'capabilities'|'confirmSimulated'>>;
 type Clients=Partial<Record<ProviderKind,Client>>;
 type Step='HOLD'|'CONFIRM'|'RELEASE';
 export type SagaStatus='AWAITING_CONFIRMATION'|'CONFIRMED'|'COMPENSATED'|'PARTIAL'|'UNKNOWN'|'BLOCKED';
@@ -31,6 +31,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
   const c=clients[provider];if(!c)throw Error('Missing trusted provider client '+provider);
   return c;
  };
+ async function paymentReady(providers:ProviderKind[]){try{for(const p of providers){const c=client(p);if(!c.capabilities||!c.confirmSimulated)return false;const cap=await c.capabilities();if(cap.contract!=='0.2.0'||cap.holdTtlMinutes!==15||cap.paymentSupported!==true||cap.paymentMode!=='simulated'||cap.durableStorage!==true||cap.holds!==true)return false;}return true;}catch{return false;}}
  const result=(orderId:string,status:SagaStatus,reason:string,completed:number,total:number):SagaResult=>({orderId,status,reason,completed,total});
  const expiryOk=(hold:HoldCreated)=>Number.isFinite(Date.parse(hold.expiresAt))&&Date.parse(hold.expiresAt)>now()+minimum;
  async function releaseSaved(proof:Awaited<ReturnType<Journal['claimLock']>>,holds:{index:number;provider:ProviderKind;holdId:string}[]){
@@ -60,6 +61,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
    total=checkout.offers.length;
    // Resolve all trusted clients before creating any intent or external mutation.
    checkout.offers.forEach(o=>client(o.provider));
+   if(checkout.intent.paymentMode==='simulated'&&!await paymentReady(checkout.offers.map(o=>o.provider)))return result(orderId,'BLOCKED','PAYMENT_CAPABILITY_NOT_READY',0,total);
    const held:{index:number;provider:ProviderKind;holdId:string}[]=[];
    // Refuse stale offers before issuing any provider mutation.
    const fresh=(o:typeof checkout.offers[number])=>Math.min(Date.parse(o.generatedAt)+300000,o.expiresAt===undefined?Infinity:Date.parse(o.expiresAt))>now();
@@ -106,6 +108,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
    const view=await journal.readJournal(orderId,token);
    total=view.checkout.offers.length;
    view.checkout.offers.forEach(o=>client(o.provider));
+   if(view.checkout.intent.paymentMode==='simulated'&&!await paymentReady(view.checkout.offers.map(o=>o.provider)))return result(orderId,'BLOCKED','PAYMENT_CAPABILITY_NOT_READY',0,total);
    // Strict all-holds and no-compensation gate before the first CONFIRM.
    if(view.operations.some(o=>o.operation==='RELEASE'||o.state==='UNKNOWN'||o.state==='IN_FLIGHT'))
     return result(orderId,'BLOCKED','UNRESOLVED_OR_COMPENSATING',0,total);
@@ -123,7 +126,8 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
     const request=await journal.getOperationRequest(proof,i,'CONFIRM');
     if(!request.holdId)throw Error('Missing hold ID');
     try{
-     const confirmed=await client(offer.provider).confirm(request.holdId,request.idempotencyKey);
+     const c=client(offer.provider);
+     const confirmed=request.confirmPayment?await c.confirmSimulated!(request.holdId,request.idempotencyKey,request.confirmPayment):await c.confirm(request.holdId,request.idempotencyKey);
      await journal.recordOutcome(proof,i,'CONFIRM',started.operation.revision,{state:'SUCCEEDED',result:confirmed});
      done++;
     }catch(e){
@@ -159,8 +163,9 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
      const offer=view.checkout.offers[op.itemIndex];
      if(snapshot.holdId!==op.holdId||snapshot.externalRef!==view.checkout.externalRef||snapshot.offerId!==offer.offerId||snapshot.currency!=='IDR'||snapshot.totalPrice!==offer.totalPrice)continue;
      if(op.operation==='CONFIRM'&&snapshot.reservationState==='reserved'&&snapshot.voucher&&snapshot.paymentState!==undefined){
+      if(request.confirmPayment&&(snapshot.paymentState!=='paid'||snapshot.payment?.reference!==request.confirmPayment.reference))continue;
       await journal.recordOutcome(proof,op.itemIndex,'CONFIRM',request.operation.revision,
-       {state:'SUCCEEDED',result:{holdId:op.holdId,reservationState:'reserved',paymentState:snapshot.paymentState,voucher:snapshot.voucher}});
+       {state:'SUCCEEDED',result:{holdId:op.holdId,reservationState:'reserved',paymentState:snapshot.paymentState,voucher:snapshot.voucher,...(snapshot.payment?{payment:snapshot.payment}:{})}});
       done++;
      }else if(op.operation==='RELEASE'&&snapshot.reservationState==='cancelled'){
       await journal.recordOutcome(proof,op.itemIndex,'RELEASE',request.operation.revision,

@@ -1,0 +1,20 @@
+# JogjaTrip-first: Wisata replacement, payment and event preparation
+
+Scope: candidate PR #31; no changes to other teams. Canonical 0.2.0 YAML, schemas and checker unchanged. No production mutation, secret read, provider test holds, or new HTTP route.
+
+## 1. Replacement provider
+New source: https://github.com/FaridAzis/jogjawisata-service ; proposed origin https://jogjawisata-service.vercel.app (provider handoff).
+The candidate changes production config in main only, not deployed production. Existing isolated preview origin remains example.invalid. A separate WISATA_NEW_PARTNER_TOKEN secret must be issued by the new provider and provisioned by authorized owners; the old token is never forwarded to the new origin. The legacy order model does not persist provider origin. Before cutover, inspect whether historical Wisata bookings exist; preserve their original lookup routing or migrate only with documented owner-approved mapping. Do not silently point existing booking references to a different database. Confirm catalog ID mapping and public endpoint compatibility; saved itinerary selections must be re-quoted after cutover. Retain old production config until these checks pass. Retired documentation is historical, not current endpoint advice.
+
+W2 remote evidence PASS: 46230809706; canonical checker 26/26 with remote Turso and loopback Flask: 46231402889; actual local provider E8/E9: 46146570968. Evidence manifest updates W2 only; other release gates remain blocked.
+
+## 2. Optional simulated payment
+Internal trusted CheckoutIntent.paymentMode=simulated (not accepted from browser or exposed through preparation). Requires ALL selected providers to advertise holds, durable storage, exact contract, 15-minute TTL and simulated payment capability before HOLD and again before CONFIRM. Shared reference PAY-<persisted orderId>, amount from persisted per-provider offer/hold; stable operation idempotency key and request hash include exact body. Confirm validates paid status, receipt reference and voucher; reconciliation is GET-only and matches receipt. Unexpected/missing receipt preserves UNKNOWN; no retry or compensation after confirmation starts. Standard empty-body CONFIRM remains unchanged. Hotel lodging currently advertises paymentSupported=false; do not claim all-provider paid checkout until team agrees on Hotel payment path and contract extension, and validates staging. No actual funds. No activation or public checkout route.
+
+## 3. Status and availability
+Existing user-authorized order details read from providers. Public catalog refresh on return to active homepage after 60 seconds, no dialog disruption or booking writes. Freshness means catalog fetched, not guaranteed stock; re-quote for exact dates. Candidate inbox verifies HMAC SHA-256 over exact bytes against trusted per-provider secret and identity, validates minimal fields and time, deduplicates persisted receipt by provider/eventId and detects conflicting reuse. No PII, booking reference or raw body stored. Migration 0003 candidate only, no runtime route. The signal is refresh-required, never a booking instruction or stock delta.
+
+Proposed event envelope version candidate-1: eventId, provider, resourceId, bookingReference (opaque), startDate, endDate, state, occurredAt (UTC). Agree on event names, origin/auth, timestamp window, payload mapping (Wisata's existing webhook envelope is different), persistent provider outbox, receiver ownership, retention, delivery retries and authorized status refresh before activation. Sender commits inventory first; receiver fetches authoritative owner state; duplicate/out-of-order events never create stock writes. Browser catalog refresh is pull-based, not proof of event delivery. No cross-team webhook is enabled.
+
+## Release
+PR #25 remains blocked. Review PR #31 CI, then approved provider-origin cutover, historical booking handling, authenticated isolated HTTPS staging, payment/operator policy, final joint E1-E10 acceptance. Do not activate booking or apply new migration on production on local test evidence.

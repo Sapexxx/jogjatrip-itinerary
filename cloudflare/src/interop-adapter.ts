@@ -1,3 +1,4 @@
+import {wisataToken} from './provider-credentials.ts';
 /** I2: read-only capability/offer preflight for Contract 0.2.
  * Not connected to HTTP routes, legacy booking or D1. Never performs POST.
  */
@@ -7,7 +8,7 @@ import type {ProviderKind,ServiceItem,WorkerEnv} from './types.ts';
 import {validateItem} from './core.ts';
 
 type Fetcher=(url:string,init:RequestInit)=>Promise<Response>;
-type Config=Pick<WorkerEnv,'HOTEL_API_URL'|'WISATA_API_URL'|'TRANSPORT_API_URL'|'HOTEL_PARTNER_TOKEN'|'WISATA_PARTNER_TOKEN'|'TRANSPORT_PARTNER_TOKEN'|'BOOKING_ENABLED'|'INTEROP_HOLDS'>;
+type Config=Pick<WorkerEnv,'HOTEL_API_URL'|'WISATA_API_URL'|'TRANSPORT_API_URL'|'HOTEL_PARTNER_TOKEN'|'WISATA_PARTNER_TOKEN'|'WISATA_NEW_PARTNER_TOKEN'|'TRANSPORT_PARTNER_TOKEN'|'BOOKING_ENABLED'|'INTEROP_HOLDS'>;
 const bindings={
  hotel:{url:'HOTEL_API_URL',token:'HOTEL_PARTNER_TOKEN',entity:'lodging'},
  wisata:{url:'WISATA_API_URL',token:'WISATA_PARTNER_TOKEN',entity:'tourist_attraction'},
@@ -91,14 +92,14 @@ export function createProviderAdapter(env:Config,fetcher:Fetcher,policy:AdapterP
  const config={...env},opts={...policy};
  const enabled=config.INTEROP_HOLDS==='true',bookingEnabled=config.BOOKING_ENABLED==='true';
  const client=(kind:ProviderKind)=>createInteropClient({
-  provider:kind,baseUrl:config[bindings[kind].url]!,token:config[bindings[kind].token]!,
+  provider:kind,baseUrl:config[bindings[kind].url]!,token:(kind==='wisata'?wisataToken(config):config[bindings[kind].token])!,
   fetcher,capabilitiesTimeoutMs:opts.capabilitiesTimeoutMs
  });
  async function detect(kind:ProviderKind):Promise<CapabilityResult>{
   if(!validKind(kind))throw Error('Invalid provider kind');
   if(!enabled)return failure(kind,'FEATURE_DISABLED');
   if(!configuredOrigin(config[bindings[kind].url]))return failure(kind,'MISSING_CONFIGURATION');
-  if(!configuredToken(config[bindings[kind].token]))return failure(kind,'MISSING_TOKEN');
+  if(!configuredToken((kind==='wisata'?wisataToken(config):config[bindings[kind].token])))return failure(kind,'MISSING_TOKEN');
   try{
    const cap=await client(kind).capabilities();
    if(!cap.holds)return failure(kind,'HOLDS_UNSUPPORTED',cap);
@@ -116,7 +117,7 @@ export function createProviderAdapter(env:Config,fetcher:Fetcher,policy:AdapterP
  }
  function legacyConfigured(kind:ProviderKind):boolean{
   // Legacy transport does not require a partner token; preserve legacy auth semantics.
-  const token=config[bindings[kind].token];
+  const token=(kind==='wisata'?wisataToken(config):config[bindings[kind].token]);
   return configuredOrigin(config[bindings[kind].url])&&(kind==='transport'||(typeof token==='string'&&token.trim().length>0));
  }
  const decision=(mode:ExecutionMode,reason:ModeReason,capabilities:CapabilityResult[]=[]):ModeDecision=>({mode,reason,bookingEnabled,capabilities});

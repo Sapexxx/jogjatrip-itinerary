@@ -5,7 +5,7 @@
 import type {D1Binding,ServiceItem,ProviderKind} from './types.ts';
 import type {PreparedOffer} from './interop-adapter.ts';
 import {itemToOfferQuery} from './interop-adapter.ts';
-import type {HoldRequest,HoldCreated,HoldConfirmed,HoldReleased} from './interop.ts';
+import type {HoldRequest,HoldCreated,HoldConfirmed,HoldReleased,SimulatedPayment} from './interop.ts';
 import {sha256,accessToken,hex,asDate,validTime} from './core.ts';
 
 export type JournalOperation='HOLD'|'CONFIRM'|'RELEASE';
@@ -13,6 +13,8 @@ export type JournalState='IN_FLIGHT'|'SUCCEEDED'|'REJECTED'|'UNKNOWN';
 type Purpose='EXECUTE'|'RECONCILE';
 export type CheckoutIntent={
  customer:{name:string;phone:string;email?:string};consent:true;
+ /** Trusted internal policy only; existing preparation route does not accept this option. */
+ paymentMode?:'simulated';
  items:{item:ServiceItem;expectedTotal:number}[];
  source:{kind:'cart'|'plan'|'package';id?:string};
 };
@@ -68,7 +70,8 @@ function normalizeIntent(input:CheckoutIntent):CheckoutIntent{
  demand(source.kind==='cart'||'id' in source);
  const items=input.items.map(x=>({item:normalizeItem(x.item),expectedTotal:int(x.expectedTotal)}));
  demand(new Set(items.map(x=>x.item.type)).size===items.length,'DUPLICATE_PROVIDER',409);
- return {customer,consent:true,source,items};
+ demand(input.paymentMode===undefined||input.paymentMode==='simulated');
+ return {customer,consent:true,source,items,...(input.paymentMode===undefined?{}:{paymentMode:input.paymentMode})};
 }
 function normalizeOffers(intent:CheckoutIntent,offers:readonly PreparedOffer[]|undefined):PreparedOffer[]{
  demand(Array.isArray(offers)&&offers.length===intent.items.length,'PREFLIGHT_REQUIRED',409);
@@ -165,7 +168,8 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   else{
    const h=await readOp(c.orderId,index,'HOLD');demand(h?.state==='SUCCEEDED'&&h.hold_id,'HOLD_NOT_RECORDED',409);holdId=h.hold_id;
   }
-  return {provider:offer.provider,key,holdId,body,requestHash:await sha256(canonical({operation,holdId,body:body??null}))};
+  const confirmPayment:SimulatedPayment|undefined=operation==='CONFIRM'&&c.intent.paymentMode==='simulated'?{method:'simulated',reference:'PAY-'+c.externalRef,amount:offer.totalPrice}:undefined;
+  return {provider:offer.provider,key,holdId,body,confirmPayment,requestHash:await sha256(canonical({operation,holdId,body:confirmPayment?{payment:confirmPayment}:body??null}))};
  }
  /** Call BEFORE any remote mutation. Only created=true may authorize a new send in I4.
   * Existing records, including IN_FLIGHT, never authorize retry; recover explicitly.
@@ -191,7 +195,7 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
  async function getOperationRequest(proof:LockProof,index:number,operation:JournalOperation){
   const r=await operationRequest(proof,index,operation),row=await readOp(proof.orderId,index,operation);
   demand(row&&row.request_hash===r.requestHash&&row.idempotency_key===r.key,'OPERATION_NOT_RECORDED',409);
-  return {operation:rowOperation(row),body:r.body,holdId:r.holdId,idempotencyKey:r.key};
+  return {operation:rowOperation(row),body:r.body,confirmPayment:r.confirmPayment,holdId:r.holdId,idempotencyKey:r.key};
  }
  function projectResult(op:JournalRecord,checkout:CheckoutRecord,input:any){
   demand(input&&typeof input==='object');
@@ -205,7 +209,9 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   demand(holdId===op.holdId);
   if(op.operation==='CONFIRM'){
    demand(input.reservationState==='reserved'&&payment.has(input.paymentState)&&input.voucher);
-   return {holdId,reservationState:'reserved',paymentState:input.paymentState,voucher:{code:text(input.voucher.code),note:text(input.voucher.note,1024,true)}};
+   const receipt=input.payment;
+   if(checkout.intent.paymentMode==='simulated')demand(input.paymentState==='paid'&&receipt?.method==='simulated'&&receipt.reference==='PAY-'+checkout.externalRef,'PAYMENT_RECEIPT_MISMATCH');
+   return {holdId,reservationState:'reserved',paymentState:input.paymentState,voucher:{code:text(input.voucher.code),note:text(input.voucher.note,1024,true)},...(receipt?{payment:{method:'simulated',reference:text(receipt.reference,64),paidAt:utc(receipt.paidAt)}}:{})};
   }
   demand(input.reservationState==='cancelled');return {holdId,reservationState:'cancelled'};
  }

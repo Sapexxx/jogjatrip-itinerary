@@ -38,10 +38,12 @@ export interface HoldCreated {
  totalPrice: number; currency: 'IDR'; expiresAt: string; externalRef: string;
 }
 export interface Voucher {code:string; note:string}
-export interface HoldConfirmed {holdId:string; reservationState:'reserved'; paymentState:PaymentState; voucher:Voucher}
+export interface SimulatedPayment {method:'simulated';reference:string;amount:number}
+export interface PaymentReceipt {method:'simulated';reference:string;paidAt:string}
+export interface HoldConfirmed {holdId:string; reservationState:'reserved'; paymentState:PaymentState; voucher:Voucher; payment?:PaymentReceipt}
 export interface HoldReleased {holdId:string; reservationState:'cancelled'}
 export interface HoldSnapshot {
- holdId:string; reservationState:HoldState; paymentState?:PaymentState; voucher?:Voucher;
+ holdId:string; reservationState:HoldState; paymentState?:PaymentState; voucher?:Voucher; payment?:PaymentReceipt;
  expiresAt:string|null; externalRef:string; offerId:string; totalPrice:number; currency:'IDR';
 }
 type Fetcher = (url:string, init:RequestInit)=>Promise<Response>;
@@ -165,9 +167,14 @@ function parseCreated(x:unknown,request:HoldRequest):HoldCreated{
  paymentState:payment(o.paymentState),totalPrice:integer(o.totalPrice),currency:idr(o.currency),expiresAt:utc(o.expiresAt)};
 }
 function matching(x:unknown,id:string):Record<string,unknown>{const o=record(x);requireShape(o.holdId===id);return o}
-function parseConfirmed(x:unknown,id:string):HoldConfirmed{
+function receipt(x:unknown):PaymentReceipt{const o=record(x);requireShape(o.method==='simulated');return {method:'simulated',reference:external(o.reference),paidAt:utc(o.paidAt)}}
+function paymentBody(p:SimulatedPayment):{payment:SimulatedPayment}{requireShape(p.method==='simulated');return {payment:{method:'simulated',reference:external(p.reference),amount:integer(p.amount)}}}
+function parseConfirmed(x:unknown,id:string,expected?:SimulatedPayment):HoldConfirmed{
  const o=matching(x,id);requireShape(o.reservationState==='reserved');
- return {holdId:id,reservationState:'reserved',paymentState:payment(o.paymentState),voucher:voucher(o.voucher)};
+ const result:HoldConfirmed={holdId:id,reservationState:'reserved',paymentState:payment(o.paymentState),voucher:voucher(o.voucher)};
+ if(o.payment!==undefined)result.payment=receipt(o.payment);
+ if(expected)requireShape(result.paymentState==='paid'&&result.payment?.reference===expected.reference);
+ return result;
 }
 function parseReleased(x:unknown,id:string):HoldReleased{
  const o=matching(x,id);requireShape(o.reservationState==='cancelled');return {holdId:id,reservationState:'cancelled'};
@@ -179,6 +186,7 @@ function parseSnapshot(x:unknown,id:string):HoldSnapshot{
  const result:HoldSnapshot={holdId:holdIdentifier(id),reservationState:state,paymentState:payment(o.paymentState),
   externalRef:external(o.externalRef),offerId:str(o.offerId),totalPrice:integer(o.totalPrice),currency:idr(o.currency),expiresAt};
  if(o.voucher!==undefined)result.voucher=voucher(o.voucher);
+ if(o.payment!==undefined){result.payment=receipt(o.payment);requireShape(result.paymentState==='paid')}
  requireShape(state!=='reserved'||result.voucher!==undefined);
  return result;
 }
@@ -203,7 +211,7 @@ export function createInteropClient(config:InteropConfig){
  const timeout=config.timeoutMs??12000,capTimeout=config.capabilitiesTimeoutMs??3000;
  if(typeof fetcher!=='function'||!Number.isSafeInteger(timeout)||timeout<1||timeout>60000||!Number.isSafeInteger(capTimeout)||capTimeout<1||capTimeout>60000)throw Error('Invalid client configuration');
  function local<T>(op:Operation,fn:()=>T):T{try{return fn()}catch{throw new InteropError(provider,op,400,'INVALID_REQUEST')}}
- async function call<T>(op:Operation,path:string,method:'GET'|'POST',allowed:number[],parse:(x:unknown)=>T,body?:HoldRequest,key?:string):Promise<T>{
+ async function call<T>(op:Operation,path:string,method:'GET'|'POST',allowed:number[],parse:(x:unknown)=>T,body?:HoldRequest|{payment:SimulatedPayment},key?:string):Promise<T>{
   if(typeof token!=='string'||token.length<24||!/^[-A-Za-z0-9._~+/]+=*$/.test(token))throw new InteropError(provider,op,401,'UNAUTHORIZED');
   const mut=isMutation(op),headers:Record<string,string>={Accept:'application/json',Authorization:'Bearer '+token};
   if(body!==undefined)headers['Content-Type']='application/json';
@@ -235,6 +243,7 @@ export function createInteropClient(config:InteropConfig){
    const body=local('hold',()=>holdBody(input));local('hold',()=>requireShape(typeof key==='string'&&idemPattern.test(key)));
    return call('hold','/holds','POST',[201,200],x=>parseCreated(x,body),body,key)},
   confirm:(id:string,key?:string)=>call('confirm',pathFor('confirm',id,'/confirm'),'POST',[200],x=>parseConfirmed(x,id),undefined,optionalKey('confirm',key)),
+  confirmSimulated:(id:string,key:string,p:SimulatedPayment)=>{const body=local('confirm',()=>paymentBody(p));local('confirm',()=>requireShape(typeof key==='string'&&idemPattern.test(key)));return call('confirm',pathFor('confirm',id,'/confirm'),'POST',[200],x=>parseConfirmed(x,id,body.payment),body,key)},
   release:(id:string,key?:string)=>call('release',pathFor('release',id,'/release'),'POST',[200],x=>parseReleased(x,id),undefined,optionalKey('release',key)),
   getHold:(id:string)=>call('getHold',pathFor('getHold',id),'GET',[200],x=>parseSnapshot(x,id))
  });
