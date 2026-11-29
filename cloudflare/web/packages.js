@@ -1,10 +1,11 @@
 'use strict';
 // Package UI never stores partner tokens or provider secrets.
-const pkgState={templates:[],selected:null,quote:null,order:null,loading:false,loadFailed:false};
+const pkgState={templates:[],selected:null,quote:null,quoteAt:0,order:null,loading:false,loadFailed:false};
+let jtCalendarGeneration=0;
 const pkgQuoteGuard=window.JTHybridPrompt2.createQuoteGuard();
 const pkgEl=id=>document.getElementById(id);
 function pkgInvalidateQuote(message){
- pkgQuoteGuard.invalidate();pkgState.quote=null;window.JTPhase3Checkout?.invalidatePackage();
+ pkgQuoteGuard.invalidate();pkgState.quote=null;pkgState.quoteAt=0;jtCalendarGeneration++;pkgEl('jtPackageCalendar')?.replaceChildren();window.JTPhase3Checkout?.invalidatePackage();
  pkgEl('packageBookBtn').disabled=true;
  pkgEl('packageQuoteBtn').disabled=false;
  if(message)pkgEl('packageQuoteResult').textContent=message+' Stok: Belum ditahan.';
@@ -53,7 +54,7 @@ function renderPackages(){const cards=pkgEl('packageCards');if(pkgState.loading)
 function openPackage(p,{scroll=true}={}){pkgInvalidateQuote();pkgState.selected=p;pkgEl('packageWorkspace').hidden=false;pkgEl('packageHeading').textContent=p.name;pkgEl('packageExplanation').textContent=providerNames(p)+' · Harga aktual hanya tersedia setelah pemeriksaan API.';pkgEl('jtPackagePrefSummary').textContent=jtFormatDate(tripDate())+' · '+guests()+' wisatawan';pkgEl('packageAddOns').innerHTML=p.addOns.length?p.addOns.map(a=>`<label class="pkg-addon"><input type="checkbox" data-addon="${escapeHTML(a.id)}"><span><strong>${escapeHTML(a.name)}</strong><small>${a.kind==='native'?'Fitur internal Itinerary Jogja':a.kind==='upgrade'?'Upgrade via quote provider':'Layanan tambahan via API provider'} · ${a.priceSource==='provider_live'?'Harga dicek langsung':a.priceSource==='provider_live_simulated'?'Estimasi simulasi JogjaTrans':money(a.fixedIdr||0)}</small></span></label>`).join(''):'<p>Tidak ada tambahan untuk paket ini.</p>';
  pkgEl('packageSchedule').replaceChildren();renderPackageSchedule();pkgInvalidateQuote('Periksa harga terbaru dan stok dari provider.');if(scroll){pkgEl('packageHeading').focus({preventScroll:true});pkgEl('packageWorkspace').scrollIntoView({block:'start'})}}
 function quoteDisplay(q){const lines=q.items.map(x=>`<div class="price-row"><div><strong>${escapeHTML(x.componentId)}</strong>${x.addOnId?`<small> · Add-on ${escapeHTML(x.addOnId)}</small>`:''}<br><small>${escapeHTML(x.item.type)} ${x.available?'':' · TIDAK TERSEDIA: '+escapeHTML(x.error||'')}</small></div><span>${x.available?money(x.amount)+(x.item.type==='transport'?' (simulasi)':''):'—'}</span></div>`).join('');pkgEl('packageQuoteResult').innerHTML=lines+`<div class="divider"></div><div class="price-row"><span>Subtotal komponen</span><strong>${money(q.pricing.componentsSubtotal)}</strong></div><div class="price-row"><span>Subtotal add-on</span><strong>${money(q.pricing.addOnsSubtotal)}</strong></div><div class="price-row"><span>Diskon bundling (bersyarat)</span><strong>- ${money(q.pricing.bundleDiscount)}</strong></div><div class="price-row total"><span>Total quote</span><strong>${money(q.pricing.total)}</strong></div>${q.warnings.length?`<div class="plan-alert">${q.warnings.map(w=>`<p>${escapeHTML(w)}</p>`).join('')}</div>`:''}<small>*Diskon final hanya berlaku bila seluruh komponen wajib terkonfirmasi. Harga dikonfirmasi ulang saat booking. Stok: Belum ditahan. Total mengikuti quote server, tanpa biaya tambahan di frontend.</small>`;pkgEl('packageBookBtn').disabled=!q.available}
-pkgEl('packageQuoteBtn').onclick=async()=>{const p=pkgState.selected;if(!p)return;if(!packageScheduleValid()){toast('Pilih jam mulai dan selesai untuk seluruh komponen paket');return}const btn=pkgEl('packageQuoteBtn');pkgInvalidateQuote('Memeriksa harga dan stok.');const ticket=pkgQuoteGuard.begin();btn.disabled=true;try{const {customer,...selection}=packageBody();const q=await request(`/api/packages/${encodeURIComponent(p.id)}/quote`,{method:'POST',body:JSON.stringify(selection)});if(!pkgQuoteGuard.current(ticket)||pkgState.selected?.id!==p.id)return;pkgState.quote=q;quoteDisplay(q);toast(q.available?'Quote berhasil diperiksa; stok belum ditahan':'Sebagian layanan tidak tersedia')}catch(e){if(!pkgQuoteGuard.current(ticket))return;pkgInvalidateQuote('Harga belum dapat diverifikasi.');toast(e.message)}finally{if(pkgQuoteGuard.current(ticket))btn.disabled=false}};
+pkgEl('packageQuoteBtn').onclick=async()=>{const p=pkgState.selected;if(!p)return;if(!packageScheduleValid()){toast('Pilih jam mulai dan selesai untuk seluruh komponen paket');return}const btn=pkgEl('packageQuoteBtn');pkgInvalidateQuote('Memeriksa harga dan stok.');const ticket=pkgQuoteGuard.begin();btn.disabled=true;try{const {customer,...selection}=packageBody();const q=await request(`/api/packages/${encodeURIComponent(p.id)}/quote`,{method:'POST',body:JSON.stringify(selection)});if(!pkgQuoteGuard.current(ticket)||pkgState.selected?.id!==p.id)return;pkgState.quote=q;pkgState.quoteAt=Date.now();quoteDisplay(q);toast(q.available?'Quote berhasil diperiksa; stok belum ditahan':'Sebagian layanan tidak tersedia')}catch(e){if(!pkgQuoteGuard.current(ticket))return;pkgInvalidateQuote('Harga belum dapat diverifikasi.');toast(e.message)}finally{if(pkgQuoteGuard.current(ticket))btn.disabled=false}};
 pkgEl('packageBookBtn').onclick=()=>window.JTPhase3Checkout?.openPackage();
 // Extend order UI without changing old order JSON compatibility.
 const oldLookup=lookup;
@@ -64,3 +65,15 @@ loadPackages();
 pkgEl('jtPackagePrefEdit').onclick=jtFocusPreferences;
 for(const id of ['jtPrefStart','jtPrefPeople'])pkgEl(id).addEventListener('change',()=>{pkgEl('jtPackagePrefSummary').textContent=jtFormatDate(tripDate())+' · '+guests()+' wisatawan';pkgInvalidateQuote('Pilihan berubah. Periksa ulang harga dan stok.')});
 pkgEl('packageAddOns').addEventListener('change',()=>{renderPackageSchedule();pkgInvalidateQuote('Add-on berubah. Periksa ulang harga dan stok.')});
+
+// User-triggered, bounded calendar preview of the exact current recipe. Never infer availability from a price card.
+pkgEl('jtPackageCalendarCheck').onclick=async()=>{
+ const p=pkgState.selected;if(!p||!packageScheduleValid()){toast('Lengkapi jam rencana paket terlebih dahulu.');return}
+ const snapshot=packageBody(),ticket=++jtCalendarGeneration,box=pkgEl('jtPackageCalendar'),button=pkgEl('jtPackageCalendarCheck');box.textContent='Memeriksa tanggal melalui API…';button.disabled=true;
+ try{
+  const days=Array.from({length:5},(_,i)=>endDate(snapshot.startDate,i));
+  const results=await Promise.all(days.map(async date=>{try{const q=await request('/api/packages/'+encodeURIComponent(p.id)+'/quote',{method:'POST',body:JSON.stringify({...snapshot,startDate:date})});return {date,q}}catch{return {date,q:null}}}));
+  if(ticket!==jtCalendarGeneration||pkgState.selected?.id!==p.id)return;
+  box.replaceChildren();for(const {date,q} of results){const b=document.createElement('button');b.type='button';b.className='btn-secondary';b.disabled=q?.available!==true;b.textContent=jtFormatDate(date)+' · '+(q?.available===true?money(q.pricing.total)+' · tersedia saat diperiksa':q?'Tidak tersedia':'Belum terverifikasi');b.onclick=()=>{pkgEl('jtPrefStart').value=date;pkgEl('jtPrefStart').dispatchEvent(new Event('change',{bubbles:true}));toast('Tanggal dipilih. Periksa harga dan stok sekali lagi.')};box.append(b)}
+ }finally{button.disabled=false}
+};

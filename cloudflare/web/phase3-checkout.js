@@ -4,13 +4,14 @@
 (function(root){
  const labels={hotel:'JogjaStay (Hotel)',wisata:'Wisata Jogja',transport:'JogjaTrans (Kendaraan)',native:'Itinerary Jogja'};
  const get=id=>document.getElementById(id);
+ const fresh=at=>Number.isFinite(at)&&at>0&&Date.now()-at>=0&&Date.now()-at<300000;
  let context=null;
  function currentPlan(){return root.JTInteropI5Plan?.()}
  function planValid(mode){
-  const p=currentPlan();if(!p?.id||!p.quote?.available||!Number.isSafeInteger(p.quote.total)||p.quote.total<0||!p.items.length||p.quote.items.length!==p.items.length||root.JTPhase2CheckoutBlocked?.())return false;
+  const p=currentPlan();if(!p?.id||!fresh(integrated.quoteAt)||!p.quote?.available||!Number.isSafeInteger(p.quote.total)||p.quote.total<0||!p.items.length||p.quote.items.length!==p.items.length||root.JTPhase2CheckoutBlocked?.())return false;
   return mode==='itinerary'||p.items.length===1&&p.items[0].type===mode;
  }
- function pkgValid(id){return !!pkgState.selected&&pkgState.selected.id===id&&pkgState.quote?.available===true&&Number.isSafeInteger(pkgState.quote.pricing?.total)&&pkgState.quote.pricing.total>=0}
+ function pkgValid(id){return !!pkgState.selected&&pkgState.selected.id===id&&fresh(pkgState.quoteAt)&&pkgState.quote?.available===true&&Number.isSafeInteger(pkgState.quote.pricing?.total)&&pkgState.quote.pricing.total>=0}
  function valid(route){
   if(!context||route.name!=='checkout'||route.day!==context.mode||route.packageId!==context.packageId)return false;
   if(context.recovery)return !!currentPlan()?.id&&jtDraftLocked();
@@ -27,8 +28,10 @@
   const packageMode=context.mode==='package',p=currentPlan(),q=context.quote;
   get('jtCheckoutTitle').textContent=packageMode?'Checkout paket':context.mode==='hotel'?'Checkout hotel':context.mode==='transport'?'Checkout kendaraan':'Checkout itinerary';
   get('jtCheckoutBack').href=packageMode?(context.packageId==='custom'?'#/paket/rakit':'#/paket/'+context.packageId):context.mode==='hotel'?'#/hotel':context.mode==='transport'?'#/kendaraan':'#/itinerary';
-  get('jtPlanCheckoutPanel').hidden=packageMode;
-  get('ibCustomer').hidden=!!context.recovery||packageMode;
+  get('jtPlanCheckoutPanel').hidden=false;
+  get('ibCustomer').hidden=!!context.recovery;
+  const panel=get('jtPlanCheckoutPanel').querySelector('.jt-i5-checkout');if(panel)panel.hidden=packageMode;
+  for(const id of ['ibName','ibEmail','ibPhone'])get(id).disabled=packageMode||!!context.recovery;
   const rows=context.recovery?[]:packageMode?q.items.map(x=>({type:x.item.type,title:x.componentId,amount:x.amount})):q.items;
   get('jtCheckoutRows').innerHTML=rows.map(x=>'<div class="price-row"><div><strong>'+escapeHTML(labels[x.type]||x.type)+'</strong><p>'+escapeHTML(x.title||'Layanan terpilih')+'</p></div><strong>'+money(x.amount)+'</strong></div>').join('');
   const providers=[...new Set(rows.map(x=>labels[x.type]).filter(x=>x&&x!==labels.native))];
@@ -40,7 +43,7 @@
  }
  function invalidate(){if(context&&context.mode!=='package'&&!context.recovery){context=null;if(jtActiveRoute.name==='checkout')page('journey')}refreshActions()}
  function invalidatePackage(){if(context?.mode==='package'&&context.packageId!=='custom'){context=null;if(jtActiveRoute.name==='checkout')page('packages')}}
- function leave(){for(const id of ['ibName','ibEmail','ibPhone'])get(id).value='';context=null}
+ function leave(){for(const id of ['ibName','ibEmail','ibPhone']){get(id).value='';get(id).disabled=false}context=null;root.JTInteropI5Mounted?.refresh('plan')}
  root.JTPhase3Checkout=Object.freeze({valid,render,openPlan,openSingle,openPackage,openCustom,openRecovery,refreshActions,invalidate,invalidatePackage,leave});
  refreshActions();
 })(window);

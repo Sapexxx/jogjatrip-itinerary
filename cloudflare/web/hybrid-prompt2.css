@@ -83,3 +83,5 @@
 .jt-service-filters{margin:var(--s-4) auto;max-width:1200px}.jt-service-filters .fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}#jtHotelCompare{margin:var(--s-4) auto;max-width:1200px;overflow-wrap:anywhere}.jt-compare-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--s-3)}.jt-compare-grid article{border:1px solid var(--border);border-radius:var(--r-card);padding:var(--s-3)}.jt-compare-check{display:flex;align-items:center;gap:var(--s-2);min-height:44px}.jt-rental-policy{font-size:var(--fs-meta);line-height:1.5}
 
 #buildPackage .layout{margin-top:var(--s-4)}#jtBuildSlots article{border-top:1px solid var(--border);padding:var(--s-3) 0}#jtBuildSlots select{max-width:100%}#jtBuildSlots .row-actions{display:flex;flex-wrap:wrap;gap:var(--s-2)}#jtBuildSlots .row-actions button{min-height:44px}
+
+#jtPackageCalendar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:var(--s-2);margin-top:var(--s-3)}#jtPackageCalendar button{white-space:normal;min-height:44px}
