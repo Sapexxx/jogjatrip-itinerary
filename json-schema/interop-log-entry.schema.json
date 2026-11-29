@@ -1,0 +1,404 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://jogjatrip.example/schemas/interop-log-entry.schema.json",
+  "type": "object",
+  "properties": {
+    "log_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+    },
+    "correlation_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "trace_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "event_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "transaction_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "request_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,100}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "hotel",
+        "wisata",
+        "transport",
+        "itinerary"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "enum": [
+        "hotel",
+        "wisata",
+        "transport",
+        "itinerary"
+      ]
+    },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "outbound",
+        "inbound"
+      ]
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "CAPABILITIES",
+        "OFFERS",
+        "HOLD",
+        "GET_HOLD",
+        "CONFIRM",
+        "RELEASE",
+        "CANCEL",
+        "BOOKING_EVENTS",
+        "EVENT_PROCESS",
+        "PAYMENT",
+        "REFUND",
+        "VOUCHER",
+        "LOG"
+      ]
+    },
+    "contract_version": {
+      "type": "string",
+      "enum": [
+        "0.2.0",
+        "0.3.0"
+      ]
+    },
+    "http_status": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "business_status": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_]{1,60}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "latency_ms": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "retry_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "error_code": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Z0-9_]{1,60}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "before_json": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "orderStatus": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "awaiting_payment",
+                "paid",
+                "partially_fulfilled",
+                "cancelled"
+              ]
+            },
+            "reservationState": {
+              "type": "string",
+              "enum": [
+                "awaiting_payment",
+                "reserved",
+                "released",
+                "expired",
+                "cancelled"
+              ]
+            },
+            "paymentState": {
+              "type": "string",
+              "enum": [
+                "unpaid",
+                "paid",
+                "failed",
+                "refunded"
+              ]
+            },
+            "settlementState": {
+              "type": "string",
+              "enum": [
+                "allocated",
+                "reversed"
+              ]
+            },
+            "cancellationState": {
+              "type": "string",
+              "enum": [
+                "none",
+                "requested",
+                "done",
+                "rejected"
+              ]
+            },
+            "refundState": {
+              "type": "string",
+              "enum": [
+                "none",
+                "pending",
+                "done"
+              ]
+            },
+            "syncState": {
+              "type": "string",
+              "enum": [
+                "current",
+                "lagging",
+                "failed"
+              ]
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "totalPrice": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "refundAmount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "remaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "after_json": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "orderStatus": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "awaiting_payment",
+                "paid",
+                "partially_fulfilled",
+                "cancelled"
+              ]
+            },
+            "reservationState": {
+              "type": "string",
+              "enum": [
+                "awaiting_payment",
+                "reserved",
+                "released",
+                "expired",
+                "cancelled"
+              ]
+            },
+            "paymentState": {
+              "type": "string",
+              "enum": [
+                "unpaid",
+                "paid",
+                "failed",
+                "refunded"
+              ]
+            },
+            "settlementState": {
+              "type": "string",
+              "enum": [
+                "allocated",
+                "reversed"
+              ]
+            },
+            "cancellationState": {
+              "type": "string",
+              "enum": [
+                "none",
+                "requested",
+                "done",
+                "rejected"
+              ]
+            },
+            "refundState": {
+              "type": "string",
+              "enum": [
+                "none",
+                "pending",
+                "done"
+              ]
+            },
+            "syncState": {
+              "type": "string",
+              "enum": [
+                "current",
+                "lagging",
+                "failed"
+              ]
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "totalPrice": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "refundAmount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "remaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "receiver_action": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "stored",
+            "duplicate_ignored",
+            "marked_recheck",
+            "no_match",
+            "rejected",
+            "retry_scheduled",
+            "none"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    }
+  },
+  "required": [
+    "log_id",
+    "correlation_id",
+    "trace_id",
+    "event_id",
+    "transaction_id",
+    "request_id",
+    "source",
+    "target",
+    "direction",
+    "operation",
+    "contract_version",
+    "http_status",
+    "business_status",
+    "latency_ms",
+    "retry_count",
+    "error_code",
+    "before_json",
+    "after_json",
+    "receiver_action",
+    "created_at"
+  ],
+  "additionalProperties": false
+}
