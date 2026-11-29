@@ -18,6 +18,7 @@ async function request(path,opts={}){let res;try{res=await fetch(path,{headers:{
 // Public navigation only: never serialize plan IDs, credentials or customer data.
 const jtRoutes=Object.freeze({explore:'beranda',packages:'paket',journey:'itinerary',hotel:'hotel',transport:'kendaraan',orders:'pesanan'});
 function jtRouteHash(name,day=null,packageId=null){
+ if(name==='buildPackage')return '#/paket/rakit';
  if(name==='checkout')return '#/checkout/'+(packageId?'paket/'+packageId:day==='hotel'?'hotel':day==='transport'?'kendaraan':'itinerary');
  if(name==='packages'&&typeof packageId==='string'&&packageId!=='rakit'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(packageId))return '#/paket/'+packageId;
  if(name==='planner')name='journey';
@@ -32,7 +33,7 @@ function jtParseRoute(hash){
  if(raw==='#/checkout/kendaraan')return {name:'checkout',day:'transport'};
  const pkgCheckout=/^#\/checkout\/paket\/([a-z0-9][a-z0-9-]{0,63})$/.exec(raw);
  if(pkgCheckout&&pkgCheckout[1]!=='rakit')return {name:'checkout',day:'package',packageId:pkgCheckout[1]};
- if(raw==='#/paket/rakit')return {name:'packages',day:null};
+ if(raw==='#/paket/rakit')return {name:'buildPackage',day:null};
  const packageMatch=/^#\/paket\/([a-z0-9][a-z0-9-]{0,63})$/.exec(raw);
  if(packageMatch)return {name:'packages',day:null,packageId:packageMatch[1]};
  const match=/^#\/(beranda|paket|itinerary|hotel|kendaraan|pesanan)(?:\/hari-([1-9]|1[0-6]))?$/.exec(String(hash||''));
@@ -48,7 +49,7 @@ function jtSetMenu(open){
 function jtGuardRoute(route){
  if(route.name!=='checkout'||window.JTPhase3Checkout?.valid(route))return route;
  toast('Pilih layanan dan periksa harga terlebih dahulu.');
- return route.packageId?{name:'packages',day:null,packageId:route.packageId}:{name:route.day==='hotel'?'hotel':route.day==='transport'?'transport':'journey',day:null};
+ return route.packageId==='custom'?{name:'buildPackage',day:null}:route.packageId?{name:'packages',day:null,packageId:route.packageId}:{name:route.day==='hotel'?'hotel':route.day==='transport'?'transport':'journey',day:null};
 }
 function jtApplyRoute(route,{focus=true,scroll=true}={}){
  const previous=jtActiveRoute;
@@ -62,6 +63,7 @@ function jtApplyRoute(route,{focus=true,scroll=true}={}){
  jtSetMenu(false);
  if(route.name==='journey'&&typeof jtRenderLegacyRecovery==='function')jtRenderLegacyRecovery();
  if(route.name==='orders')renderOrders();
+ if(route.name==='buildPackage')window.JTPhase3Package?.open();
  if(route.name==='checkout')window.JTPhase3Checkout?.render(route);
  else if(previous.name==='checkout')window.JTPhase3Checkout?.leave();
  if(route.name==='journey'&&typeof integratedApplyDayRoute==='function')integratedApplyDayRoute();
