@@ -67,7 +67,7 @@ function jtApplyRoute(route,{focus=true,scroll=true}={}){
  if(route.name==='journey'&&typeof jtRenderLegacyRecovery==='function')jtRenderLegacyRecovery();
  if(route.name==='orders'){renderOrders();window.JTPhase4Orders?.route(route);}else window.JTPhase4Orders?.leave();
  if(route.name==='buildPackage')window.JTPhase3Package?.open();
- if(route.name==='checkout')window.JTPhase3Checkout?.render(route);
+ if(route.name==='checkout'){window.JTPhase3Checkout?.render(route);window.JTPhase4Orders?.checkout();}
  else if(previous.name==='checkout')window.JTPhase3Checkout?.leave();
  if(route.name==='journey'&&typeof integratedApplyDayRoute==='function')integratedApplyDayRoute();
  const dayHeading=route.name==='journey'&&route.day?$('#ibDayHeading'+route.day):null;
