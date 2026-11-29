@@ -171,10 +171,17 @@ function jtReadLocation({initial=false}={}){
 }
 function jtHandleNav(e,link){
  if(e&&(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))return;
- e?.preventDefault();page(link.dataset.page);
+ e?.preventDefault();if(link.hasAttribute('data-jt-pref-focus')){jtFocusPreferences();return;}page(link.dataset.page);
 }
 $$('[data-page]').forEach(x=>x.onclick=e=>jtHandleNav(e,x));
-$('#heroPlan').onclick=()=>page('planner');
+// Both planning CTAs lead to the existing A1 preference form; no draft mutation.
+function jtFocusPreferences(){
+ page('explore');
+ const form=$('#jtLivePrefForm'),target=$('#jtPrefStart');
+ form?.scrollIntoView({block:'start',behavior:'instant'});
+ target?.focus({preventScroll:true});
+}
+$('#heroPlan').onclick=jtFocusPreferences;
 if($('#heroExplore'))$('#heroExplore').onclick=e=>{e.preventDefault();page('explore');document.querySelector('#explore .section-top')?.scrollIntoView({block:'start'})};
 // Defer initial routing until all classic deferred scripts have initialized.
 document.addEventListener?.('DOMContentLoaded',()=>{
