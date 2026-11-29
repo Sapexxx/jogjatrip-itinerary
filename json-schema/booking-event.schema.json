@@ -32,7 +32,7 @@
     },
     "resourceId": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
     },
     "visitDate": {
       "type": "string",
@@ -40,9 +40,16 @@
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
     },
     "endDate": {
-      "type": "string",
-      "format": "date",
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "quantity": {
       "type": "integer",
@@ -60,28 +67,55 @@
       ]
     },
     "previousStatus": {
-      "type": "string",
-      "enum": [
-        "awaiting_payment",
-        "reserved",
-        "released",
-        "expired",
-        "cancelled"
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "awaiting_payment",
+            "reserved",
+            "released",
+            "expired",
+            "cancelled"
+          ]
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "paymentState": {
-      "type": "string",
-      "enum": [
-        "unpaid",
-        "paid",
-        "failed",
-        "refunded"
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unpaid",
+            "paid",
+            "failed",
+            "refunded"
+          ]
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "occurredAt": {
       "type": "string",
       "format": "date-time",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "previousDate": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional prior date from existing provider feed; proposal for team review, not required."
     }
   },
   "required": [
