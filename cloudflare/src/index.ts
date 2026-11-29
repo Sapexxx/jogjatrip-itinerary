@@ -11,6 +11,7 @@ import {createPlan,getPlan,updatePlan,analyze,quotePlan,bookPlan,syncPlan} from 
 import {authorizedPlan,authorizedOrder} from './db.ts';
 import {templates,getPackage,expand,bookPackage,planFromOrder} from './packages.ts';
 import {quoteCustomPackage} from './custom-package.ts';
+import {verifiedCurated,getVerifiedCurated} from './curated-catalog.ts';
 import {handleSimulationStaging} from './simulation-staging-route.ts';
 import {quotePackageWithSwap,packageHotelAlternatives} from './package-swap.ts';
 function parts(path: string){return path.split('/').filter(Boolean)}
@@ -83,6 +84,13 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  // Flexible package preview: no provider mutation and no customer details.
  if(p.length===4&&p[1]==='packages'&&p[2]==='custom'&&p[3]==='quote'&&method==='POST')return json(await quoteCustomPackage(env,await readJSON(req)));
  if(p[1]==='packages'){
+  // Compatibility listing remains for legacy clients; Phase 3 UI uses verified listing.
+  if(p.length===2&&method==='GET'&&u.searchParams.get('verified')==='1'){const packages=await verifiedCurated(env,Number(u.searchParams.get('guests')||2));return json({packages,catalogVerified:true,activeCount:packages.length,targetCount:12})}
+  if(p[2]?.startsWith('curated-')){
+   if(p.length===3&&method==='GET')return json(await getVerifiedCurated(env,p[2],Number(u.searchParams.get('guests')||2)));
+   if(p.length===4&&method==='POST'&&['quote','alternatives'].includes(p[3])){const body=await readJSON(req),pack=await getVerifiedCurated(env,p[2],body?.guests);return json(p[3]==='quote'?await quotePackageWithSwap(env,pack,body):await packageHotelAlternatives(env,pack,body))}
+   fail(404,'Endpoint paket terkurasi tidak tersedia');
+  }
   if(p.length===2&&method==='GET')return json({packages:templates});
   if(p.length>=3){let pack=getPackage(p[2]);if(p.length===3&&method==='GET')return json(pack);
    if(p.length===4&&p[3]==='quote'&&method==='POST')return json(await quotePackageWithSwap(env,pack,await readJSON(req)));
