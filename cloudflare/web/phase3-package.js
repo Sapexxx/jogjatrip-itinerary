@@ -27,7 +27,7 @@
    if(!Number.isSafeInteger(Number(d.id))||Number(d.id)<1||!validPrice(d.price??d.priceFrom))return false;
    const offset=Math.min(p.nights-1,Math.floor(i*p.nights/Math.max(1,p.visits.length))),date=endDate(start,offset),n=days.get(date)||0;
    if(n>=5)return false;days.set(date,n+1);
-   const hour=[8,9,10,11,12][n],time=h=>String(h).padStart(2,'0')+':00';
+   const hour=[9,10,11,12,13][n],time=h=>String(h).padStart(2,'0')+':00';
    entries.push(service('wisata',d.name,{type:'wisata',destinationId:Number(d.id),visitDate:date,quantity:guests(),tier:'base',plannedStartTime:time(hour),plannedEndTime:time(hour+1)},Number(d.price??d.priceFrom)*guests(),'Wisata dari resep paket.'));
   }
   if(new Set(entries.map(x=>x.type)).size<2||entries.length>12)return false;
