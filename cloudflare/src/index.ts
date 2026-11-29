@@ -12,7 +12,7 @@ import {authorizedPlan,authorizedOrder} from './db.ts';
 import {templates,getPackage,expand,bookPackage,planFromOrder} from './packages.ts';
 import {quoteCustomPackage} from './custom-package.ts';
 import {verifiedCurated,getVerifiedCurated} from './curated-catalog.ts';
-import {handleSimulationStaging} from './simulation-staging-route.ts';
+import {handleSimulationStaging,handlePackagePreparationStaging} from './simulation-staging-route.ts';
 import {quotePackageWithSwap,packageHotelAlternatives} from './package-swap.ts';
 function parts(path: string){return path.split('/').filter(Boolean)}
 async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB)fail(503,'Binding Cloudflare D1 belum dikonfigurasi');let u=new URL(req.url),p=parts(u.pathname),method=req.method;
@@ -52,6 +52,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   return new Response(JSON.stringify(output),{status:output.created?201:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
  }
  // Phase 3: default-off operator-only isolated staging execution (not public checkout).
+ if(p.length===5&&p[1]==='interop'&&p[2]==='packages'&&p[4]==='prepare'&&method==='POST')return handlePackagePreparationStaging(req,env,p[3]);
  if(p.length===6&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='simulation')return handleSimulationStaging(req,env,p[3],p[5]);
  // I4/I5: token-authenticated, read-only D1 status. No provider calls or mutation.
  if(p.length===4&&p[1]==='interop'&&p[2]==='checkouts'&&method==='GET'){
