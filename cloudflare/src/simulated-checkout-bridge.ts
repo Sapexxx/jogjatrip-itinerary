@@ -30,7 +30,9 @@ export function createSimulatedCheckoutBridge(db:D1Binding,clients:Clients,optio
    throw new JournalError('HOLD_NOT_PAYABLE',409);
   const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=view.checkout.intent.packagePricing;
   if(!Number.isSafeInteger(gross)||gross<0||pricing&&(pricing.gross!==gross||!Number.isSafeInteger(pricing.discount)||pricing.discount<0||pricing.discount>gross||pricing.payable!==gross-pricing.discount))throw new JournalError('INVALID_PAYMENT_INTENT',409);
-  return {amount:pricing?pricing.payable:gross,expiresAt:new Date(expiry).toISOString()};
+  const fee=view.checkout.intent.serviceFee??0,amount=pricing?pricing.payable:gross+fee;
+  if(!Number.isSafeInteger(fee)||fee<0||!Number.isSafeInteger(amount))throw new JournalError('INVALID_PAYMENT_INTENT',409);
+  return {amount,expiresAt:new Date(expiry).toISOString()};
  }
  const saga=createHoldSaga(journal,clients,{now,minTtlMs:minimum,
   authorizeHold:id=>allowed(id,'hold'),authorizeConfirm:id=>allowed(id,'settle'),
