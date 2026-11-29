@@ -20,7 +20,7 @@
 - `tests/hybrid-prompt2-rules.test.mjs`: automated test cases for the six rules.
 
 ## Not yet implemented in this PR
-- Full visual reproduction of ten unique PDF screens, day tabs, hotel/vehicle pages, or new checkout pages. These require separate, reviewable frontend changes, not replacing the existing frontend wholesale.
+- Exact visual reproduction of all PDF screens and full provider-backed equivalents still require browser acceptance. Phase 3 provides a separate interactive demonstration of the ten screen types and extends the API-backed homepage; it does not replace existing checkout.
 - Provider-backed hold/confirm, payment, replacement, refund, QR voucher, offline storage, or push notifications. These require real contracts, security review, and provider staging evidence.
 - Verification of live deployed Worker and D1 remote; no deployment attempted.
 
@@ -45,3 +45,23 @@ A pixel-perfect checkout is not evidence of completed payment. UI text must refl
 - PDF-derived navy/cream palette and responsive panels are scoped to curated package detail, not a global redesign.
 - Unit tests cover the actual router definitions and initial bootstrap as well as the quote revision guard. ESM test imports corrected.
 - Full browser acceptance, other PDF screens and provider-side transaction flow remain outstanding. No production merge/deployment or API contract change.
+
+## Phase 3 — complete screen coverage in an isolated PDF demonstration
+- Entry point: `/pdf-demo.html#/susun`, linked from the existing API-backed homepage.
+- All 10 unique screen types across the 13-page PDF now have interactive demo implementations: home, itinerary, shared checkout, partial order status, voucher proof, changes, package detail, hotel-only, vehicle-only, hotel-system add-ons.
+- PDF dates, prices and inventory are illustrative. Preference quantities influence example prices; the itinerary is a sample schedule, not a verified route optimizer. Package examples have distinct IDs, calendar states, approval gates and totals.
+- A single shared checkout uses the selected scope, required/optional consent, and a 15-minute simulated hold only after explicit payment simulation. No real login, payment, stock hold, refund, or provider booking occurs.
+- Simulated partial failure is component-specific; confirmed siblings remain intact. Hotel replacement, refund, and itinerary changes update demo state and event history.
+- Hotel-only and vehicle-only filter/search paths and comparison are implemented against example data; they do not assert live availability.
+- Voucher codes are deliberately non-redeemable examples, not scannable provider-issued QR codes. Offline cache, Google Wallet integration, WhatsApp notifications, provider replacement/refund and real login are not implemented.
+- Hotel add-ons are unchecked initially, independent of the itinerary scheduler, and only enter demo checkout after explicit selection. This is not a modification of the independent Hotel provider website.
+
+## API-backed homepage connection
+- `web/hybrid-prompt2-live.js` forwards date, supported duration, guest count, budget and initial service preference to the existing itinerary builder. Single-service buttons open the relevant provider tab.
+- Existing activities are preserved; initial scope is a preference, not automatic filtering/removal of previously selected or confirmed items. Minat and arrival are demonstrated in PDF demo, not implemented as a production optimization feature.
+- Backend, booking guard, D1, endpoints, and provider contracts are unchanged. Production service-fee policy remains server-authoritative; example fees are not silently charged.
+
+## Evidence and acceptance
+- `tests/pdf-demo-flow.test.mjs` adds five test groups for the demo, component scope, calendar, filters, checkout, and separation from live APIs.
+- A separate in-memory DOM harness executed the committed demo logic and passed 24/24 assertions. This is not a real browser screenshot test or a full Node/CI test-suite result.
+- Full CI, responsive screenshot comparison, visual parity, keyboard accessibility and end-to-end staging remain open gates. Do not merge/deploy based solely on the in-memory checks.
