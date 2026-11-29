@@ -16,7 +16,7 @@ export function eligibleSwapPool(p:any,hotels:any[],rooms:any[],guests:number){
  if(!area||!klass)return [];
  return hotels.filter(x=>region(x)===area).flatMap(x=>rooms.filter(y=>hotelId(y)===hotelId(x)&&roomId(y)&&tier(y)===klass&&Number.isFinite(Number(y.capacity))&&Number(y.capacity)>=guests&&(hotelId(x)!==c.hotelId||roomId(y)!==c.roomId)).map(y=>({hotelId:hotelId(x),roomId:roomId(y),name:String(x.name||x.hotelName||'Hotel'),roomType:String(y.roomType||y.type),component:c}))).sort((a,b)=>a.hotelId.localeCompare(b.hotelId)||a.roomId.localeCompare(b.roomId));
 }
-async function pool(env:WorkerEnv,p:any,guests:number){const [h,r]=await Promise.all([catalog(env,'hotels'),catalog(env,'rooms')]);return eligibleSwapPool(p,h.items,r.items,guests)}
+async function pool(env:WorkerEnv,p:any,guests:number){const [h,r]=await Promise.all([catalog(env,'hotels','',new URLSearchParams()),catalog(env,'rooms','',new URLSearchParams())]);return eligibleSwapPool(p,h.items,r.items,guests)}
 const itemFor=(c:any,body:any,hotelId:string,roomId:string)=>{const checkIn=addDays(body.startDate,c.dayOffset);return {type:'hotel',hotelId,roomId,checkIn,checkOut:addDays(checkIn,c.nights),guests:body.guests}};
 export async function packageHotelAlternatives(env:WorkerEnv,p:any,body:any){
  validateDate(body);const entries=await pool(env,p,body.guests),c=p.components.find(x=>x.kind==='hotel'&&x.required);let original:number|null=null;
