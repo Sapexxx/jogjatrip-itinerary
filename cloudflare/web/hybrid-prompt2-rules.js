@@ -76,7 +76,19 @@ function routeForPackage(id){
  if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(String(id||'')))throw Error('INVALID_PACKAGE_ID');
  return '#/paket/'+id;
 }
-const api=Object.freeze({scope,priceSummary,holdDisplay,changeRequest,componentState,resolution,routeForPackage,money});
+function parsePackageRoute(hash){
+ const match=/^#\/paket\/([a-z0-9][a-z0-9-]{0,63})$/.exec(String(hash||''));
+ return match?match[1]:null;
+}
+function createQuoteGuard(){
+ let revision=0;
+ return Object.freeze({
+  invalidate(){revision++;},
+  begin(){return ++revision;},
+  current(ticket){return ticket===revision;}
+ });
+}
+const api=Object.freeze({scope,priceSummary,holdDisplay,changeRequest,componentState,resolution,routeForPackage,parsePackageRoute,createQuoteGuard,money});
 root.JTHybridPrompt2=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window==='undefined'?globalThis:window);
