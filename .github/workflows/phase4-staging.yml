@@ -73,9 +73,19 @@ jobs:
           const h=await r.json();
           assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
           for(const k of ['bookingEnabled','simulationCustomerEnabled','interopPreparationEnabled','simulatedPaymentPreparationEnabled','phase4DemoEnabled'])assert.equal(h[k],false);
-          const page=await fetch(origin+'/',{redirect:'error',signal:AbortSignal.timeout(20000)});
-          assert.equal(page.status,200);
-          assert.match(await page.text(),/phase4-orders\.js/);
+          let html='',asset='',htmlStatus=0,assetStatus=0;
+          for(let attempt=1;attempt<=12;attempt++){
+            try{
+              const q='?phase4-smoke='+Date.now();
+              const page=await fetch(origin+'/'+q,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});htmlStatus=page.status;html=await page.text();
+              const js=await fetch(origin+'/phase4-orders.js'+q,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});assetStatus=js.status;asset=await js.text();
+              console.log('Assets attempt',attempt,'HTML',htmlStatus,'JS',assetStatus,'marker',/phase4-orders\.js/.test(html));
+              if(htmlStatus===200&&assetStatus===200&&/phase4-orders\.js/.test(html)&&/JTPhase4Orders/.test(asset))break;
+            }catch(e){console.log('Asset propagation check',attempt,e.name)}
+            if(attempt<12)await new Promise(resolve=>setTimeout(resolve,5000));
+          }
+          assert.equal(htmlStatus,200);assert.equal(assetStatus,200);
+          assert.ok(/phase4-orders\.js/.test(html),'Phase 4 HTML marker missing');assert.ok(/JTPhase4Orders/.test(asset),'Phase 4 JS marker missing');
           console.log('PASS isolated staging HTML and health; transaction gates off');
           JS
       - uses: actions/upload-artifact@v4
