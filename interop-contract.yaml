@@ -406,7 +406,34 @@ paths:
       - name: correlationId
         in: query
         required: true
-        schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}  securitySchemes:
+        schema:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+      responses:
+        '200':
+          description: JSON log or CSV with the same sanitized fields; see docs/INTEROP_LOG.md.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InteropLogResponse'}
+            text/csv:
+              schema: {type: string}
+        '400':
+          description: Invalid correlation ID
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: Staff permission required
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+components:
+  securitySchemes:
     partnerToken:
       type: http
       scheme: bearer
