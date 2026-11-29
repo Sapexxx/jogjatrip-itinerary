@@ -12,8 +12,11 @@
   return values;
  }
  function selected(){return Array.from(form.querySelectorAll('input[name="scope"]:checked')).map(x=>x.value)}
- function apply(v,scope){
-  if(!scope.length){hint.textContent='Pilih setidaknya satu layanan.';return}
+ function preferences(){return {interests:Array.from(form.querySelectorAll('input[name="interest"]:checked')).map(x=>x.value),ownHotel:input('jtPrefOwnHotel').value.trim(),arrival:input('jtPrefArrival').value.trim(),vehicle:input('jtPrefVehicle').value};}
+ function syncPrefs(){const scope=selected();input('jtPrefOwnHotelWrap').hidden=scope.includes('hotel');input('jtPrefVehicleHeading').textContent=scope.includes('transport')?'Kendaraan yang dipesan':'Moda perjalanan sendiri';input('jtPrefBudgetNote').textContent='Anggaran '+money(Number(input('jtPrefBudget').value)||0)+' hanya untuk layanan yang dipesan.';}
+ form.addEventListener('change',syncPrefs);input('jtPrefBudget').addEventListener('input',syncPrefs);syncPrefs();
+ function apply(v,scope,single=false){
+  const pref=preferences();
   input('tripDate').value=v.date;input('nights').value=String(v.nights);
   // The legacy home selector supports only 1–4 guests; the builder supports 1–20.
   if(v.people<=4)input('guests').value=String(v.people);
@@ -24,15 +27,30 @@
   }
   for(const id of ['guests','nights','ibPeople','ibNights'])window.JTUXControls?.sync(id);
   integrated.quote=null;integratedResetRental(v.date,endDate(v.date,v.nights));
-  integratedRender();page('journey');
+  if(single){page('explore');if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#explore .section-top')?.scrollIntoView({block:'start'});return;}
+  // Draft recommendation uses catalog identifiers only. Existing saved/edited plans are never overwritten.
+  if(!planState.id&&!planState.activities.length){
+   const acts=[],end=endDate(v.date,v.nights);
+   const roomList=(state.rooms||[]).filter(r=>Number(r.capacity)>=v.people&&Number(r.pricePerNight||r.price_per_night)>0).sort((a,b)=>Number(a.pricePerNight||a.price_per_night)-Number(b.pricePerNight||b.price_per_night));
+   if(scope.includes('hotel')){for(const room of roomList){const hotel=(state.hotels||[]).find(h=>String(h.hotelId||h.id)===String(room.hotelId||room.hotel_id));if(!hotel||!(room.roomId||room.id))continue;acts.push({type:'hotel',title:'Check-in '+String(hotel.name||'Hotel').slice(0,100),date:v.date,startTime:'14:00',endTime:'15:00',region:ihotelRegion(hotel),notes:'Usulan kamar sesuai kapasitas dan harga katalog; cek stok dan jam check-in.',sourceItem:{type:'hotel',hotelId:String(hotel.hotelId||hotel.id),roomId:String(room.roomId||room.id),checkIn:v.date,checkOut:end,guests:v.people,plannedStartTime:'14:00',plannedEndTime:'15:00'}});break}}
+   else if(pref.ownHotel)acts.push({type:'custom',title:('Penginapan sendiri: '+pref.ownHotel).slice(0,130),date:v.date,startTime:'14:00',endTime:'15:00',notes:'Hanya rencana; tidak masuk quote.'});
+   const terms={budaya:/sejarah|budaya|keraton|candi|heritage/i,alam:/alam|pantai|gunung|bukit|air|goa/i,kuliner:/kuliner|makan|pasar/i,keluarga:/keluarga|zoo|taman/i,museum:/museum|seni|galeri/i};
+   const score=d=>pref.interests.filter(k=>terms[k]?.test([d.name,d.category,d.description].join(' '))).length;
+   const candidates=(state.destinations||[]).filter(d=>Number.isSafeInteger(Number(d.id))&&Number(d.id)>0&&d.name).slice().sort((a,b)=>score(b)-score(a));
+   const chosen=new Set();for(const d of candidates){if(chosen.size>=Math.min(4,v.nights*2))break;const id=Number(d.id);if(chosen.has(id))continue;const idx=chosen.size;chosen.add(id);const date=endDate(v.date,Math.floor(idx/2)),startTime=idx%2?'11:30':'09:00',endTime=idx%2?'12:30':'10:30';const activity={type:'wisata',title:String(d.name).slice(0,130),date,startTime,endTime,region:idestinationRegion(d),notes:(score(d)>0?'Sesuai minat yang dipilih. ':'Pilihan dari katalog. ')+'Jam usulan; periksa jam buka penyedia.'};if(scope.includes('wisata'))activity.sourceItem={type:'wisata',destinationId:id,visitDate:date,quantity:v.people,tier:'base',plannedStartTime:startTime,plannedEndTime:endTime};else activity.notes+=' Hanya rencana; tidak masuk quote.';acts.push(activity);}
+   if(pref.arrival)acts.unshift({type:'custom',title:('Tiba: '+pref.arrival).slice(0,130),date:v.date,startTime:'08:00',endTime:'08:30',notes:'Jam usulan; sesuaikan dengan kedatangan sebenarnya.'});
+   planState.activities=acts;input('planTitle').value='Perjalanan Jogja';input('planStart').value=v.date;input('planEnd').value=end;
+  }
+  integrated.rental.type=pref.vehicle;integrated.rental.category=pref.vehicle==='motor'?'matic':'all';integrated.rental.withDriver=false;
+  jtInvalidateQuote();integratedRender();page('journey');
   // Scope is a preference, not a destructive mutation of existing activities.
   const first=['hotel','wisata','transport'].find(k=>scope.includes(k));
-  document.querySelector('[data-ib-tab="'+first+'"]')?.click();
-  const info=input('ibHint');if(info)info.textContent='Preferensi diterapkan. Layanan awal: '+scope.map(k=>({hotel:'Hotel',wisata:'Wisata',transport:'Transportasi'})[k]).join(', ')+'. Agenda yang sudah ada tetap dipertahankan; periksa pilihan sebelum quote.';
+  if(first)document.querySelector('[data-ib-tab="'+first+'"]')?.click();
+  const info=input('ibHint');if(info)info.textContent='Preferensi diterapkan. Layanan awal: '+scope.map(k=>({hotel:'Hotel',wisata:'Wisata',transport:'Transportasi'})[k]).join(', ')+'. Agenda yang sudah ada tetap dipertahankan; jam usulan dan ketersediaan perlu diperiksa. '+(scope.length?'Periksa pilihan sebelum quote.':'Simpan rencana saja tanpa booking.');
   input('integratedBuilder')?.scrollIntoView({block:'start'});
  }
  form.addEventListener('submit',e=>{e.preventDefault();const v=read();if(v)apply(v,selected())});
- form.querySelectorAll('[data-jt-single]').forEach(b=>b.addEventListener('click',()=>{const v=read();if(v)apply(v,[b.dataset.jtSingle])}));
+ form.querySelectorAll('[data-jt-single]').forEach(b=>b.addEventListener('click',()=>{const v=read();if(v)apply(v,[b.dataset.jtSingle],true)}));
 
  // Explicitly exclude a draft service from quote while keeping its schedule as a reminder.
  // The existing API already treats activities without sourceItem as personal agenda.
