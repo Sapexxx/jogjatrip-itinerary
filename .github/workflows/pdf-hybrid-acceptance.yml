@@ -4,6 +4,12 @@ on:
     branches: [main]
     paths:
       - 'cloudflare/web/**'
+      - 'cloudflare/src/**'
+      - 'cloudflare/tests/**'
+      - 'tools/**'
+      - 'json-schema/**'
+      - 'interop-contract.yaml'
+      - 'docs/interop-source-manifest.json'
       - 'cloudflare/tools/pdf-ui-browser.mjs'
       - 'cloudflare/tests/pdf-demo-flow.test.mjs'
       - '.github/workflows/pdf-hybrid-acceptance.yml'
@@ -11,6 +17,22 @@ on:
 permissions:
   contents: read
 jobs:
+  local-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact canonical ZIP file hashes
+        run: node tools/check-source-manifest.mjs
+      - name: Verify consumer against official schemas
+        working-directory: tools
+        run: |
+          npm ci
+          node --experimental-strip-types --test check-consumer-schemas.test.mjs
+
   pdf-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
