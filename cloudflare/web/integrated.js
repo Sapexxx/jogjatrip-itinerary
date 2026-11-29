@@ -89,16 +89,6 @@ function integratedTransportSummary(){
  el.querySelector('[data-transport-change]').onclick=()=>{selectCatalogTab('transport');document.querySelector('#explore .section-top').scrollIntoView({behavior:'smooth',block:'start'})};
  el.querySelector('[data-transport-remove]')?.addEventListener('click',()=>{state.cart=state.cart.filter(c=>c.item.type!=='transport');state.quote=null;planState.activities=planState.activities.filter(a=>a.sourceItem?.type!=='transport'||a.orderId);integrated.quote=null;check.checked=planState.activities.some(a=>a.sourceItem?.type==='transport');saveCart();integratedRender()});
 }
-function integratedTransportPreference(){
- const check=ie('scopeTransport');if(!check)return;
- check.onchange=async()=>{
-  if(check.checked){selectCatalogTab('transport');document.querySelector('#explore .section-top').scrollIntoView({behavior:'smooth',block:'start'});return}
-  const existing=planState.activities.filter(a=>a.sourceItem?.type==='transport'),cart=state.cart.filter(c=>c.item.type==='transport');
-  if(existing.some(a=>a.orderId)){check.checked=true;toast('Kendaraan yang telah memiliki pesanan tidak dapat dihapus');return}
-  if((existing.length||cart.length)&&!(await window.JTUXDialog.confirm('Hapus pilihan transportasi dari itinerary?'))){check.checked=true;return}
-  state.cart=state.cart.filter(c=>c.item.type!=='transport');state.quote=null;planState.activities=planState.activities.filter(a=>a.sourceItem?.type!=='transport');integrated.quote=null;saveCart();integratedRender();
- };
-}
 function ihotelRegion(h){return v4HotelRegion(h)}
 function idestinationRegion(d){return v4DestinationRegion(d)}
 // A day link selects a local agenda view, not a shared or public reservation.

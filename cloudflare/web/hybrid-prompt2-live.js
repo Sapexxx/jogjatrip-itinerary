@@ -18,7 +18,7 @@
  function apply(v,scope,single=false){
   const pref=preferences();
   // Shared A1 fields already hold these preferences; do not copy or change scope for single-service browsing.
-  integrated.quote=null;integratedResetRental(v.date,endDate(v.date,v.nights));
+  jtInvalidateQuote();integratedResetRental(v.date,endDate(v.date,v.nights));
   if(single){page('explore');if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';input('exploreRentCategory').value=pref.vehicle==='motor'?'matic':'all';for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreRentDriver','exploreRentCategory'])window.JTUXControls?.sync(id);invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#explore .section-top')?.scrollIntoView({block:'start'});return;}
   // Draft recommendation uses catalog identifiers only. Existing saved/edited plans are never overwritten.
   if(!planState.id&&!planState.activities.length){
