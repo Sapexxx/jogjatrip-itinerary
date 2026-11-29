@@ -1,0 +1,50 @@
+name: Nontransactional UI release acceptance
+on:
+  pull_request:
+    branches: [cloudflare-deploy]
+    paths:
+      - 'cloudflare/web/**'
+      - 'cloudflare/tests/**'
+      - 'cloudflare/tools/**'
+      - '.github/workflows/ui-production-release.yml'
+permissions:
+  contents: read
+jobs:
+  preview-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify merged-main preview over HTTP
+        shell: bash
+        run: |
+          set -euo pipefail
+          origin=https://68b22e96-jogjatrip-itinerary.azzahraghania110.workers.dev
+          mkdir -p release-smoke
+          for route in api/health api/semantic api/packages index.html pdf-demo.html hybrid-prompt2-live.js; do
+            name=${route//\//-}
+            curl --proto '=https' --max-time 20 --fail --silent --show-error "$origin/$route" -o "release-smoke/$name" -w '%{http_code}\n' | tee "release-smoke/$name.status"
+            test "$(cat "release-smoke/$name.status")" = 200
+          done
+          node -e 'const fs=require("fs");const h=JSON.parse(fs.readFileSync("release-smoke/api-health"));if(h.service!=="JogjaTrip"||h.status!=="ok"||h.storage!=="cloudflare-d1"||h.bookingEnabled!==false||h.interopPreparationEnabled!==false)throw Error("unsafe or unhealthy preview");const p=JSON.parse(fs.readFileSync("release-smoke/api-packages"));if(!Array.isArray(p.packages)||!p.packages.length)throw Error("missing package templates");'
+          grep -q 'jtLivePrefForm' release-smoke/index.html
+          grep -q 'Mode simulasi akademik' release-smoke/pdf-demo.html
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: merged-main-preview-http-smoke
+          path: release-smoke/
+  pdf-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test cloudflare/tests/pdf-demo-flow.test.mjs cloudflare/tests/hybrid-prompt2-rules.test.mjs
+      - run: node cloudflare/tools/pdf-ui-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-release-pdf-evidence
+          path: pdf-ui-report/
