@@ -18,6 +18,7 @@ async function request(path,opts={}){let res;try{res=await fetch(path,{headers:{
 // Public navigation only: never serialize plan IDs, credentials or customer data.
 const jtRoutes=Object.freeze({explore:'beranda',packages:'paket',journey:'itinerary',hotel:'hotel',transport:'kendaraan',orders:'pesanan'});
 function jtRouteHash(name,day=null,packageId=null){
+ if(name==='orders'&&typeof packageId==='string'&&/^JT-[a-f0-9]{32}$/.test(packageId))return '#/pesanan/'+packageId+(['bukti','perubahan'].includes(day)?'/'+day:'');
  if(name==='buildPackage')return '#/paket/rakit';
  if(name==='checkout')return '#/checkout/'+(packageId?'paket/'+packageId:day==='hotel'?'hotel':day==='transport'?'kendaraan':'itinerary');
  if(name==='packages'&&typeof packageId==='string'&&packageId!=='rakit'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(packageId))return '#/paket/'+packageId;
@@ -27,6 +28,8 @@ function jtRouteHash(name,day=null,packageId=null){
 }
 function jtParseRoute(hash){
  const raw=String(hash||'');
+ const order=/^#\/pesanan\/(JT-[a-f0-9]{32})(?:\/(bukti|perubahan))?$/.exec(raw);
+ if(order)return {name:'orders',day:order[2]||'detail',packageId:order[1]};
  if(raw==='#/pilihan')return {name:'journey',day:null};
  if(raw==='#/checkout/itinerary')return {name:'checkout',day:'itinerary'};
  if(raw==='#/checkout/hotel')return {name:'checkout',day:'hotel'};
@@ -62,7 +65,7 @@ function jtApplyRoute(route,{focus=true,scroll=true}={}){
  $$('.navlink').forEach(x=>{const active=x.dataset.page===route.name||(x.dataset.page==='explore'&&['journey','hotel','transport'].includes(route.name));x.classList.toggle('active',active);if(active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
  jtSetMenu(false);
  if(route.name==='journey'&&typeof jtRenderLegacyRecovery==='function')jtRenderLegacyRecovery();
- if(route.name==='orders')renderOrders();
+ if(route.name==='orders'){renderOrders();window.JTPhase4Orders?.route(route);}else window.JTPhase4Orders?.leave();
  if(route.name==='buildPackage')window.JTPhase3Package?.open();
  if(route.name==='checkout')window.JTPhase3Checkout?.render(route);
  else if(previous.name==='checkout')window.JTPhase3Checkout?.leave();
