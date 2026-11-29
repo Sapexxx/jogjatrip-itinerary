@@ -12,7 +12,7 @@ await import('../web/interop-checkout.js');
 const json=(b,status=200)=>new Response(JSON.stringify(b),{status,headers:{'Content-Type':'application/json'}});
 const kinds=['hotel','transport','wisata'];
 const date=(now,days)=>new Date(now+days*86400000).toISOString().slice(0,10);
-async function setup(t,{changedPrice=false,dropD1Ack=false}={}){
+async function setup(t,{changedPrice=false,dropD1Ack=false,paidProviders=[],paymentPreparation=false}={}){
  const now=Date.now(),start=date(now,10),end=date(now,12),visit=date(now,11);
  const items=[
   {type:'hotel',hotelId:'H-01',roomId:'ROOM-01',checkIn:start,checkOut:end,guests:2},
@@ -26,7 +26,7 @@ async function setup(t,{changedPrice=false,dropD1Ack=false}={}){
   const sql=readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8');
   for(const statement of sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(statement).run();
  }
- const mocks=Object.fromEntries(kinds.map(k=>[k,mockProvider(k,5)]));
+ const mocks=Object.fromEntries(kinds.map(k=>[k,mockProvider(k,5,{simulatedPayment:paidProviders.includes(k)})]));
  for(const m of Object.values(mocks))m.advance(now-Date.parse('2026-12-01T03:00:00Z'));
  const trace=[];
  let drift=false;
@@ -56,7 +56,7 @@ async function setup(t,{changedPrice=false,dropD1Ack=false}={}){
  });
  let lost=false;
  const DB=dropD1Ack?{prepare(sql){const stmt=db.prepare(sql);return {bind(...args){const b=stmt.bind(...args);return {first:(...x)=>b.first(...x),async run(){const result=await b.run();if(!lost&&sql.startsWith('INSERT INTO jt_checkout_requests')){lost=true;throw Error('Synthetic D1 acknowledgement lost')}return result}}}}}}:db;
- const env={DB,ASSETS:{fetch:async()=>new Response('assets')},INTEROP_HOLDS:'true',INTEROP_PREPARE_ENABLED:'true',BOOKING_ENABLED:'false',
+ const env={DB,ASSETS:{fetch:async()=>new Response('assets')},INTEROP_HOLDS:'true',INTEROP_PREPARE_ENABLED:'true',BOOKING_ENABLED:'false',...(paymentPreparation?{INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true'}:{}),
   HOTEL_API_URL:'https://hotel.fixture.invalid',TRANSPORT_API_URL:'https://transport.fixture.invalid',WISATA_API_URL:'https://wisata.fixture.invalid',
   HOTEL_PARTNER_TOKEN:TOKEN,TRANSPORT_PARTNER_TOKEN:TOKEN,WISATA_PARTNER_TOKEN:TOKEN};
  const send=(path,init={},e=env)=>worker.fetch(new Request('https://app.fixture.invalid'+path,init),e);
@@ -125,4 +125,26 @@ test('I6 full local acceptance: lost D1 INSERT acknowledgement retains mutex and
  const before=f.trace.length;
  const recovered=await f.manager.recoverServer(f.input.scope,f.approval.planToken,f.token,f.send);
  assert.equal(recovered.status,'NOT_STARTED');assert.equal(await f.count('jt_checkout_requests'),1);assert.equal(await f.count('jt_interop_operations'),0);assert.equal(f.trace.length,before);assert.equal(mutations(f).length,0);
+});
+
+test('point 9: actual advertised Hotel policy blocks paid bundle before HOLD, no legacy fallback',async t=>{
+ const f=await setup(t,{paidProviders:['transport','wisata'],paymentPreparation:true});let code;
+ await assert.rejects(f.manager.prepareServer(f.input,{...f.approval,paymentMode:'simulated'},async(path,init)=>{const r=await f.send(path,init);code=(await r.clone().json()).error;return r}));
+ assert.equal(code,'PAYMENT_CAPABILITY_NOT_READY');assert.equal(await f.count('jt_checkout_requests'),0);assert.equal(await f.count('jt_interop_operations'),0);assert.equal(mutations(f).length,0);
+ assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[5,5,5]);
+ assert.equal((await f.db.prepare('SELECT order_lock FROM jt_plans WHERE id=?').bind(f.id).first()).order_lock,null);
+});
+test('point 9: synthetic three-provider future policy, one reference and exact allocation, no double stock reduction',async t=>{
+ const f=await setup(t,{paidProviders:kinds,paymentPreparation:true});
+ const prepared=await f.manager.prepareServer(f.input,{...f.approval,paymentMode:'simulated'},f.send);
+ const key=f.manager.get(f.input.scope).key,args=[f.id,f.request,key,f.token];
+ assert.equal(mutations(f).length,0);assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[5,5,5]);
+ const bridge=createInternalCheckoutBridge({...f.env,BOOKING_ENABLED:'true'},f.providerFetch,{authorize:(a,id)=>id===prepared.orderId});
+ assert.equal((await bridge.hold(...args)).status,'AWAITING_CONFIRMATION');assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[4,4,3]);
+ assert.equal((await f.readStatus(prepared.orderId)).paymentVerified,false);
+ assert.equal((await bridge.confirm(...args)).status,'CONFIRMED');assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[4,4,3]);
+ const paid=mutations(f).filter(x=>x.path.endsWith('/confirm'));assert.equal(paid.length,3);
+ assert.deepEqual(paid.map(x=>x.body.payment.amount),[10000,10000,20000]);assert.ok(paid.every(x=>x.body.payment.reference==='PAY-'+prepared.orderId));
+ const read=await f.readStatus(prepared.orderId);assert.equal(read.paymentVerified,true);assert.equal(read.bookingsAtomic,false);assert.ok(read.items.every(x=>x.paymentVerified===true&&x.voucher?.code));
+ assert.equal((await bridge.confirm(...args)).status,'BLOCKED');assert.equal(mutations(f).length,6);
 });
