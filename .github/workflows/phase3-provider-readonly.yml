@@ -23,6 +23,7 @@ jobs:
       - name: Probe staging and verify authenticated capabilities and offers
         working-directory: cloudflare
         env:
+          GITHUB_SHA: ${{ github.event.pull_request.head.sha }}
           INTEROP_STAGING_HOTEL_TOKEN: ${{ secrets.INTEROP_STAGING_HOTEL_TOKEN }}
           INTEROP_STAGING_WISATA_TOKEN: ${{ secrets.INTEROP_STAGING_WISATA_TOKEN }}
           INTEROP_STAGING_TRANSPORT_TOKEN: ${{ secrets.INTEROP_STAGING_TRANSPORT_TOKEN }}
