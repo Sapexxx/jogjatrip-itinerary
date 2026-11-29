@@ -36,7 +36,8 @@
   const activeKey=el('jtStageKey').value;
   const locked=uncertain||keyOk(activeKey)&&root.localStorage.getItem(uncertainSlot(activeKey))==='1';
   el('jtStagePackageConsent').hidden=!packageMode||!!m;
-  el('jtStageReference').disabled=busy||packageMode&&!!m||!packageMode&&!p?.orderId;
+  el('jtStageReference').disabled=busy||packageMode&&!!m&&m.id!==ctx.id||!packageMode&&!p?.orderId;
+  el('jtStageReference').textContent=packageMode&&!m?'Siapkan referensi staging':'Buat sidik jari token untuk operator';
   el('jtStageCopy').disabled=!tokenOk(el('jtStageToken').value.trim());
   el('jtStagePrepare').disabled=busy||locked||!cred||!eligible(c)||!el('jtStageConsent').checked||!el('jtStagePrice').checked||!el('jtStageSaved').checked||!!m;
   el('jtStageStatus').disabled=busy||!cred;
@@ -65,9 +66,10 @@
   if(busy||!enabled||!current())return;
   const at=generation;
   if(ctx.mode==='plan'){const p=prior();if(!p?.orderId)return;el('jtStageKey').value=p.key;const token=el('jtStageToken').value.trim();if(!tokenOk(token)){el('jtStageResult').textContent='Masukkan kode rahasia yang telah disimpan.';return}const fingerprint=await hash(token);if(at===generation)el('jtStageHash').value=fingerprint}
-  else{if(marker())return;const key='jt_p3_'+random(24),token=random(32),fingerprint=await hash(token);if(at!==generation)return;el('jtStageKey').value=key;el('jtStageToken').value=token;el('jtStageHash').value=fingerprint;el('jtStageApproval').value='';el('jtStageSaved').checked=false}
+  else{const m=marker();if(m){if(m.id!==ctx.id)return;const token=el('jtStageToken').value.trim();if(!tokenOk(token)){el('jtStageResult').textContent='Masukkan kode rahasia yang telah disimpan.';return}const fingerprint=await hash(token);if(at===generation){el('jtStageKey').value=m.key;el('jtStageHash').value=fingerprint}refresh();return}const key='jt_p3_'+random(24),token=random(32),fingerprint=await hash(token);if(at!==generation)return;el('jtStageKey').value=key;el('jtStageToken').value=token;el('jtStageHash').value=fingerprint;el('jtStageApproval').value='';el('jtStageSaved').checked=false}
   refresh()
  };
+ for(const id of ['ibName','ibEmail','ibPhone'])el(id)?.addEventListener('input',()=>{el('jtStageConsent').checked=false;el('jtStagePrice').checked=false;refresh()});
  el('jtStageCopy').onclick=async()=>{try{await root.navigator.clipboard.writeText(el('jtStageToken').value.trim())}catch{el('jtStageToken').select()}};
  for(const id of ['jtStageToken','jtStageApproval','jtStageConsent','jtStagePrice','jtStageSaved'])el(id).addEventListener('input',()=>{snapshot=null;refresh()});
  el('jtStageStatus').onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||!enabled)return;busy=true;refresh();try{await read(cred,at)}catch{if(at===generation){snapshot=null;el('jtStageResult').textContent='Status belum terverifikasi. Jangan mengulang transaksi.';root.JTPhase3Checkout?.showVerifiedHold(null)}}finally{busy=false;refresh()}};
