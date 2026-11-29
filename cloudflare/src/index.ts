@@ -84,7 +84,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   if(p.length>=3){let pack=getPackage(p[2]);if(p.length===3&&method==='GET')return json(pack);
    if(p.length===4&&p[3]==='quote'&&method==='POST')return json(await quotePackageWithSwap(env,pack,await readJSON(req)));
    if(p.length===4&&p[3]==='alternatives'&&method==='POST')return json(await packageHotelAlternatives(env,pack,await readJSON(req)));
-   if(p.length===4&&p[3]==='book'&&method==='POST'){if(env.BOOKING_ENABLED!=='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');return json(await bookPackage(env,pack,await readJSON(req)))}
+   if(p.length===4&&p[3]==='book'&&method==='POST'){if(env.BOOKING_ENABLED!=='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');const input=await readJSON(req);if(input?.hotelSwap!==undefined)fail(409,'Booking paket dengan hotel pengganti belum diaktifkan');return json(await bookPackage(env,pack,input))}
   }
  }
  fail(404,'Endpoint tidak tersedia')

@@ -196,7 +196,7 @@ function mount(){
     const verified=Array.isArray(data.items)&&data.items.length>0&&data.status==='CONFIRMED'&&data.paymentMode==='simulated'&&data.paymentVerified===true&&data.items.every(x=>x.paymentVerified===true&&x.paymentState==='paid');
     const vouchers=Array.isArray(data.items)?data.items.filter(x=>x.paymentVerified===true&&x.paymentState==='paid'&&typeof x.voucher?.code==='string').map(x=>x.provider+': '+x.voucher.code).join(' · '):'';
     statusOut.textContent='Status tersimpan: '+(root.JTUXStatus?.journal(data.status)||'Sedang diperbarui')+'. '+labels+'. '+(verified?'Pembayaran simulasi seluruh komponen terverifikasi.':'Pembayaran simulasi keseluruhan belum terverifikasi.')+(vouchers?' Voucher simulasi: '+vouchers+'.':'')+' Bukan bukti pembayaran uang nyata.';
-   }catch(_){statusOut.textContent='Status checkout tidak tersedia atau belum dapat diverifikasi. Jangan mengirim ulang transaksi.'}
+   }catch(_){if(view.id==='plan')root.JTPhase3Checkout?.showVerifiedHold(null);statusOut.textContent='Status checkout tidak tersedia atau belum dapat diverifikasi. Jangan mengirim ulang transaksi.'}
    finally{tokenInput.value='';check.disabled=false}
   });
   let prep=null;
