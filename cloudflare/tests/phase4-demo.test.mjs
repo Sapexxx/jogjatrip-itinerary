@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Miniflare} from 'miniflare';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {createDemo,changeDemo,demoOptions,handlePhase4Demo,demoEnabled,DEMO_ORIGIN,sources,scenarios} from '../src/phase4-demo.ts';
 const id='JT-'+'a'.repeat(32),now=Date.parse('2026-12-12T03:00:00Z');
 test('Phase 4 all five scenarios on all four checkout paths, scoped items and no imaginary vouchers',()=>{
@@ -53,7 +53,7 @@ test('Phase 4 demo is default off, exact staging origin and no production bookin
  assert.equal(demoEnabled(env,'https://jogjatrip-itinerary.azzahraghania110.workers.dev'),false);
 });
 test('Phase 4 authenticated persisted demo: no PII, CAS rejects replay, cross-token denied',async t=>{
- const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'phase4-demo'}});t.after(()=>mf.dispose());
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'phase4-demo'}}));t.after(()=>mf.dispose());
  const DB=await mf.getD1Database('DB');
  const sql=readFileSync(new URL('../migrations/0006_phase4_demo_orders.sql',import.meta.url),'utf8').replace(/^--.*$/gm,'').trim();
  await DB.prepare(sql).run();
