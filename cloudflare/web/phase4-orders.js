@@ -53,7 +53,7 @@
    const isDemo=readIds().includes(id)||known.get(id)?.demo===true;
    let d;
    if(enabled&&(isDemo||!known.has(id))){try{d=await requestDemo('/api/phase4/demo-orders/'+id,token)}catch(e){if(isDemo||!String(e.message).includes('HTTP 404'))throw e}}
-   if(!d)d=await requestDemo('/api/interop/checkouts/'+id,token);
+   if(!d)d=await requestDemo('/api/interop/checkouts/'+id+'/details',token);
    if(at!==generation||active?.id!==id)return;
    if((d.demo===true?d.id:d.orderId)!==id)throw Error('Referensi tidak sesuai');
    known.set(id,d);view=d;render();
@@ -74,7 +74,7 @@
    (d.status==='UNKNOWN'?'<p class="jd-warning">Status belum pasti. Jangan membayar atau memesan ulang. Hubungi operator untuk rekonsiliasi.</p>':'')+
    (d.demo?'<div class="jd-stat"><div><span>Ledger contoh</span><strong>'+esc(paymentLabels[d.paymentState]||d.paymentState)+'</strong></div><div><span>Total setelah penyesuaian</span><strong>'+money(d.paid)+'</strong></div><div><span>Refund simulasi</span><strong>'+money(d.refunded)+'</strong></div></div><p>Diskon '+money(d.discount)+' · Biaya layanan '+money(d.fee)+' · Tambahan simulasi '+money(d.additionalPaid)+'</p>':'')+
    components.map(card).join('')+extra+
-   (d.demo?'<section class="panel"><h3>Log kejadian contoh</h3>'+d.log.map(l=>'<p>'+esc(new Date(l.at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}))+' WIB · '+esc(l.message)+'</p>').join('')+'<button type="button" id="jtP4CopyToken" class="btn-secondary">Salin token akses contoh</button></section>':'')+
+   (d.demo?'<section class="panel"><h3>Log kejadian contoh</h3>'+d.log.map(l=>'<p>'+esc(new Date(l.at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}))+' WIB · '+esc(l.message)+'</p>').join('')+'<button type="button" id="jtP4CopyToken" class="btn-secondary">Salin token akses contoh</button></section>':Array.isArray(d.log)?'<section class="panel"><h3>Log jurnal D1</h3>'+d.log.map(l=>'<p>'+esc(l.at)+' · '+esc(names[l.provider])+' · '+esc(l.operation)+' · '+esc(l.state)+'</p>').join('')+'</section>':'')+
    '<button type="button" class="btn-secondary" id="jtP4Refresh">Periksa status terbaru</button><p id="jtP4ActionStatus" role="status"></p>';
   el('jtP4Refresh').onclick=()=>route({name:'orders',packageId:id,day:active.part});
   if(el('jtP4CopyToken'))el('jtP4CopyToken').onclick=async()=>{try{await navigator.clipboard.writeText(secrets.get(id));el('jtP4ActionStatus').textContent='Token disalin. Simpan secara aman; jangan bagikan.'}catch{el('jtP4ActionStatus').textContent='Clipboard tidak tersedia.'}};
