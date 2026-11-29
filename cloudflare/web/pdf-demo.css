@@ -15,3 +15,7 @@
 .sticky>.primary{width:100%;margin-inline:0}
 .hero h1{max-width:500px}.hero ol{padding-left:25px}
 @media(max-width:800px){.guest-grid,.voucher-grid{grid-template-columns:minmax(0,1fr)}.guest-grid{gap:4px}}
+
+/* Prompt 2: example voucher code and print-friendly offline copy. */
+.sample-code{display:block;width:120px;height:120px;margin:0 auto 12px;fill:var(--pdf-ink);background:var(--pdf-surface)}
+@media print{.nav nav,.demo-notice,.actions,button,.back,footer{display:none!important}.wrap{max-width:none;padding:0}.panel{break-inside:avoid;box-shadow:none}.voucher-grid{display:block}.voucher-grid>.panel{margin-bottom:12px}}
