@@ -149,3 +149,61 @@ test('Phase 3 shared browser payment controls follow journal state, never enable
  for(const patch of [{status:'UNKNOWN'},{status:'PARTIAL'},{status:'CONFIRMED'},{holdExpiresAt:'2026-12-12T03:01:00Z'},{ledgerState:'paid'},{verifiedBy:'BROWSER'}])assert.equal(actions({...base,...patch},false,now).confirm,false);
  assert.equal(actions(base,true,now).confirm,false);
 });
+
+
+import {mockProvider,TOKEN} from './fixtures/interop-provider.mjs';
+import {createInteropClient} from '../src/interop.ts';
+import {simulationServiceFee} from '../src/plans.ts';
+test('Phase 3 exact simulation fee policy is explicit, zero without services and never applied to legacy booking',()=>{
+ const env={BOOKING_ENABLED:'false',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true',SIMULATED_SERVICE_FEE_IDR:'40000'};
+ assert.equal(850000+270000+180000+simulationServiceFee(env,3),1340000);
+ assert.equal(simulationServiceFee(env,0),0);
+ assert.equal(simulationServiceFee({...env,BOOKING_ENABLED:'true'},3),0);
+ assert.equal(simulationServiceFee({...env,INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'false'},3),0);
+ assert.equal(simulationServiceFee({...env,SIMULATED_SERVICE_FEE_IDR:undefined},3),0);
+ assert.throws(()=>simulationServiceFee({...env,SIMULATED_SERVICE_FEE_IDR:'-1'},3));
+});
+
+test('Phase 3 customer HTTP workflow: three isolated provider fixtures, stock, ledger, scoped approval, and no duplicate confirmation',async t=>{
+ const origin='https://jogjatrip-stage.example.invalid',key='jt_stage_all_three_00001',secret='e'.repeat(64);
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'phase3-all-three'}}));t.after(()=>mf.dispose());
+ const DB=await mf.getD1Database('DB');for(const n of ['0002_interop_holds.sql','0005_simulated_payments.sql'])for(const sql of readFileSync(new URL('../migrations/'+n,import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await DB.prepare(sql).run();
+ const env={DB,INTEROP_SIMULATION_EXECUTION_ENABLED:'true',INTEROP_SIMULATION_CUSTOMER_ENABLED:'true',INTEROP_STAGING_APPROVED:'true',PAYMENT_MODE:'simulated',BOOKING_ENABLED:'false',INTEROP_HOLDS:'true',INTEROP_PREPARE_ENABLED:'true',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true',INTEROP_STAGING_WORKER_ORIGIN:origin,
+ HOTEL_API_URL:'https://jogjastay-interop-02.jogjawisata.workers.dev',WISATA_API_URL:'https://jogjawisata-interop-staging.vercel.app',TRANSPORT_API_URL:'https://jogjatrans-interop-02.jogjawisata.workers.dev',
+ INTEROP_SIMULATION_OPERATOR_TOKEN:'o'.repeat(40),HOTEL_PARTNER_TOKEN:'h'.repeat(40),WISATA_PARTNER_TOKEN:'w'.repeat(40),TRANSPORT_PARTNER_TOKEN:'t'.repeat(40)};
+ const kinds=['hotel','wisata','transport'],origins={hotel:env.HOTEL_API_URL,wisata:env.WISATA_API_URL,transport:env.TRANSPORT_API_URL},tokens={hotel:env.HOTEL_PARTNER_TOKEN,wisata:env.WISATA_PARTNER_TOKEN,transport:env.TRANSPORT_PARTNER_TOKEN};
+ const mocks=Object.fromEntries(kinds.map(k=>[k,mockProvider(k,3,{simulatedPayment:true})]));
+ for(const m of Object.values(mocks))m.advance(Date.now()-Date.parse('2026-12-01T03:00:00Z'));
+ const fetcher=async(url,init)=>{
+  const kind=kinds.find(k=>new URL(url).origin===origins[k]);assert.ok(kind);
+  const headers=new Headers(init.headers);assert.equal(headers.get('Authorization'),'Bearer '+tokens[kind]);headers.set('Authorization','Bearer '+TOKEN);
+  const response=await mocks[kind].fetcher(url,{...init,headers});
+  // Fixture exposes a numeric attraction resource ID as required by production material selection.
+  if(kind==='wisata'&&new URL(url).pathname.endsWith('/offers')&&response.ok){const data=await response.json();data.offers.forEach(o=>o.resourceId='1');return Response.json(data)}
+  return response;
+ };
+ const items=[{...hotel,roomId:'R-01'},{...wisata,quantity:1},{type:'transport',vehicleId:'R-01',startDate:hotel.checkIn,endDate:hotel.checkOut,withDriver:false,plannedStartTime:'10:00',plannedEndTime:'11:00'}];
+ const offers=[];
+ for(const [i,k] of kinds.entries()){
+  const client=createInteropClient({provider:k,baseUrl:origins[k],token:tokens[k],fetcher});
+  const startDate=k==='wisata'?items[i].visitDate:hotel.checkIn;
+  const result=await client.offers({startDate,...(k==='wisata'?{}:{endDate:hotel.checkOut}),quantity:1});
+  const o=result.offers[0];offers.push({provider:o.provider,entityType:o.entityType,resourceId:o.resourceId,offerId:o.offerId,period:o.period,quantity:1,totalPrice:o.totalPrice,currency:o.currency,generatedAt:result.generatedAt});
+ }
+ const journal=createInteropJournal(DB);
+ const prepared=await journal.reserveCheckout(key,secret,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:30000,discount:1500,payable:28500},items:items.map(item=>({item,expectedTotal:10000}))},offers);
+ const id=prepared.checkout.orderId;
+ const approval=(await(await issueSimulationApproval(new Request(origin+'/api/interop/simulation/approval',{method:'POST',headers:{Authorization:'Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({key,tokenHash:await sha256(secret)})}),env)).json()).approval;
+ const headers={Origin:origin,'X-Checkout-Key':key,'X-Interop-Token':secret,'X-Simulation-Approval':approval};
+ const send=async(action)=>{const req=new Request(origin+'/api/interop/checkouts/'+id+'/customer-simulation/'+action,{method:'POST',headers,body:'{}'});return (await handleCustomerSimulation(req,env,id,action,fetcher)).json()};
+ assert.equal((await send('status')).status,'NOT_STARTED');assert.deepEqual(kinds.map(k=>mocks[k].remaining()),[3,3,3]);
+ assert.equal((await send('hold')).status,'AWAITING_CONFIRMATION');assert.deepEqual(kinds.map(k=>mocks[k].remaining()),[2,2,2]);
+ assert.equal((await send('payment')).method,'QRIS_SIMULATED');
+ assert.equal((await send('status')).ledgerState,'unpaid');
+ assert.equal((await send('confirm')).status,'CONFIRMED');
+ const verified=await send('status');assert.equal(verified.paymentVerified,true);assert.equal(verified.pricing.payable,28500);assert.equal(verified.ledgerState,'paid');
+ assert.ok(verified.items.every(x=>x.paymentState==='paid'&&x.state==='CONFIRMED'));
+ assert.equal((await send('confirm')).status,'BLOCKED');
+ assert.deepEqual(kinds.map(k=>mocks[k].remaining()),[2,2,2]);
+ for(const k of kinds){const calls=mocks[k].calls.filter(c=>c.method==='POST');assert.equal(calls.length,2);assert.equal(calls[1].body.payment.amount,10000)}
+});
