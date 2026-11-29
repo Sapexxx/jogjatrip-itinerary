@@ -33,13 +33,12 @@
   el('jtPlanCheckoutPanel').append(node);
   el('jtP4RunDemo').onclick=async()=>{
    if(!enabled||busy||jtActiveRoute.name!=='checkout'||!root.JTPhase3Checkout?.valid(jtActiveRoute))return;
-   const source=jtActiveRoute.day==='package'?'package':jtActiveRoute.day==='hotel'?'hotel':jtActiveRoute.day==='transport'?'transport':'itinerary';
-   if(!await root.JTUXDialog.confirm('Jalankan contoh simulasi terisolasi? Tidak ada reservasi provider atau transfer uang.'))return;
-   if(jtActiveRoute.name!=='checkout'||!enabled||busy)return;
+   const original=jtActiveRoute,source=original.day==='package'?'package':original.day==='hotel'?'hotel':original.day==='transport'?'transport':'itinerary';
    busy=true;el('jtP4RunDemo').disabled=true;
+   if(!await root.JTUXDialog.confirm('Jalankan contoh simulasi terisolasi? Tidak ada reservasi provider atau transfer uang.')||jtActiveRoute!==original||!enabled||!root.JTPhase3Checkout?.valid(original)){busy=false;el('jtP4RunDemo').disabled=false;return}
    const token=random(),scenario=el('jtP4Scenario').value,quote=root.JTPhase3Checkout?.simulationContext()?.quote;
    const scope=[...new Set((quote?.items||[]).map(x=>x.item?.type||x.type).filter(k=>['hotel','wisata','transport'].includes(k)))];
-   try{if(!scope.length)throw Error('Cakupan layanan belum tersedia');const d=await requestDemo('/api/phase4/demo-orders',token,{source,scenario,scope});if(!validId(d.id)||d.demo!==true)throw Error('Contoh tidak terverifikasi');secrets.set(d.id,token);known.set(d.id,d);remember(d.id);nav(d.id)}
+   try{if(!scope.length)throw Error('Cakupan layanan belum tersedia');const d=await requestDemo('/api/phase4/demo-orders',token,{source,scenario,scope});if(!validId(d.id)||d.demo!==true)throw Error('Contoh tidak terverifikasi');secrets.set(d.id,token);known.set(d.id,d);remember(d.id);if(jtActiveRoute===original)nav(d.id)}
    catch(e){el('jtP4DemoStatus').textContent=e.message+'; jangan menganggap pesanan dibuat.'}finally{busy=false;el('jtP4RunDemo').disabled=false}
   };
  }
