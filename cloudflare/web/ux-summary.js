@@ -7,7 +7,9 @@ function describe(source){
  if(!n)return 'Belum ada layanan yang dipilih.';
  const amount=source.quote&&source.quote.available===true&&Number.isFinite(source.quote.total)&&source.quote.total>=0;
  const label=n+' layanan dipilih';
- return amount?label+' · Estimasi Rp '+source.quote.total.toLocaleString('id-ID')+' (simulasi; belum dipesan).':label+' · Harga belum diverifikasi; belum ada booking.';
+ // No hold is inferred from a quote or from opening checkout.
+ const hold=root.JTHybridPrompt2?.holdDisplay(null).label||'Belum ditahan';
+ return (amount?label+' · Estimasi Rp '+source.quote.total.toLocaleString('id-ID')+' (simulasi; belum dipesan).':label+' · Harga belum diverifikasi; belum ada booking.')+' Stok: '+hold+'.';
 }
 function refresh(){
  const node=root.document?.getElementById('uxLiveSummary');if(!node)return;
