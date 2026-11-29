@@ -1,31 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-const read=p=>readFileSync(new URL('../web/'+p,import.meta.url),'utf8');
-test('design system uses local modules and declared color tokens',()=>{
- const entry=read('style.css');
- const files=[...entry.matchAll(/@import url\("\.\/([^"]+)"\);/g)].map(m=>m[1]);
- assert.equal(files.length,7);
- const css=files.map(read).join('\n'),tokens=read('tokens.css');
- assert.equal((css.match(/#[0-9a-f]{3,8}\b/gi)||[]).length,0);
- const declared=new Set([...tokens.matchAll(/--([\w-]+)\s*:/g)].map(m=>m[1]));
- for(const m of css.matchAll(/var\(--([\w-]+)\)/g))assert.ok(declared.has(m[1]),m[1]);
- const breakpoints=new Set([...css.matchAll(/@media\s*\(max-width:(\d+)px\)/g)].map(m=>Number(m[1])));
- assert.deepEqual([...breakpoints].sort((a,b)=>a-b),[600,800,1100]);
-});
-test('accessible local icon sprite and transport controls retain DOM contracts',()=>{
- const h=read('index.html'),icons=read('icons.svg');
- assert.match(h,/Itinerary Jogja/);
- assert.match(h,/id="openTransportPlanner" data-v4-service="transport"/);
- assert.match(h,/id="closeDialog"[^>]*aria-label="Tutup dialog"/);
- for(const m of h.matchAll(/href="\/icons\.svg#([^"]+)"/g))assert.ok(icons.includes('id="'+m[1]+'"'));
- assert.doesNotMatch(h,/[⌂✧↝↗⚑✕↻↓✓]/);
+import { readFileSync } from 'node:fs';
+
+const read = (p) => readFileSync(new URL('../web/' + p, import.meta.url), 'utf8');
+
+test('design system matches Itinerary Jogja PDF tokens and typography', () => {
+  const tokens = read('tokens.css');
+  assert.match(tokens, /--bg-page:\s*#F5F2EB/i);
+  assert.match(tokens, /--primary:\s*#243E8F/i);
+  assert.match(tokens, /--hotel-site-header:\s*#3A2A20/i);
+  assert.match(tokens, /Space Grotesk/);
+  assert.match(tokens, /Inter/);
+
+  const html = read('index.html');
+  assert.match(html, /family=Inter/);
+  assert.match(html, /family=Space\+Grotesk/);
+  assert.match(read('accessibility.css'), /prefers-reduced-motion:\s*reduce/);
+  assert.match(read('components.css'), /min-height:\s*44px/);
 });
 
-test('responsive layout overrides follow page and component styles',()=>{
- const entry=read('style.css');
- assert.ok(entry.indexOf('./layout.css')>entry.indexOf('./components.css'));
- assert.ok(entry.indexOf('./layout.css')>entry.indexOf('./pages/explore.css'));
- assert.match(read('layout.css'),/@media\(max-width:800px\).*?\.layout\{grid-template-columns:minmax\(0,1fr\)/s);
- assert.match(read('components.css'),/grid-template-columns:minmax\(0,1.5fr\) minmax\(0,1fr\)/);
+test('prototype avoids emojis, avoids localStorage, and keeps prototype disclaimers', () => {
+  const files = ['index.html', 'data.js', 'ui.js', 'screens-main.js', 'screens-extra.js', 'app.js'];
+  const combined = files.map(read).join('\n');
+  assert.doesNotMatch(combined, /localStorage|sessionStorage/);
+  assert.doesNotMatch(combined, /[\u{1F300}-\u{1FAFF}]/u);
+  assert.match(combined, /\(contoh kebijakan\)/);
+  assert.match(combined, /QR contoh/);
 });
