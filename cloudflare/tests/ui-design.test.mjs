@@ -5,7 +5,7 @@ const read=p=>readFileSync(new URL('../web/'+p,import.meta.url),'utf8');
 test('design system uses local modules and declared color tokens',()=>{
  const entry=read('style.css');
  const files=[...entry.matchAll(/@import url\("\.\/([^"]+)"\);/g)].map(m=>m[1]);
- assert.equal(files.length,7);
+ assert.deepEqual(files,['base.css','components.css','pages/explore.css','pages/itinerary.css','pages/orders.css','layout.css','accessibility.css','pages/phase4-orders.css']);
  const css=files.map(read).join('\n'),tokens=read('tokens.css');
  assert.equal((css.match(/#[0-9a-f]{3,8}\b/gi)||[]).length,0);
  const declared=new Set([...tokens.matchAll(/--([\w-]+)\s*:/g)].map(m=>m[1]));

@@ -56,3 +56,15 @@ test('Phase 3 flexible package expires quotes, blocks stale checkout and protect
  el('jtBuildRegion').value='Sleman';assert.equal(root.JTPhase3Package.quote(),null);
  el('jtBuildCheckout').onclick();assert.equal(checkoutCalls,1);
 });
+
+
+test('Phase 4 strict order routes and bootstrap never accept token-bearing URLs',()=>{
+ const id='JT-'+'a'.repeat(32);
+ for(const part of ['detail','bukti','perubahan']){
+  const path='#/pesanan/'+id+(part==='detail'?'':'/'+part);
+  assert.deepEqual(parse(path),{name:'orders',day:part,packageId:id});
+  assert.equal(vm.runInContext('jtRouteHash("orders",'+JSON.stringify(part)+','+JSON.stringify(id)+')',ctx),path);
+  const document={documentElement:{dataset:{}}};vm.runInNewContext(read('route-bootstrap.js'),{location:{hash:path},document});assert.equal(document.documentElement.dataset.initialPage,'orders');
+ }
+ for(const bad of ['#/pesanan/'+id+'?token=secret','#/pesanan/'+id+'/secret','#/pesanan/'+id+'/bukti?token=secret','#/pesanan/JT-foo'])assert.deepEqual(parse(bad),{name:'explore',day:null});
+});
