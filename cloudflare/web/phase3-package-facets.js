@@ -34,10 +34,8 @@
  const page=document.getElementById('packages'),dynamic=document.getElementById('allSmartPackages'),curated=document.getElementById('packageCards');
  if(!page||!dynamic||!curated)return;
  // One shared facet controller; obsolete duplicate controls are removed.
- const panel=document.createElement('section');panel.className='panel';panel.setAttribute('aria-label','Filter semua paket');
- panel.innerHTML='<h3>Jelajahi paket</h3><p class="help-text">Filter berlaku pada paket dinamis dan terkurasi. Harga katalog adalah estimasi sebelum diskon dan tambahan; stok diperiksa saat memilih.</p><div class="fields" id="jtFacetFields"></div><div class="fields"><label>Anggaran maksimum (Rp)<input id="jtFacetMax" type="number" min="0" step="10000" placeholder="Tanpa batas"></label><label><input id="jtFacetDiscount" type="checkbox"> Hanya paket dengan diskon terkonfigurasi</label></div><button class="btn-secondary" type="button" id="jtFacetReset">Reset filter</button><p id="jtFacetCount" role="status"></p>';
- dynamic.before(panel);
- for(const [k,name] of Object.entries(dims)){const label=document.createElement('label');label.textContent=name;const select=document.createElement('select');select.id='jtFacet-'+k;label.append(select);panel.querySelector('#jtFacetFields').append(label);controls[k]=select;select.onchange=()=>{chosen[k]=select.value;refresh()}}
+ const panel=document.getElementById('jtPackageFacetPanel');if(!panel)return;
+ for(const k of Object.keys(dims)){const select=document.getElementById('jtFacet-'+k);controls[k]=select;select.onchange=()=>{chosen[k]=select.value;refresh()}}
  const max=panel.querySelector('#jtFacetMax'),discount=panel.querySelector('#jtFacetDiscount');
  max.onchange=()=>{chosen.max=Number(max.value)>0?max.value:'';refresh()};discount.onchange=()=>{chosen.discount=discount.checked;refresh()};
  panel.querySelector('#jtFacetReset').onclick=()=>{for(const k of Object.keys(chosen))delete chosen[k];max.value='';discount.checked=false;refresh()};
