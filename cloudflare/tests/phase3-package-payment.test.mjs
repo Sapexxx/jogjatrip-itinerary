@@ -57,3 +57,21 @@ test('Phase 3 staging execution route is default-off, pinned to staging and reje
  await assert.rejects(handleSimulationStaging(req({...auth,Origin:'https://wrong.example.invalid'}),env,id,'confirm',fetcher));
  assert.equal(calls,0);
 });
+
+
+import {materializeCurated} from '../src/curated-catalog.ts';
+test('curated editorial recipes resolve only real catalog IDs, cover >=12 when supported, and fail closed on drift',async()=>{
+ const regions=['Kota Yogyakarta','Sleman','Bantul','Gunungkidul','Kulon Progo'];
+ const hotels=regions.map((city,i)=>({hotelId:'H'+i,city,name:'Synthetic '+city}));
+ const rooms=hotels.flatMap((h,i)=>[0,1,2].map(j=>({hotelId:h.hotelId,roomId:'R'+i+'-'+j,capacity:4,pricePerNight:100000*(j+1)})));
+ const destinations=regions.map((region,i)=>({id:i+1,region,name:'Fixture wisata',category:'budaya sejarah alam pantai kuliner keluarga museum petualangan',price:15000}));
+ const env={CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'5'};
+ const a=await materializeCurated(env,hotels,rooms,destinations,2);
+ const b=await materializeCurated(env,[...hotels].reverse(),[...rooms].reverse(),[...destinations].reverse(),2);
+ assert.ok(a.length>=12);assert.deepEqual(a,b);assert.equal(new Set(a.map(p=>p.id)).size,a.length);
+ for(const p of a){assert.ok(p.catalogVerified&&p.active);assert.ok(p.id.length<=64);for(const c of p.components){if(c.kind==='hotel')assert.ok(rooms.some(r=>r.hotelId===c.hotelId&&r.roomId===c.roomId));else assert.ok(destinations.some(d=>d.id===c.destinationId));}}
+ assert.equal((await materializeCurated(env,hotels,[],destinations,2)).length,0);
+ assert.equal((await materializeCurated(env,hotels,rooms,destinations,5)).length,0);
+ const changed=await materializeCurated(env,hotels,rooms.filter(r=>r.roomId!==a[0].components[0].roomId),destinations,2);
+ assert.ok(!changed.some(p=>p.id===a[0].id));
+});
