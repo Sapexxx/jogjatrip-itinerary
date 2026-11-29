@@ -43,6 +43,8 @@ export function projectCheckout(view:View):PublicCheckoutStatus {
  if(count('UNKNOWN')>0)status='UNKNOWN';
  else if(count('IN_FLIGHT')>0)status='IN_FLIGHT';
  else if(count('CONFIRMED')===items.length)status='CONFIRMED';
+ else if(checkout.intent.paymentMode==='simulated'&&operations.some(o=>o.operation==='CONFIRM'&&o.state==='REJECTED'))status='PARTIAL';
+ else if(checkout.intent.paymentMode==='simulated'&&!operations.some(o=>o.operation==='CONFIRM')&&operations.some(o=>o.operation==='HOLD'&&o.state==='REJECTED'||o.operation==='RELEASE'&&o.state==='SUCCEEDED')&&operations.filter(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED').every(h=>operations.some(r=>r.itemIndex===h.itemIndex&&r.operation==='RELEASE'&&r.state==='SUCCEEDED')))status='COMPENSATED';
  else if(count('RELEASED')>0&&count('RELEASED')+count('REJECTED')===items.length)status='COMPENSATED';
  else if(count('CONFIRMED')>0)status='PARTIAL';
  else if(count('HELD')===items.length)status='AWAITING_CONFIRMATION';
