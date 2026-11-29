@@ -16,7 +16,7 @@ test('design system uses local modules and declared color tokens',()=>{
 test('accessible local icon sprite and transport controls retain DOM contracts',()=>{
  const h=read('index.html'),icons=read('icons.svg');
  assert.match(h,/Itinerary Jogja/);
- assert.match(h,/id="openTransportPlanner" data-v4-service="transport"/);
+ assert.match(h,/data-jt-single="transport"/);
  assert.match(h,/id="closeDialog"[^>]*aria-label="Tutup dialog"/);
  for(const m of h.matchAll(/href="\/icons\.svg#([^"]+)"/g))assert.ok(icons.includes('id="'+m[1]+'"'));
  assert.doesNotMatch(h,/[⌂✧↝↗⚑✕↻↓✓]/);

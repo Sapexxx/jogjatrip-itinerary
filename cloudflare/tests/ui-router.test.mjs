@@ -10,7 +10,7 @@ vm.runInContext(js.slice(start,end),ctx);
 const parse=h=>JSON.parse(JSON.stringify(vm.runInContext('jtParseRoute('+JSON.stringify(h)+')',ctx)));
 const hash=(name,day)=>vm.runInContext('jtRouteHash('+JSON.stringify(name)+','+JSON.stringify(day)+')',ctx);
 test('public route mapping and day bounds are strict',()=>{
- for(const [name,path] of Object.entries({explore:'beranda',packages:'paket',planner:'pilihan',journey:'itinerary',orders:'pesanan'})){
+ for(const [name,path] of Object.entries({explore:'beranda',packages:'paket',journey:'itinerary',hotel:'hotel',transport:'kendaraan',orders:'pesanan'})){
   assert.equal(hash(name,null),'#/'+path);assert.deepEqual(parse('#/'+path),{name,day:null});
  }
  for(const day of [1,2,16])assert.deepEqual(parse(hash('journey',day)),{name:'journey',day});
@@ -21,8 +21,15 @@ test('three primary navigation links plus existing recovery and agenda links',()
  for(const [name,path] of Object.entries({explore:'beranda',packages:'paket',orders:'pesanan'}))assert.match(html,new RegExp('<a class="navlink[^"]*" data-page="'+name+'"[^>]*href="#/'+path+'"'));
  assert.equal((html.match(/class="navlink(?: active)?"/g)||[]).length,3);
  assert.match(html,/href="#\/itinerary" data-page="journey"/);
- assert.match(html,/href="#\/pilihan" data-page="planner"/);
+ assert.doesNotMatch(html,/id="planner"|data-page="planner"/);
  assert.match(html,/id="mobileNavToggle"[^>]*aria-controls="mainNav"[^>]*aria-expanded="false"/);
  assert.match(html,/href="#mainContent"/);
  assert.match(read('integrated.js'),/data-ib-day="\$\{i\+1\}"/);
+});
+
+test('compatibility, phase 3 checkout guards and first-paint parser agree',()=>{
+ assert.deepEqual(parse('#/pilihan'),{name:'journey',day:null});assert.equal(hash('planner',null),'#/itinerary');
+ const cases=['#/beranda','#/itinerary/hari-2','#/pilihan','#/hotel','#/kendaraan','#/checkout/itinerary','#/checkout/hotel','#/checkout/kendaraan','#/checkout/paket/jogja-klasik','#/paket/rakit','#/paket/jogja-klasik','#/pesanan','#/unknown','#/itinerary?token=x'];
+ for(const h of cases){const document={documentElement:{dataset:{}}};vm.runInNewContext(read('route-bootstrap.js'),{location:{hash:h},document});const name=parse(h).name;assert.equal(document.documentElement.dataset.initialPage,['hotel','transport'].includes(name)?'services':name,h);}
+ assert.equal(parse('#/checkout/itinerary').name,'journey');assert.equal(parse('#/checkout/paket/jogja-klasik').packageId,'jogja-klasik');assert.equal(parse('#/paket/rakit').packageId,undefined);
 });
