@@ -10,7 +10,7 @@
 2. **Mock vs live:** the UI rules are pure; no new mock catalog replaces API response data. Demo data must remain labelled demo. Existing provider adapters and D1 are untouched.
 3. **Replacement:** every change to destination, price, or date needs explicit user approval. Minor +/-30 minute time adjustments may be applied only when reversible. A recommendation is not a confirmed reservation.
 4. **Service fee:** for custom bookings the standard example is Rp40.000 **once per non-empty order**; if scope empty fee is Rp0. Package price provided by the backend is treated as **inclusive** of fees, avoiding double addition. Server quotes remain authoritative.
-5. **Package route:** use identity-based route `#/paket/<id>` for package-specific detail. Never render a different package using the Heritage payload. Existing router must be explicitly adapted before enabling these URLs.
+5. **Package route:** use identity-based route `#/paket/<id>` for package-specific detail. Never render a different package using the Heritage payload. The SPA router and initial-page bootstrap now support this route for curated packages returned by the existing API.
 6. **Component-specific checkout/failure:** each provider component has independent status. A hotel failure must not cancel confirmed transport/wisata; replacement and refund are **requests**, not settled states. Unknown/partial outcomes require reconciliation. A transport-only checkout must never lead to a hotel-failure screen.
 
 ## Delivered, scoped change
@@ -20,7 +20,7 @@
 - `tests/hybrid-prompt2-rules.test.mjs`: automated test cases for the six rules.
 
 ## Not yet implemented in this PR
-- Full visual reproduction of ten unique PDF screens, day tabs, hotel/vehicle pages, package dynamic router, or new checkout pages. These require separate, reviewable frontend changes, not replacing the existing frontend wholesale.
+- Full visual reproduction of ten unique PDF screens, day tabs, hotel/vehicle pages, or new checkout pages. These require separate, reviewable frontend changes, not replacing the existing frontend wholesale.
 - Provider-backed hold/confirm, payment, replacement, refund, QR voucher, offline storage, or push notifications. These require real contracts, security review, and provider staging evidence.
 - Verification of live deployed Worker and D1 remote; no deployment attempted.
 
@@ -37,3 +37,11 @@ Then run browser checks for checkout-disabled mode, navigation, pricing and quot
 
 ## Principle
 A pixel-perfect checkout is not evidence of completed payment. UI text must reflect backend truth; `UNKNOWN`/`PARTIAL` never triggers blind retries.
+
+## Phase 2 — package detail and quote integration
+- Curated package detail uses its actual backend ID (`jogja-klasik`, `jogja-premium`), supports direct URL entry and back navigation, and shows an explicit message for unknown IDs. The legacy package list and itinerary day routes remain.
+- Changing package, date, guests, add-ons or schedule invalidates the prior quote; late responses cannot overwrite newer selections. No guest contact fields are included in quote requests.
+- Displayed totals remain server quote totals; frontend does not invent an extra service fee absent from the current backend contract. Stok: Belum ditahan is explicit.
+- PDF-derived navy/cream palette and responsive panels are scoped to curated package detail, not a global redesign.
+- Unit tests cover the actual router definitions and initial bootstrap as well as the quote revision guard. ESM test imports corrected.
+- Full browser acceptance, other PDF screens and provider-side transaction flow remain outstanding. No production merge/deployment or API contract change.
