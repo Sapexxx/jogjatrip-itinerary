@@ -398,3 +398,55 @@ test('candidate payment: unpaid or wrong receipt remains UNKNOWN; no second prov
  for(const v of [a,b]){v.client.capabilities=async()=>({contract:'0.2.0',holds:true,durableStorage:true,holdTtlMinutes:15,paymentSupported:true,paymentMode:'simulated'});v.client.confirmSimulated=async(id,key,p)=>{sends++;return {holdId:id,reservationState:'reserved',paymentState:'unpaid',voucher:{code:'V-'+id,note:'fixture'}}}}
  const s=run(f,{transport:a.client,wisata:b.client});await s.hold(f.id,f.token);assert.equal((await s.confirm(f.id,f.token)).status,'UNKNOWN');assert.equal(sends,1);
 });
+
+
+import {createSimulatedCheckoutBridge} from '../src/simulated-checkout-bridge.ts';
+async function bridgeFixture(t,opts={}){
+ const f=await fixture(t,['hotel','wisata'],'simulated');
+ for(const s of sql('0005_simulated_payments.sql').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await f.db.prepare(s).run();
+ const a=fake('hotel'),b=fake('wisata',{ttlMs:12*60000,...opts}),seen=[];
+ for(const v of [a,b]){
+  v.client.capabilities=async()=>({contract:'0.2.0',holds:true,durableStorage:true,holdTtlMinutes:15,paymentSupported:true,paymentMode:'simulated'});
+  v.client.confirmSimulated=async(id,key,p)=>{
+   seen.push({id,key,p});
+   assert.equal((await f.db.prepare('SELECT state FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first()).state,'paid');
+   if(v===b&&opts.confirmError)throw opts.confirmError;
+   return {holdId:id,reservationState:'reserved',paymentState:'paid',voucher:{code:'V-'+id,note:'fixture'},payment:{method:'simulated',reference:p.reference,paidAt:new Date(f.now()).toISOString()}};
+  };
+ }
+ const clients={hotel:a.client,wisata:b.client};let settle=false;
+ const bridge=createSimulatedCheckoutBridge(f.db,clients,{enabled:true,authorize:(_id,op)=>op!=='settle'||settle,now:f.now,minTtlMs:60000});
+ return {...f,bridge,clients,seen,a,b,allow:()=>{settle=true}};
+}
+test('Phase 3 bridge: all holds, shortest TTL, immutable D1 amount, trusted settle, one confirm per provider',async t=>{
+ const f=await bridgeFixture(t);
+ await assert.rejects(f.bridge.createPayment(f.id,f.token));
+ await assert.rejects(f.bridge.hold(f.id,'d'.repeat(64)));
+ assert.equal((await f.bridge.hold(f.id,f.token)).status,'AWAITING_CONFIRMATION');
+ assert.equal(f.seen.length,0);
+ const p=await f.bridge.createPayment(f.id,f.token);
+ assert.equal(p.paymentId,'PAY-'+f.id);assert.equal(p.expiresAt,new Date(time+12*60000).toISOString());
+ assert.equal((await f.db.prepare('SELECT amount FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first()).amount,20000);
+ await assert.rejects(f.bridge.confirm(f.id,f.token));assert.equal(f.seen.length,0);
+ f.allow();assert.equal((await f.bridge.confirm(f.id,f.token)).status,'CONFIRMED');
+ assert.deepEqual(f.seen.map(x=>x.p.amount),[10000,10000]);assert.equal((await createInteropReadGateway(f.db).lookup(f.id,f.token)).paymentVerified,true);
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');assert.equal(f.seen.length,2);
+});
+test('Phase 3 bridge: disabled, expired and unknown HOLD never authorize payment',async t=>{
+ const f=await bridgeFixture(t);
+ const disabled=createSimulatedCheckoutBridge(f.db,f.clients,{enabled:false,authorize:()=>true,now:f.now});
+ await assert.rejects(disabled.hold(f.id,f.token));assert.equal(f.a.calls.hold,0);
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);f.allow();f.advance(12*60000);
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');assert.equal(f.seen.length,0);
+ const g=await bridgeFixture(t,{holdError:error('wisata','hold',504,'UPSTREAM_TIMEOUT',true)});
+ assert.equal((await g.bridge.hold(g.id,g.token)).status,'UNKNOWN');
+ await assert.rejects(g.bridge.createPayment(g.id,g.token));assert.equal(g.seen.length,0);
+});
+test('Phase 3 bridge: partial CONFIRM preserves paid ledger but never claims all providers paid',async t=>{
+ const f=await bridgeFixture(t,{confirmError:error('wisata','confirm',409,'HOLD_EXPIRED',false)});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);f.allow();
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'PARTIAL');
+ assert.equal((await createInteropReadGateway(f.db).lookup(f.id,f.token)).paymentVerified,false);
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');assert.equal(f.seen.length,2);
+ assert.equal(f.a.calls.release+f.b.calls.release,0);
+});
