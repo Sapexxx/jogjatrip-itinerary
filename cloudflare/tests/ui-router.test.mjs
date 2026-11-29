@@ -30,6 +30,6 @@ test('three primary navigation links plus existing recovery and agenda links',()
 test('compatibility, phase 3 checkout guards and first-paint parser agree',()=>{
  assert.deepEqual(parse('#/pilihan'),{name:'journey',day:null});assert.equal(hash('planner',null),'#/itinerary');
  const cases=['#/beranda','#/itinerary/hari-2','#/pilihan','#/hotel','#/kendaraan','#/checkout/itinerary','#/checkout/hotel','#/checkout/kendaraan','#/checkout/paket/jogja-klasik','#/paket/rakit','#/paket/jogja-klasik','#/pesanan','#/unknown','#/itinerary?token=x'];
- for(const h of cases){const document={documentElement:{dataset:{}}};vm.runInNewContext(read('route-bootstrap.js'),{location:{hash:h},document});const name=parse(h).name;assert.equal(document.documentElement.dataset.initialPage,['hotel','transport'].includes(name)?'services':name,h);}
- assert.equal(parse('#/checkout/itinerary').name,'journey');assert.equal(parse('#/checkout/paket/jogja-klasik').packageId,'jogja-klasik');assert.equal(parse('#/paket/rakit').packageId,undefined);
+ for(const h of cases){const document={documentElement:{dataset:{}}};vm.runInNewContext(read('route-bootstrap.js'),{location:{hash:h},document});const r=parse(h),name=r.name==='checkout'?(r.packageId?'packages':r.day==='hotel'?'hotel':r.day==='transport'?'transport':'journey'):r.name;assert.equal(document.documentElement.dataset.initialPage,['hotel','transport'].includes(name)?'services':name,h);}
+ assert.equal(parse('#/checkout/itinerary').name,'checkout');assert.equal(parse('#/checkout/paket/jogja-klasik').packageId,'jogja-klasik');assert.equal(parse('#/paket/rakit').packageId,undefined);
 });

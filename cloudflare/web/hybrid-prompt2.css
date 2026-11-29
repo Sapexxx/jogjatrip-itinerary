@@ -77,3 +77,5 @@
 
 /* Phase 2 consolidated agenda. */
 #services .section-top{margin-top:var(--s-4)}.jt-schedule-form textarea{width:100%;min-height:80px;padding:var(--s-3);font:inherit;border:1px solid var(--border-strong);border-radius:var(--r-control)}#jtLegacyRecovery{margin:var(--s-3) 0}#jtLegacyRecovery summary{cursor:pointer;font-weight:700}#jtLegacyRecovery ul{padding-inline-start:var(--s-5)}#jtLegacyJournal .jt-i5-checkout{margin-top:var(--s-3)}.jt-summary-panel{background:var(--summary-bg);border:1px solid var(--card-border);border-radius:var(--r-card);padding:var(--s-4)}.jt-summary-panel .ib-estimate{margin:0 0 var(--s-3);padding:0;border:0}.jt-summary-panel #ibQuoteResult:empty{display:none}
+
+#checkout .layout{margin-top:var(--s-4)}#jtCheckoutRows .price-row{align-items:flex-start;gap:var(--s-3)}#jtCheckoutRows .price-row div{min-width:0;overflow-wrap:anywhere}#jtCheckoutBlock{margin-top:var(--s-3)}#jtCheckoutActions{display:grid;gap:var(--s-2)}#jtCheckoutActions[hidden]{display:none}

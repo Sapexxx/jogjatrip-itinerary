@@ -1,0 +1,45 @@
+'use strict';
+// One checkout view. Only the existing authenticated plan preparation can mutate D1;
+// no payment or provider HOLD/CONFIRM is authorized by a browser claim.
+(function(root){
+ const labels={hotel:'JogjaStay (Hotel)',wisata:'Wisata Jogja',transport:'JogjaTrans (Kendaraan)',native:'Itinerary Jogja'};
+ const get=id=>document.getElementById(id);
+ let context=null;
+ function currentPlan(){return root.JTInteropI5Plan?.()}
+ function planValid(mode){
+  const p=currentPlan();if(!p?.id||!p.quote?.available||!Number.isSafeInteger(p.quote.total)||p.quote.total<0||!p.items.length||p.quote.items.length!==p.items.length||root.JTPhase2CheckoutBlocked?.())return false;
+  return mode==='itinerary'||p.items.length===1&&p.items[0].type===mode;
+ }
+ function pkgValid(id){return !!pkgState.selected&&pkgState.selected.id===id&&pkgState.quote?.available===true&&Number.isSafeInteger(pkgState.quote.pricing?.total)&&pkgState.quote.pricing.total>=0}
+ function valid(route){
+  if(!context||route.name!=='checkout'||route.day!==context.mode||route.packageId!==context.packageId)return false;
+  if(context.recovery)return !!currentPlan()?.id&&jtDraftLocked();
+  return context.mode==='package'?pkgValid(context.packageId)&&pkgState.quote===context.quote:planValid(context.mode)&&integrated.quote===context.quote;
+ }
+ function openPlan(mode='itinerary'){if(!planValid(mode)){toast('Periksa harga dan pilihan terbaru dahulu.');return}context={mode,quote:integrated.quote};page('checkout',mode)}
+ function openSingle(){const p=currentPlan();if(p?.items.length===1&&['hotel','transport'].includes(p.items[0].type))openPlan(p.items[0].type)}
+ function openPackage(){const id=pkgState.selected?.id;if(!pkgValid(id)){toast('Periksa harga paket dahulu.');return}context={mode:'package',packageId:id,quote:pkgState.quote};page('checkout','package',id)}
+ function openRecovery(){if(!currentPlan()?.id||!jtDraftLocked())return;context={mode:'itinerary',recovery:true};page('checkout','itinerary')}
+ function refreshActions(){const p=currentPlan();get('jtCheckoutActions').hidden=!planValid('itinerary');get('jtCheckoutSingle').hidden=!(p?.items.length===1&&['hotel','transport'].includes(p.items[0].type));get('jtCheckoutRecovery').hidden=!(p?.id&&jtDraftLocked())}
+ function render(route){
+  if(!valid(route))return;
+  const packageMode=context.mode==='package',p=currentPlan(),q=context.quote;
+  get('jtCheckoutTitle').textContent=packageMode?'Checkout paket':context.mode==='hotel'?'Checkout hotel':context.mode==='transport'?'Checkout kendaraan':'Checkout itinerary';
+  get('jtCheckoutBack').href=packageMode?'#/paket/'+context.packageId:context.mode==='hotel'?'#/hotel':context.mode==='transport'?'#/kendaraan':'#/itinerary';
+  get('jtPlanCheckoutPanel').hidden=packageMode;
+  get('ibCustomer').hidden=!!context.recovery||packageMode;
+  const rows=context.recovery?[]:packageMode?q.items.map(x=>({type:x.item.type,title:x.componentId,amount:x.amount})):q.items;
+  get('jtCheckoutRows').innerHTML=rows.map(x=>'<div class="price-row"><div><strong>'+escapeHTML(labels[x.type]||x.type)+'</strong><p>'+escapeHTML(x.title||'Layanan terpilih')+'</p></div><strong>'+money(x.amount)+'</strong></div>').join('');
+  const providers=[...new Set(rows.map(x=>labels[x.type]).filter(x=>x&&x!==labels.native))];
+  get('jtCheckoutConsent').textContent=providers.length?'Persetujuan data hanya mencakup '+providers.join(', ')+'.':'Periksa status jurnal dengan kode rahasia.';
+  get('jtCheckoutTotal').innerHTML=context.recovery?'Status belum pasti; jangan pesan ulang.':(packageMode?'<div class="price-row"><span>Diskon bundling (bersyarat)</span><strong>- '+money(q.pricing.bundleDiscount)+'</strong></div>':'')+'<div class="price-row total"><span>Total dari server</span><strong>'+money(packageMode?q.pricing.total:q.total)+'</strong></div>';
+  get('jtCheckoutCountdown').textContent='Belum ditahan';
+  get('jtCheckoutBlock').textContent=packageMode?'Persiapan checkout paket belum terhubung ke saga dengan perhitungan diskon server. Tidak ada tombol bayar aktif.':context.recovery?'Periksa jurnal; jangan membuat referensi baru.':'Persiapan referensi hanya tersedia jika server mengizinkan. Pembayaran simulasi belum diaktifkan.';
+  root.JTInteropI5Mounted?.refresh('plan');
+ }
+ function invalidate(){if(context&&context.mode!=='package'&&!context.recovery){context=null;if(jtActiveRoute.name==='checkout')page('journey')}refreshActions()}
+ function invalidatePackage(){if(context?.mode==='package'){context=null;if(jtActiveRoute.name==='checkout')page('packages')}}
+ function leave(){for(const id of ['ibName','ibEmail','ibPhone'])get(id).value='';context=null}
+ root.JTPhase3Checkout=Object.freeze({valid,render,openPlan,openSingle,openPackage,openRecovery,refreshActions,invalidate,invalidatePackage,leave});
+ refreshActions();
+})(window);

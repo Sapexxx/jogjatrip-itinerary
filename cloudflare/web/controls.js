@@ -85,7 +85,7 @@ function messageForDates(config){
 function init(){
  stepper('jtPrefPeople',{min:1,max:20});
  for(const id of ['jtPrefNights','v4Duration','v4Budget','exploreRentType','exploreRentDriver'])chips(id);
- for(const id of ['packagePhone','ibPhone'])contact(id);
+ for(const id of ['ibPhone'])contact(id);
  messageForDates({start:'exploreRentStart',end:'exploreRentEnd',mode:'rental'});
  messageForDates({start:'jtPrefStart',mode:'trip'});
 }
