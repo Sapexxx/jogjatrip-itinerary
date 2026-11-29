@@ -32,6 +32,11 @@ jobs:
           git diff --name-only "$BASE"...HEAD | while IFS= read -r file; do
             case "$file" in interop-contract.yaml|json-schema/*|contracts/0.2.0/*|tools/*|docs/*|.github/workflows/contract-0.3.yml) ;; *) echo "Out-of-scope file: $file"; exit 1;; esac
           done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned contract validators
+        run: python -m pip install --disable-pip-version-check -r tools/requirements-contract-validation.txt
       - run: npm ci --prefix tools --no-audit --no-fund
       - run: node tools/check-source-manifest.mjs
       - run: node --test tools/check-consumer-schemas.test.mjs tools/contract-0.3.test.mjs
@@ -73,3 +78,5 @@ jobs:
           walk(d)
           print('PASS YAML parse, 9 paths, all refs resolve')
           PY
+      - name: Validate full OpenAPI and standalone schema parity
+        run: python tools/check-openapi-parity.py
