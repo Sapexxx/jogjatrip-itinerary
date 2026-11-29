@@ -10,7 +10,8 @@
       "type": "string",
       "enum": [
         "refunded",
-        "paid"
+        "paid",
+        "partially_refunded"
       ]
     },
     "refundAmount": {
