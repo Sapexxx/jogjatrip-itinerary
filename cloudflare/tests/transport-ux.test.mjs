@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=name=>readFileSync(new URL('../web/'+name,import.meta.url),'utf8');
 test('single-service routes share live catalog navigation',()=>{
- const html=read('index.html'), js=read('v4.js');
+ const html=read('index.html'), js=read('catalog-discovery.js');
  assert.doesNotMatch(html,/03 \/ MOBILITAS/);
  assert.match(html,/data-jt-single="transport"/);assert.match(html,/id="services" class="page"/);
  assert.match(html,/data-tab="transport"/);
- assert.match(read('hybrid-prompt2-live.js'),/page\(scope\[0\]\)/);
+ assert.match(read('prefs.js'),/page\(scope\[0\]\)/);
  assert.match(read('app.js'),/selectCatalogTab\(route.name\)/);
  assert.doesNotMatch(js,/transportLink\.onclick=.*page\('journey'\)/);
 });
@@ -23,5 +23,5 @@ test('transport selection is carried into the itinerary with rental dates',()=>{
  const js=read('app.js');
  assert.match(js,/item.type==='transport'\?item.startDate/);
  assert.match(js,/sourceItem:\{\.\.\.item\}/);
- assert.match(read('integrated.js'),/a.sourceItem\?\.endDate/);
+ assert.match(read('itinerary.js'),/a.sourceItem\?\.endDate/);
 });
