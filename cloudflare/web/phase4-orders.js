@@ -52,7 +52,7 @@
   (async()=>{try{
    const isDemo=readIds().includes(id)||known.get(id)?.demo===true;
    let d;
-   if(enabled&&(isDemo||!known.has(id))){try{d=await requestDemo('/api/phase4/demo-orders/'+id,token)}catch(e){if(isDemo)throw e}}
+   if(enabled&&(isDemo||!known.has(id))){try{d=await requestDemo('/api/phase4/demo-orders/'+id,token)}catch(e){if(isDemo||!String(e.message).includes('HTTP 404'))throw e}}
    if(!d)d=await requestDemo('/api/interop/checkouts/'+id,token);
    if(at!==generation||active?.id!==id)return;
    if((d.demo===true?d.id:d.orderId)!==id)throw Error('Referensi tidak sesuai');
@@ -108,6 +108,6 @@
   catch(e){if(at===generation){el('jtP4ActionStatus').textContent=e.message+'; periksa status sebelum mencoba lagi.';const b=doc.createElement('button');b.className='btn-secondary';b.textContent='Periksa status';b.onclick=()=>route({packageId:id,day:active.part});detail.append(b)}}
   finally{busy=false}
  }
- root.JTPhase4Orders=Object.freeze({setEnabled(v){enabled=v===true;history();checkout();if(jtActiveRoute.name==='orders'&&jtActiveRoute.packageId)route(jtActiveRoute)},route,leave,checkout,openJournal(id,token){if(validId(id)&&validToken(token)){secrets.set(id,token);nav(id)}}});
+ root.JTPhase4Orders=Object.freeze({setEnabled(v){enabled=v===true;history();checkout();if(jtActiveRoute.name==='orders'&&jtActiveRoute.packageId)route(jtActiveRoute)},route,leave,checkout,openJournal(id,token){if(validId(id)&&validToken(token)){secrets.set(id,token);known.set(id,{demo:false});nav(id)}}});
  mountDemo();if(jtActiveRoute.name==='orders')route(jtActiveRoute);else checkout();
 })(window);
