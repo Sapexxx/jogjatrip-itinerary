@@ -37,3 +37,23 @@ test('hotel replacement pool rejects wrong area, room tier, capacity and missing
  const rooms=[{hotelId:'H1',roomId:'R1',roomType:'Standard',capacity:2},{hotelId:'H2',roomId:'R2',roomType:'standard',capacity:2},{hotelId:'H3',roomId:'R3',roomType:'Standard',capacity:2},{hotelId:'H4',roomId:'R4',roomType:'Premium',capacity:2},{hotelId:'H2',roomId:'R5',roomType:'Standard',capacity:1}];
  assert.deepEqual(eligibleSwapPool(p,hotels,rooms,2).map(x=>x.roomId),['R2']);assert.deepEqual(eligibleSwapPool(p,hotels,rooms.slice(1),2),[]);
 });
+
+
+import {simulationStagingEnabled,handleSimulationStaging} from '../src/simulation-staging-route.ts';
+test('Phase 3 staging execution route is default-off, pinned to staging and rejects unauthorized or client-supplied payment fields',async()=>{
+ const origin='https://jogjatrip-stage.example.invalid',id='JT-'+'a'.repeat(32);
+ const env={INTEROP_SIMULATION_EXECUTION_ENABLED:'true',INTEROP_STAGING_APPROVED:'true',PAYMENT_MODE:'simulated',BOOKING_ENABLED:'false',INTEROP_HOLDS:'true',INTEROP_PREPARE_ENABLED:'true',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true',INTEROP_STAGING_WORKER_ORIGIN:origin,
+ HOTEL_API_URL:'https://jogjastay-interop-02.jogjawisata.workers.dev',WISATA_API_URL:'https://jogjawisata-interop-staging.vercel.app',TRANSPORT_API_URL:'https://jogjatrans-interop-02.jogjawisata.workers.dev',
+ INTEROP_SIMULATION_OPERATOR_TOKEN:'o'.repeat(40),HOTEL_PARTNER_TOKEN:'h'.repeat(40),WISATA_PARTNER_TOKEN:'w'.repeat(40),TRANSPORT_PARTNER_TOKEN:'t'.repeat(40)};
+ assert.equal(simulationStagingEnabled({},origin),false);assert.equal(simulationStagingEnabled(env,origin),true);
+ for(const patch of [{PAYMENT_MODE:'gateway'},{BOOKING_ENABLED:'true'},{INTEROP_STAGING_APPROVED:'false'},{HOTEL_API_URL:'https://jogjastay-hotel-service.jogjawisata.workers.dev'}])assert.equal(simulationStagingEnabled({...env,...patch},origin),false);
+ assert.equal(simulationStagingEnabled(env,'https://jogjatrip-itinerary.azzahraghania110.workers.dev'),false);
+ let calls=0;const fetcher=async()=>{calls++;throw Error('unexpected provider request')};
+ const req=(headers={},body='{}')=>new Request(origin+'/api/interop/checkouts/'+id+'/simulation/confirm',{method:'POST',headers,body});
+ await assert.rejects(handleSimulationStaging(req(),{},id,'confirm',fetcher));
+ await assert.rejects(handleSimulationStaging(req(),env,id,'confirm',fetcher));
+ const auth={Authorization:'Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN,'X-Interop-Token':'b'.repeat(64)};
+ await assert.rejects(handleSimulationStaging(req(auth,'{"paid":true,"amount":1}'),env,id,'confirm',fetcher));
+ await assert.rejects(handleSimulationStaging(req({...auth,Origin:'https://wrong.example.invalid'}),env,id,'confirm',fetcher));
+ assert.equal(calls,0);
+});
