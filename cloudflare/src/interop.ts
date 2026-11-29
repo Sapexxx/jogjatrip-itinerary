@@ -221,8 +221,9 @@ export function createInteropClient(config:InteropConfig){
   const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{ctrl.abort();reject(new InteropError(provider,op,504,'UPSTREAM_TIMEOUT',mut))},op==='capabilities'?capTimeout:timeout)});
   const work=async()=>{
    let response:Response;
-   try{response=await fetcher(origin+'/api/v1/interop'+path,{method,headers,redirect:'error',signal:ctrl.signal,...(body===undefined?{}:{body:JSON.stringify(body)})})}
+   try{response=await fetcher(origin+'/api/v1/interop'+path,{method,headers,redirect:'manual',signal:ctrl.signal,...(body===undefined?{}:{body:JSON.stringify(body)})})}
    catch{throw new InteropError(provider,op,ctrl.signal.aborted?504:502,ctrl.signal.aborted?'UPSTREAM_TIMEOUT':'UPSTREAM_UNREACHABLE',mut)}
+   if(response.status>=300&&response.status<400)throw new InteropError(provider,op,502,'UPSTREAM_HTTP_ERROR',mut);
    if(!response.ok){
     let code='UPSTREAM_HTTP_ERROR';try{code=errorCode(await boundedJson(response))}catch{}
     // An unknown/malformed rejection or conflicting existing key needs reconciliation.

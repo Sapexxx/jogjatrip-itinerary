@@ -31,7 +31,7 @@ export function createMaterialSelectionPolicy(env:WorkerEnv,fetcher:Fetcher):Ada
   let timer:ReturnType<typeof setTimeout>|undefined;
   try{
    const work=async()=>{
-    const r=await fetcher(u.toString(),{method:'GET',redirect:'error',cache:'no-store',headers:{Accept:'application/json',Authorization:'Bearer '+token},signal:ctrl.signal});
+    const r=await fetcher(u.toString(),{method:'GET',redirect:'manual',cache:'no-store',headers:{Accept:'application/json',Authorization:'Bearer '+token},signal:ctrl.signal});
     if(!r.ok||!r.body||Number(r.headers.get('content-length')||0)>2000000)return null;
     const reader=r.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0,body='';
     try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2000000){void reader.cancel().catch(()=>{});return null}body+=decoder.decode(value,{stream:true})}body+=decoder.decode();return object(JSON.parse(body))}
