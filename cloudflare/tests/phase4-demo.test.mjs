@@ -23,7 +23,7 @@ test('Phase 4 refund recomputes package discount, preserves confirmed siblings a
  assert.deepEqual(next.components.filter(x=>x.kind!=='hotel'),d.components.filter(x=>x.kind!=='hotel'));
  assert.throws(()=>changeDemo(next,'refund',undefined,now));
  const one=changeDemo(createDemo(id,'hotel','confirm-rejected',now),'refund',undefined,now);
- assert.equal(one.paymentState,'refunded');assert.equal(one.paid,0);
+ assert.equal(one.paymentState,'refunded');assert.equal(one.paid,0);assert.equal(one.status,'REFUNDED');
 });
 test('Phase 4 replacement priced by server and expiry enforced',()=>{
  const d=createDemo(id,'itinerary','confirm-rejected',now);
@@ -116,4 +116,15 @@ test('Phase 4 mounted Worker API is disabled by default and rejects wrong origin
  assert.equal(d.demo,true);assert.equal(d.status,'CONFIRMED');assert.equal(d.components.length,1);
  const denied=await worker.fetch(new Request(base+'/'+d.id,{headers:{'X-Interop-Token':'d'.repeat(64)}}),env);assert.equal(denied.status,404);
  const recovered=await worker.fetch(new Request(base+'/'+d.id,{headers:{'X-Interop-Token':token}}),env);assert.equal(recovered.status,200);assert.deepEqual(await recovered.json(),d);
+});
+
+test('Phase 4 schedule alternatives are scoped, logged and cannot silently replace accepted decisions',()=>{
+ const d=createDemo(id,'itinerary','success',now);
+ let next=changeDemo(d,'choose-alternative','other',now);
+ assert.equal(next.schedule.alternative,'other');assert.equal(next.schedule.major,'pending');
+ next=changeDemo(next,'accept-schedule',undefined,now);
+ assert.throws(()=>changeDemo(next,'choose-alternative','near',now));
+ next=changeDemo(next,'undo-schedule',undefined,now);next=changeDemo(next,'choose-alternative','near',now);
+ assert.equal(next.schedule.alternative,'near');assert.equal(next.schedule.history.length,4);
+ assert.deepEqual(next.components,d.components);assert.equal(next.paid,d.paid);
 });
