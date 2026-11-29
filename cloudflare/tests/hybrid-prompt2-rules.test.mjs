@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
-const require=createRequire(import.meta.url);
-const rules=require('../web/hybrid-prompt2-rules.js');
+import '../web/hybrid-prompt2-rules.js';
+const rules=globalThis.JTHybridPrompt2;
 
 test('custom example matches PDF and Prompt 2 with one service fee',()=>{
  const total=rules.priceSummary({selected:{hotel:true,transport:true,wisata:true},prices:{hotel:850000,transport:270000,wisata:180000}});
