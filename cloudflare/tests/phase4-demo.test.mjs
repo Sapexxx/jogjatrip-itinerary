@@ -70,3 +70,31 @@ test('Phase 4 authenticated persisted demo: no PII, CAS rejects replay, cross-to
  const recovered=await (await handlePhase4Demo(req(d.id),env,d.id,now)).json();assert.equal(recovered.revision,1);assert.equal(recovered.refunded,785000);
  const row=await DB.prepare('SELECT access_hash,state_json FROM jt_phase4_demo_orders WHERE id=?').bind(d.id).first();assert.notEqual(row.access_hash,token);assert.ok(!row.state_json.includes(token));
 });
+
+
+import {createSimulatedPaymentAdapter} from '../src/payment-adapter.ts';
+test('Phase 4 PaymentAdapter refund is policy-bound, replay-safe and cannot exceed balance',async t=>{
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'phase4-refunds'}}));t.after(()=>mf.dispose());
+ const DB=await mf.getD1Database('DB');
+ for(const n of ['0002_interop_holds.sql','0005_simulated_payments.sql','0007_simulated_refunds.sql'])for(const sql of readFileSync(new URL('../migrations/'+n,import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await DB.prepare(sql).run();
+ await DB.prepare("INSERT INTO jt_checkout_requests(order_id,key_hash,access_hash,request_hash,execution_mode,intent_json,offers_json,created_at) VALUES(?,?,?,?,'CONTRACT_0_2','{}','[]',?)").bind(id,'key','access','hash',new Date(now).toISOString()).run();
+ const a=createSimulatedPaymentAdapter(DB,()=>true,()=>now,(_id,amount,reason)=>reason==='hotel-failure'&&amount===40000?{refundKey:'verified_hotel_0001'}:reason==='final-adjustment'?{refundKey:'verified_final_0002'}:reason==='over-refund'?{refundKey:'verified_extra_0003'}:null);
+ const p=await a.create(id,100000,new Date(now+900000).toISOString());
+ await assert.rejects(a.refund(p.paymentId,40000,'hotel-failure'));
+ await a.settleVerifiedSimulation(p.paymentId);
+ await assert.rejects(a.refund(p.paymentId,1000,'unauthorized'));
+ assert.deepEqual(await a.refund(p.paymentId,40000,'hotel-failure'),{state:'partially_refunded'});
+ assert.deepEqual(await a.refund(p.paymentId,40000,'hotel-failure'),{state:'partially_refunded'});
+ assert.equal(await a.status(p.paymentId),'partially_refunded');
+ await assert.rejects(a.refund(p.paymentId,60001,'over-refund'));
+ assert.deepEqual(await a.refund(p.paymentId,60000,'final-adjustment'),{state:'refunded'});
+ assert.equal(await a.status(p.paymentId),'refunded');
+ await assert.rejects(a.refund(p.paymentId,1,'over-refund'));
+ assert.equal((await DB.prepare('SELECT SUM(amount) AS total FROM jt_simulated_refunds WHERE payment_id=?').bind(p.paymentId).first()).total,100000);
+});
+test('Phase 4 demo honors excluded scope and cannot add a nonexistent hotel',()=>{
+ const d=createDemo(id,'itinerary','confirm-rejected',now,['wisata','transport']);
+ assert.equal(d.components.length,2);assert.ok(d.components.every(x=>x.kind!=='hotel'));
+ assert.throws(()=>createDemo(id,'hotel','success',now,['transport']));
+ assert.throws(()=>createDemo(id,'package','success',now,['hotel']));
+});
