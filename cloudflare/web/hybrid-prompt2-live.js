@@ -7,35 +7,28 @@
  start.min=dateStr(new Date());start.value=tripDate();
  function read(){
   if(!form.reportValidity())return null;
-  const values={date:start.value,nights:Number(input('jtPrefNights').value),people:Number(input('jtPrefPeople').value),budget:Number(input('jtPrefBudget').value)};
+  const values=TripState.preferences();
   if(!values.date||values.date<start.min||![1,2,4,6].includes(values.nights)||!Number.isInteger(values.people)||values.people<1||values.people>20||!Number.isFinite(values.budget)||values.budget<0){hint.textContent='Periksa tanggal, durasi, jumlah wisatawan dan anggaran.';return null}
   return values;
  }
- function selected(){return Array.from(form.querySelectorAll('input[name="scope"]:checked')).map(x=>x.value)}
- function preferences(){return {interests:Array.from(form.querySelectorAll('input[name="interest"]:checked')).map(x=>x.value),ownHotel:input('jtPrefOwnHotel').value.trim(),arrival:input('jtPrefArrival').value.trim(),vehicle:input('jtPrefVehicle').value};}
+ function selected(){return TripState.preferences().scope}
+ function preferences(){const p=TripState.preferences();return {...p,ownHotel:p.ownHotel.trim(),arrival:p.arrival.trim()}}
  function syncPrefs(){const scope=selected();input('jtPrefOwnHotelWrap').hidden=scope.includes('hotel');input('jtPrefVehicleHeading').textContent=scope.includes('transport')?'Kendaraan yang dipesan':'Moda perjalanan sendiri';input('jtPrefBudgetNote').textContent='Anggaran '+money(Number(input('jtPrefBudget').value)||0)+' hanya untuk layanan yang dipesan.';}
  form.addEventListener('change',syncPrefs);input('jtPrefBudget').addEventListener('input',syncPrefs);syncPrefs();
  function apply(v,scope,single=false){
   const pref=preferences();
-  input('tripDate').value=v.date;input('nights').value=String(v.nights);
-  input('guests').value=String(v.people);
-  input('ibDate').value=v.date;input('ibNights').value=String(v.nights);
-  input('ibPeople').value=String(v.people);input('ibBudget').value=String(v.budget);
-  for(const [kind,id] of [['hotel','v4UseHotel'],['wisata','v4UseWisata'],['transport','v4UseTransport']]){
-   const node=input(id);if(node)node.checked=scope.includes(kind);
-  }
-  for(const id of ['guests','nights','ibPeople','ibNights'])window.JTUXControls?.sync(id);
+  // Shared A1 fields already hold these preferences; do not copy or change scope for single-service browsing.
   integrated.quote=null;integratedResetRental(v.date,endDate(v.date,v.nights));
   if(single){page('explore');if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';input('exploreRentCategory').value=pref.vehicle==='motor'?'matic':'all';for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreRentDriver','exploreRentCategory'])window.JTUXControls?.sync(id);invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#explore .section-top')?.scrollIntoView({block:'start'});return;}
   // Draft recommendation uses catalog identifiers only. Existing saved/edited plans are never overwritten.
   if(!planState.id&&!planState.activities.length){
    const acts=[],end=endDate(v.date,v.nights);
    const roomList=(state.rooms||[]).filter(r=>Number(r.capacity)>=v.people&&Number(r.pricePerNight||r.price_per_night)>0).sort((a,b)=>Number(a.pricePerNight||a.price_per_night)-Number(b.pricePerNight||b.price_per_night));
-   if(scope.includes('hotel')){for(const room of roomList){const hotel=(state.hotels||[]).find(h=>String(h.hotelId||h.id)===String(room.hotelId||room.hotel_id));if(!hotel||!(room.roomId||room.id))continue;acts.push({type:'hotel',title:'Check-in '+String(hotel.name||'Hotel').slice(0,100),date:v.date,startTime:'14:00',endTime:'15:00',region:ihotelRegion(hotel),notes:'Usulan kamar sesuai kapasitas dan harga katalog; cek stok dan jam check-in.',sourceItem:{type:'hotel',hotelId:String(hotel.hotelId||hotel.id),roomId:String(room.roomId||room.id),checkIn:v.date,checkOut:end,guests:v.people,plannedStartTime:'14:00',plannedEndTime:'15:00'}});break}}
+   if(scope.includes('hotel')){for(const room of roomList){const hotel=(state.hotels||[]).find(h=>String(h.hotelId||h.id)===String(room.hotelId||room.hotel_id));if(!hotel||!(room.roomId||room.id)||(v.region&&ihotelRegion(hotel)!==v4Region(v.region)))continue;acts.push({type:'hotel',title:'Check-in '+String(hotel.name||'Hotel').slice(0,100),date:v.date,startTime:'14:00',endTime:'15:00',region:ihotelRegion(hotel),notes:'Usulan kamar sesuai kapasitas dan harga katalog; cek stok dan jam check-in.',sourceItem:{type:'hotel',hotelId:String(hotel.hotelId||hotel.id),roomId:String(room.roomId||room.id),checkIn:v.date,checkOut:end,guests:v.people,plannedStartTime:'14:00',plannedEndTime:'15:00'}});break}}
    else if(pref.ownHotel)acts.push({type:'custom',title:('Penginapan sendiri: '+pref.ownHotel).slice(0,130),date:v.date,startTime:'14:00',endTime:'15:00',notes:'Hanya rencana; tidak masuk quote.'});
    const terms={budaya:/sejarah|budaya|keraton|candi|heritage/i,alam:/alam|pantai|gunung|bukit|air|goa/i,kuliner:/kuliner|makan|pasar/i,keluarga:/keluarga|zoo|taman/i,museum:/museum|seni|galeri/i};
    const score=d=>pref.interests.filter(k=>terms[k]?.test([d.name,d.category,d.description].join(' '))).length;
-   const candidates=(state.destinations||[]).filter(d=>Number.isSafeInteger(Number(d.id))&&Number(d.id)>0&&d.name).slice().sort((a,b)=>score(b)-score(a));
+   const candidates=(state.destinations||[]).filter(d=>Number.isSafeInteger(Number(d.id))&&Number(d.id)>0&&d.name&&(!v.region||idestinationRegion(d)===v4Region(v.region))).slice().sort((a,b)=>score(b)-score(a));
    const chosen=new Set();for(const d of candidates){if(chosen.size>=Math.min(4,v.nights*2))break;const id=Number(d.id);if(chosen.has(id))continue;const idx=chosen.size;chosen.add(id);const date=endDate(v.date,Math.floor(idx/2)),startTime=idx%2?'11:30':'09:00',endTime=idx%2?'12:30':'10:30';const activity={type:'wisata',title:String(d.name).slice(0,130),date,startTime,endTime,region:idestinationRegion(d),notes:(score(d)>0?'Sesuai minat yang dipilih. ':'Pilihan dari katalog. ')+'Jam usulan; periksa jam buka penyedia.'};if(scope.includes('wisata'))activity.sourceItem={type:'wisata',destinationId:id,visitDate:date,quantity:v.people,tier:'base',plannedStartTime:startTime,plannedEndTime:endTime};else activity.notes+=' Hanya rencana; tidak masuk quote.';acts.push(activity);}
    if(pref.arrival)acts.unshift({type:'custom',title:('Tiba: '+pref.arrival).slice(0,130),date:v.date,startTime:'08:00',endTime:'08:30',notes:'Jam usulan; sesuaikan dengan kedatangan sebenarnya.'});
    planState.activities=acts;input('planTitle').value='Perjalanan Jogja';input('planStart').value=v.date;input('planEnd').value=end;

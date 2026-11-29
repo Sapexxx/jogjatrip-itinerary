@@ -1,14 +1,15 @@
 'use strict';
 const $=x=>document.querySelector(x), $$=x=>[...document.querySelectorAll(x)];
-const state={hotels:[],rooms:[],destinations:[],vehicles:[],rentalLoading:false,rentalError:'',rentalKey:'',rentalSeq:0,rentalLimit:24,catalogSeq:0,catalogLoading:true,catalogResults:{},cart:[],tab:'all',quote:null,orders:JSON.parse(localStorage.getItem('jt_orders')||'[]')};
-const money=n=>'Rp '+Number(n||0).toLocaleString('id-ID');
+const TripState={draft:{id:null,accessToken:null,activities:[]},legacySelection:[],preferences(){return {date:$('#jtPrefStart').value,nights:Number($('#jtPrefNights').value),people:Number($('#jtPrefPeople').value),budget:Number($('#jtPrefBudget').value),region:$('#region').value,scope:$('#jtLivePrefForm input[name=scope]:checked').map(x=>x.value),interests:$('#jtLivePrefForm input[name=interest]:checked').map(x=>x.value),vehicle:$('#jtPrefVehicle').value,arrival:$('#jtPrefArrival').value,ownHotel:$('#jtPrefOwnHotel').value}}};
+const state={hotels:[],rooms:[],destinations:[],vehicles:[],rentalLoading:false,rentalError:'',rentalKey:'',rentalSeq:0,rentalLimit:24,catalogSeq:0,catalogLoading:true,catalogResults:{},get cart(){return TripState.legacySelection},set cart(value){TripState.legacySelection=value},tab:'all',quote:null,orders:JSON.parse(localStorage.getItem('jt_orders')||'[]')};
+const money=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
 const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const photoURL=x=>{try{const u=new URL(String(x||''));return ['https:','http:'].includes(u.protocol)?u.href:''}catch{return ''}};
 const uiIcon=name=>'<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#'+(['home','pin','car','bike','arrow','info','close','refresh','download','check','next','spark'].includes(name)?name:'info')+'"></use></svg>';
 const jtSkeleton=(label,count=3)=>'<div class="jt-skeleton-status" role="status">'+escapeHTML(label)+'</div>'+Array.from({length:count},()=>'<div class="jt-skeleton" aria-hidden="true"><div></div><span></span><span></span></div>').join('');
 const cardMedia=x=>{const src=photoURL(x.image);return `<div class="tile-visual ${x.kind}"><small>${x.kind.toUpperCase()}</small>${src?`<img src="${escapeHTML(src)}" alt="Foto ${escapeHTML(x.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false" width="480" height="320" decoding="async"><span class="media-fallback" hidden>${uiIcon(x.icon)}</span>`:`<span class="media-fallback">${uiIcon(x.icon)}</span>`}</div>`};
 const dateStr=d=>{const x=new Date(d.getTime()-d.getTimezoneOffset()*60000);return x.toISOString().slice(0,10)};
-const today=new Date();$('#tripDate').min=dateStr(today);$('#tripDate').value=dateStr(new Date(today.getTime()+86400000*7));
+const today=new Date();$('#jtPrefStart').min=dateStr(today);$('#jtPrefStart').value=dateStr(new Date(today.getTime()+86400000*7));
 function toast(t){const el=$('#toast');el.textContent=t;el.style.display='block';clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>el.style.display='none',5500)}
 async function request(path,opts={}){let res;try{res=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts})}catch(e){throw Error('Tidak dapat terhubung ke server Itinerary Jogja')};let data;try{data=await res.json()}catch{throw Error('Respons server bukan JSON')};if(!res.ok)throw Error(data.error||`HTTP ${res.status}`);return data}
 // Public navigation only: never serialize plan IDs, credentials or customer data.
@@ -37,7 +38,7 @@ function jtApplyRoute(route,{focus=true,scroll=true}={}){
  if(previous.name==='packages'&&route.name!=='packages'&&typeof pkgApplyRoute==='function')pkgApplyRoute(null);
  $$('.page').forEach(x=>x.classList.toggle('active',x.id===route.name));
  document.documentElement?.removeAttribute?.('data-initial-page');
- $$('.navlink').forEach(x=>{const active=x.dataset.page===route.name;x.classList.toggle('active',active);if(active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
+ $$('.navlink').forEach(x=>{const active=x.dataset.page===route.name||(x.dataset.page==='explore'&&['journey','planner'].includes(route.name));x.classList.toggle('active',active);if(active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
  jtSetMenu(false);
  if(route.name==='planner')renderCart();
  if(route.name==='orders')renderOrders();
@@ -85,7 +86,7 @@ function jtApplyWisataHandoff(){
  const d=state.destinations.find(x=>String(x.id)===pending.id);
  if(!d){toast('Destinasi dari tautan tidak ditemukan dalam katalog Wisata.');return}
  if($('#detailDialog').open){toast('Tautan Wisata tidak dibuka karena dialog lain sedang aktif. Pilih destinasi dari katalog.');return}
- if(pending.date)$('#tripDate').value=pending.date;
+ if(pending.date)$('#jtPrefStart').value=pending.date;
  page('explore');selectCatalogTab('wisata');
  openDetail({kind:'wisata',id:String(d.id),name:d.name,desc:d.region||'Yogyakarta',price:Number(d.price||0),data:d});
 }
@@ -139,7 +140,7 @@ function jtApplyPartnerHandoff(){
   const rooms=state.rooms.filter(r=>String(r.hotelId||r.hotel_id)===p.id);
   if(p.roomId&&!rooms.some(r=>String(r.roomId||r.id)===p.roomId)){toast('Kamar dari tautan tidak tersedia.');return}
   if($('#detailDialog').open){toast('Tutup dialog yang sedang terbuka, lalu pilih hotel dari katalog.');return}
-  if(p.date)$('#tripDate').value=p.date;
+  if(p.date)$('#jtPrefStart').value=p.date;
   page('explore');selectCatalogTab('hotel');
   openDetail({kind:'hotel',id:p.id,name:hotel.name||hotel.hotelName||'Hotel',desc:hotel.city||'Yogyakarta',price:0,data:hotel});
   if(p.roomId&&$('#mRoom'))$('#mRoom').value=p.roomId;
@@ -197,7 +198,7 @@ document.addEventListener?.('DOMContentLoaded',()=>{
  jtInitPartnerHandoff();
 });
 $$('[data-tab]').forEach(x=>x.onclick=()=>selectCatalogTab(x.dataset.tab));
-const region=()=>$('#region').value, tripDate=()=>$('#tripDate').value, guests=()=>Number($('#guests').value), nights=()=>Number($('#nights').value);
+const region=()=>TripState.preferences().region, tripDate=()=>TripState.preferences().date, guests=()=>TripState.preferences().people, nights=()=>TripState.preferences().nights;
 function endDate(start,n){const d=new Date(start+'T12:00:00');d.setDate(d.getDate()+n);return dateStr(d)}
 // Keep the rental selection in the Explore catalog, just like Hotel and Wisata.
 function exploreRentalParams(){
@@ -243,7 +244,7 @@ for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreR
 }
 $('#exploreRentSearch').onclick=loadExploreVehicles;
 $('#exploreRentMoreButton').onclick=()=>{state.rentalLimit+=24;renderCatalog()};
-for(const id of ['tripDate','nights'])$('#'+id).addEventListener('change',()=>{exploreRentalDefaults();invalidateExploreRental();if(['all','transport'].includes(state.tab))loadExploreVehicles()});
+for(const id of ['jtPrefStart','jtPrefNights'])$('#'+id).addEventListener('change',()=>{exploreRentalDefaults();invalidateExploreRental();if(['all','transport'].includes(state.tab))loadExploreVehicles()});
 function updateCatalogNotice(){
  const target=$('#catalogNotice'),results=state.catalogResults;
  const checks=[['Hotel',results.hotels],['Kamar',results.rooms],['Wisata',results.destinations],['Transportasi',state.rentalLoading?'loading':state.rentalError?state.rentalError:state.rentalKey?'ok':undefined]];
@@ -301,7 +302,7 @@ async function openRentalDetail(x){
  const item={type:'transport',vehicleId:String(v.id),startDate:p.startDate,endDate:p.endDate,withDriver:p.withDriver,plannedStartTime:slot.startTime,plannedEndTime:slot.endTime};
  if(state.cart.some(c=>c.item.type==='transport'&&c.item.vehicleId===item.vehicleId&&c.item.startDate===item.startDate&&c.item.endDate===item.endDate&&c.item.withDriver===item.withDriver)){toast('Kendaraan sudah dipilih untuk periode ini');return}
  state.cart.push({item,name:v.name,estimate:Number(v.totalPrice)});state.quote=null;
- $('#v4UseTransport').checked=true;
+ $('#scopeTransport').checked=true;
  saveCart();toast(v.name+' ditambahkan ke itinerary. Belum dipesan.');page('planner');
 }
 $('#closeDialog').onclick=()=>$('#detailDialog').close();

@@ -3,9 +3,9 @@
 const integrated={hotelId:'',roomId:'',date:'',people:2,quote:null,rec:[],recLoaded:false,source:'catalog',vehicles:[],vehicleError:'',vehicleLoaded:false,vehicleLoading:false,vehicleRequest:0,rental:{startDate:'',endDate:'',withDriver:false,type:'all',category:'all'}};
 const ie=id=>document.getElementById(id);
 const irup=n=>money(n);
-const idate=()=>ie('ibDate').value||tripDate();
-const inights=()=>Math.max(1,Number(ie('ibNights').value)||2);
-const ipeople=()=>Math.max(1,Number(ie('ibPeople').value)||2);
+const idate=()=>ie('jtPrefStart').value||tripDate();
+const inights=()=>Math.max(1,Number(ie('jtPrefNights').value)||2);
+const ipeople=()=>Math.max(1,Number(ie('jtPrefPeople').value)||2);
 // Schedule is always chosen by the traveler. This is a local activity time, NOT a provider-confirmed slot.
 function jtChooseSchedule({title,date,minDate,maxDate,startTime='',endTime='',info=''}){
  return new Promise(resolve=>{
@@ -29,9 +29,10 @@ function jtHoursInfo(obj){const v=obj?.openingHours||obj?.opening_hours||obj?.ho
 function integratedInit(){
  const box=ie('integratedBuilder');if(!box)return;
  // Static builder markup lives in index.html, so first paint has the correct structure.
- if(!ie('ibDate'))return;
- ie('ibDate').value=$('#planStart').value||tripDate();ie('ibDate').min=dateStr(new Date());
- ['ibDate','ibNights','ibPeople','ibBudget'].forEach(id=>ie(id).onchange=()=>{integrated.quote=null;if(id==='ibDate'||id==='ibNights'){integratedResetRental();if(!ie('ibTransportOptions').hidden)integratedLoadVehicles()}integratedRender()});
+ if(!ie('jtPrefStart'))return;
+ // A1 owns preference controls. A2 renders a read-only summary.
+ ie('jtChangePreferences').onclick=jtFocusPreferences;
+ ['jtPrefStart','jtPrefNights','jtPrefPeople','jtPrefBudget','region'].forEach(id=>ie(id).addEventListener('change',()=>{jtInvalidateQuote();if(id==='jtPrefStart'||id==='jtPrefNights'){integratedResetRental();if(!ie('ibTransportOptions').hidden)integratedLoadVehicles()}integratedRender()}));
  document.querySelectorAll('[data-ib-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-ib-tab]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b))});ie('ibHotelOptions').hidden=b.dataset.ibTab!=='hotel';ie('ibWisataOptions').hidden=b.dataset.ibTab!=='wisata';ie('ibTransportOptions').hidden=b.dataset.ibTab!=='transport';if(b.dataset.ibTab==='transport'&&!integrated.vehicleLoaded&&!integrated.vehicleLoading){if(!integrated.rental.startDate)integratedResetRental();integratedLoadVehicles()}});
  ie('ibSave').onclick=async()=>{const b=ie('ibSave');b.disabled=true;try{await integratedSave()}catch(e){toast(e.message)}finally{b.disabled=false}};
  ie('ibManual').onclick=()=>{$('#planAdd').click();$('#planActivities').scrollIntoView({block:'start'});$('#planActivities input[data-field="title"]:last-of-type')?.focus()};
@@ -51,11 +52,11 @@ function integratedOpenTransport({fromHome=false,startDate,endDate:finish,people
  page('journey');
  if(fromHome){
   const start=startDate||tripDate();
-  ie('ibDate').value=start;
-  if(people)ie('ibPeople').value=people;
-  else ie('ibPeople').value=guests();
-  if(!startDate)ie('ibNights').value=String(nights());
-  window.JTUXControls?.sync('ibPeople');window.JTUXControls?.sync('ibNights');
+  ie('jtPrefStart').value=start;
+  if(people)ie('jtPrefPeople').value=people;
+  else ie('jtPrefPeople').value=guests();
+  if(!startDate)ie('jtPrefNights').value=String(nights());
+  window.JTUXControls?.sync('jtPrefPeople');window.JTUXControls?.sync('jtPrefNights');
   integratedResetRental(start,finish||endDate(start,inights()));
  }
  document.querySelector('[data-ib-tab="transport"]')?.click();
@@ -78,18 +79,18 @@ async function integratedLoadVehicles(){
  finally{if(seq===integrated.vehicleRequest){integrated.vehicleLoading=false;integratedRender()}}
 }
 function integratedTransportSummary(){
- const el=ie('v4TransportSummary'),check=ie('v4UseTransport');if(!el||!check)return;
+ const el=ie('v4TransportSummary'),check=ie('scopeTransport');if(!el||!check)return;
  const acts=planState.activities.filter(a=>a.sourceItem?.type==='transport');
  const cart=state.cart.filter(c=>c.item.type==='transport');
  const all=[...acts.map(a=>({title:a.title,item:a.sourceItem})),...cart.map(c=>({title:c.name,item:c.item}))];
  if(!all.length){el.hidden=true;el.innerHTML='';return}
- check.checked=true;el.hidden=false;
+ el.hidden=false;
  el.innerHTML='<strong>'+all.length+' kendaraan dipilih</strong>'+all.map(a=>'<small>'+escapeHTML(a.title)+' · '+integratedRentalDays(a.item)+' hari · '+(a.item.withDriver?'Dengan sopir':'Lepas kunci')+'</small>').join('')+'<div class="v4-transport-actions"><button type="button" data-transport-change>Ubah pilihan</button>'+(cart.length||acts.some(a=>!a.orderId)?'<button type="button" data-transport-remove>Hapus pilihan</button>':'')+'</div>';
  el.querySelector('[data-transport-change]').onclick=()=>{selectCatalogTab('transport');document.querySelector('#explore .section-top').scrollIntoView({behavior:'smooth',block:'start'})};
  el.querySelector('[data-transport-remove]')?.addEventListener('click',()=>{state.cart=state.cart.filter(c=>c.item.type!=='transport');state.quote=null;planState.activities=planState.activities.filter(a=>a.sourceItem?.type!=='transport'||a.orderId);integrated.quote=null;check.checked=planState.activities.some(a=>a.sourceItem?.type==='transport');saveCart();integratedRender()});
 }
 function integratedTransportPreference(){
- const check=ie('v4UseTransport');if(!check)return;
+ const check=ie('scopeTransport');if(!check)return;
  check.onchange=async()=>{
   if(check.checked){selectCatalogTab('transport');document.querySelector('#explore .section-top').scrollIntoView({behavior:'smooth',block:'start'});return}
   const existing=planState.activities.filter(a=>a.sourceItem?.type==='transport'),cart=state.cart.filter(c=>c.item.type==='transport');
@@ -217,13 +218,14 @@ function jtRenderTimeline(acts,days){
  ie('ibTitle').textContent=title;
  ie('ibTripMeta').innerHTML='<p>'+escapeHTML(days[0]?.date||idate())+' – '+escapeHTML(fullEnd)+' · '+Math.max(0,Math.round((Date.parse(fullEnd)-Date.parse(days[0]?.date||idate()))/86400000))+' malam · '+ipeople()+' wisatawan (rencana)</p><div class="ib-region-chips">'+regions.map(r=>'<span class="chip">'+escapeHTML(r)+'</span>').join('')+'</div>';
  ie('ibDays').innerHTML=days.map((d,i)=>`<section class="ib-day" data-ib-day="${i+1}"><div><b id="ibDayHeading${i+1}" tabindex="-1">Hari ${i+1}</b><small>${escapeHTML(d.date)}</small></div>${d.items.map(a=>jtTimelineCard(a,acts,days)).join("")}${d.boundaries.map(jtBoundaryCard).join("")}${!d.items.length&&!d.boundaries.length?`<div class="ib-free">${uiIcon("spark")} <strong>Waktu bebas</strong><p>Tambahkan kegiatan jika diperlukan.</p><button type="button" class="outlinewide" data-ib-add-day="${i+1}">Tambah wisata</button></div>`:""}</section>`).join('');
- const costs=days.map(d=>({date:d.date,...jtDayEstimate(acts,d.date)})),total=costs.reduce((n,d)=>n+d.amount,0),unknown=costs.reduce((n,d)=>n+d.unknown,0),booked=costs.some(d=>d.booked),budget=Number(ie('ibBudget').value)||0,truncated=days.at(-1)?.date!==fullEnd;
+ const costs=days.map(d=>({date:d.date,...jtDayEstimate(acts,d.date)})),total=costs.reduce((n,d)=>n+d.amount,0),unknown=costs.reduce((n,d)=>n+d.unknown,0),booked=costs.some(d=>d.booked),budget=Number(ie('jtPrefBudget').value)||0,truncated=days.at(-1)?.date!==fullEnd;
  ie('ibEstimate').innerHTML='<h4>Estimasi biaya perjalanan</h4>'+costs.map((d,i)=>'<div class="price-row"><span>Hari '+(i+1)+'</span><strong>'+money(d.amount)+(d.unknown?' + belum diketahui':'')+'</strong></div>').join('')+'<div class="price-row total"><span>'+((unknown||truncated)?'Subtotal diketahui':'Total estimasi layanan baru')+'</span><strong>'+money(total)+'</strong></div>'+(budget>0?'<label>Anggaran '+money(budget)+' · '+Math.round(total/budget*100)+'% (nilai diketahui)<progress max="'+budget+'" value="'+Math.min(total,budget)+'"></progress></label>'+(total>budget?'<p class="sync-error">Estimasi diketahui melebihi anggaran.</p>':''):'')+'<p class="help-text">Estimasi katalog, bukan quote final. '+(unknown?'Sebagian harga belum tersedia. ':'')+(booked?'Layanan yang telah dipesan tidak dihitung ulang. ':'')+(truncated?'Agenda ditampilkan maksimal 16 hari; estimasi hanya mencakup hari yang tampil. ':'')+'Transportasi merupakan simulasi.</p>';
  ie('ibTicket').innerHTML='<h3>Tiket perjalanan</h3><p><strong>'+escapeHTML(title)+'</strong> · '+escapeHTML(days[0]?.date||idate())+' – '+escapeHTML(fullEnd)+'</p><p>Kode simpan: '+escapeHTML(planState.id||'Belum disimpan')+'</p>'+days.map((d,i)=>'<h4>Hari '+(i+1)+' · '+escapeHTML(d.date)+'</h4><ul>'+d.items.map(a=>'<li>'+escapeHTML((a.startTime||'Jam belum dipilih')+' '+a.title)+'</li>').join('')+d.boundaries.map(a=>'<li>'+escapeHTML((a.sourceItem.type==='hotel'?'Check-out: ':'Pengembalian: ')+a.title)+'</li>').join('')+(!d.items.length&&!d.boundaries.length?'<li>Waktu bebas</li>':'')+'</ul>').join('')+'<p>Agenda rencana, bukan tiket reservasi. Tidak ada pembayaran riil.</p>';
  jtRenderWarnings(jtLocalAnalysis(acts));
 }
 function integratedRender(){
  if(!ie('ibHotelOptions'))return;
+ const p=TripState.preferences(),summary=ie('jtTripPrefSummary');if(summary)summary.textContent=p.date+' · '+(p.nights+1)+' hari · '+p.people+' wisatawan · '+money(p.budget)+' · '+(p.region||'Seluruh DIY');
  const hotels=state.hotels||[],rooms=state.rooms||[],destinations=state.destinations||[];
  const area=($('#region').value||'').trim();const match=area?v4Region(area):'';
  const selectedHotel=planState.activities.find(a=>a.sourceItem?.type==='hotel');
@@ -232,7 +234,7 @@ function integratedRender(){
  ie('ibHotelOptions').innerHTML=state.catalogLoading&&!hotelFiltered.length?jtSkeleton('Memuat hotel…',2):`<p class="ib-caption">Pilih hotel dan kamar melalui katalog JogjaStay.</p>${hotelFiltered.slice(0,30).map(h=>{const id=String(h.hotelId||h.id),related=rooms.filter(r=>String(r.hotelId||r.hotel_id)===id);const src=photoURL(h.imageUrl||h.image_url||'');return `<div class="ib-hotel"><div class="ib-hotel-top">${src?`<img loading="lazy" src="${escapeHTML(src)}" alt="Foto ${escapeHTML(h.name||'hotel')}" width="480" height="320" decoding="async">`:''}<div><strong>${escapeHTML(h.name)}</strong><small>${escapeHTML(ihotelRegion(h)||'Wilayah belum terpetakan')}</small><span>${related.length} tipe kamar</span></div></div><div class="ib-hotel-controls"><select data-ib-room="${escapeHTML(id)}" aria-label="Pilihan kamar">${related.map(r=>`<option value="${escapeHTML(String(r.roomId||r.id))}">${escapeHTML(r.roomType||r.type||'Kamar')} · ${money(r.pricePerNight||r.price_per_night)} / malam</option>`).join('')}</select><button data-ib-hotel="${escapeHTML(id)}" ${!related.length?'disabled':''}>${selectedHotel?.sourceItem?.hotelId===id?'Ganti kamar':'Pilih hotel'}</button></div></div>`}).join('')||'<p>Belum ada hotel. Periksa koneksi API atau filter wilayah.</p>'}`;
  ie('ibHotelOptions').querySelectorAll('[data-ib-hotel]').forEach(b=>b.onclick=async()=>{const id=b.dataset.ibHotel,h=hotels.find(x=>String(x.hotelId||x.id)===id),roomId=ie('ibHotelOptions').querySelector(`[data-ib-room="${CSS.escape(id)}"]`).value;if(!h)return;const current=planState.activities.find(a=>a.sourceItem?.type==='hotel'&&!a.orderId);const slot=await jtChooseSchedule({title:'check-in '+(h.name||'Hotel'),date:current?.date||idate(),minDate:idate(),maxDate:endDate(idate(),inights()),startTime:current?.startTime||'',endTime:current?.endTime||'',info:'Jam kedatangan yang Anda rencanakan; konfirmasi kebijakan check-in kepada JogjaStay.'});if(!slot)return;const entry={type:'hotel',title:'Check-in '+(h.name||'Hotel'),date:slot.date,startTime:slot.startTime,endTime:slot.endTime,region:ihotelRegion(h),notes:'Jam agenda pilihan wisatawan; kebijakan check-in tetap milik JogjaStay',sourceItem:{type:'hotel',hotelId:id,roomId,checkIn:slot.date,checkOut:endDate(slot.date,inights()),guests:ipeople(),plannedStartTime:slot.startTime,plannedEndTime:slot.endTime}};const existing=planState.activities.findIndex(a=>a.sourceItem?.type==='hotel'&&!a.orderId);if(existing>=0)planState.activities.splice(existing,1,entry);else planState.activities.unshift(entry);jtTimelineRefresh();await integratedRecommend(id)});
  const recommendations=integrated.recLoaded?integrated.rec:destinations.filter(d=>!match||idestinationRegion(d)===match);
- const budget=Number(ie('ibBudget').value)||0;
+ const budget=Number(ie('jtPrefBudget').value)||0;
  ie('ibWisataOptions').setAttribute('aria-busy',String(state.catalogLoading));
  ie('ibWisataOptions').innerHTML=state.catalogLoading&&!recommendations.length?jtSkeleton('Memuat wisata…',2):`<p class="ib-caption">${integrated.recLoaded?'Rekomendasi dari API Wisata berdasarkan wilayah hotel (bukan jarak tempuh).':'Pilihan destinasi dari katalog Wisata. Pilih hotel untuk rekomendasi wilayah.'}</p>${recommendations.slice(0,50).map(d=>{const src=photoURL(d.imageUrl||d.image_url||(Array.isArray(d.photos)?d.photos[0]:''));const price=Number(d.price||0);return `<div class="ib-attraction">${src?`<img loading="lazy" src="${escapeHTML(src)}" alt="${escapeHTML(d.name)}" width="480" height="320" decoding="async">`:''}<div><strong>${escapeHTML(d.name)}</strong><small>${escapeHTML(idestinationRegion(d)||d.region||'Wilayah tidak diketahui')}</small><span>${price?`${money(price)} / tiket (katalog)`:'Harga dicek saat quote'}</span></div><button data-ib-wisata="${escapeHTML(String(d.id))}">Tambah</button></div>`}).join('')||'<p>Tidak ada destinasi pada wilayah yang dipilih.</p>'}`;
  ie('ibWisataOptions').querySelectorAll('[data-ib-wisata]').forEach(b=>b.onclick=async()=>{const d=recommendations.find(x=>String(x.id)===b.dataset.ibWisata);if(!d)return;const taken=planState.activities.filter(a=>a.sourceItem?.type==='wisata').length;const suggestedDay=Math.min(inights(),Math.floor(taken/2));const slot=await jtChooseSchedule({title:'wisata '+d.name,date:integrated.preferredDay||endDate(idate(),suggestedDay),minDate:jtPlanDays(planState.activities,idate(),endDate(idate(),inights()))[0].date,maxDate:jtPlanDays(planState.activities,idate(),endDate(idate(),inights())).at(-1).date,info:jtHoursInfo(d)});if(!slot)return;integrated.preferredDay=null;const a={type:'wisata',title:d.name,date:slot.date,startTime:slot.startTime,endTime:slot.endTime,region:idestinationRegion(d),notes:'Jam agenda dipilih pengguna; bukan slot provider yang terkonfirmasi',sourceItem:{type:'wisata',destinationId:Number(d.id),visitDate:slot.date,quantity:ipeople(),tier:'base',plannedStartTime:slot.startTime,plannedEndTime:slot.endTime}};planState.activities.push(a);integrated.quote=null;integratedRender();toast('Wisata ditambahkan ke itinerary — belum dipesan')});
@@ -261,7 +263,7 @@ function integratedRender(){
    if(planState.activities.some(a=>a.sourceItem?.type==='transport'&&a.sourceItem.vehicleId===item.vehicleId&&a.sourceItem.startDate===item.startDate&&a.sourceItem.endDate===item.endDate&&a.sourceItem.withDriver===item.withDriver)){toast('Kendaraan ini sudah dipilih untuk periode tersebut');return}
    if(planState.activities.length>=30){toast('Maksimal 30 aktivitas');return}
    planState.activities.push({type:'transport',title:'Sewa '+(v.name||v.id),date:chosen.startDate,startTime:slot.startTime,endTime:slot.endTime,notes:'Harga dan stok rental simulasi; '+(chosen.withDriver?'dengan sopir':'lepas kunci'),sourceItem:item});
-   if(ie('v4UseTransport'))ie('v4UseTransport').checked=true;
+   if(ie('scopeTransport'))ie('scopeTransport').checked=true;
    integrated.quote=null;integratedRender();toast('Kendaraan ditambahkan ke itinerary, belum dipesan');
   });
  }
@@ -299,11 +301,11 @@ async function integratedSave(){
  $('#planInfo').textContent='Tersimpan · '+p.id;
  integratedRender();toast('Itinerary tersimpan secara mandiri');return p;
 }
-async function integratedQuote(){const btn=ie('ibQuote');btn.disabled=true;try{if(!planState.activities.some(a=>a.sourceItem&&!a.orderId)){toast('Tambahkan hotel, wisata, atau kendaraan yang belum dipesan');return}await integratedSave();const q=await request(`/api/itineraries/${encodeURIComponent(planState.id)}/quote`,{method:'POST',headers:{'X-Plan-Token':planState.accessToken},body:'{}'});integrated.quote=q;jtI5QuoteRevision++;const eventHint=ie('jtEventHint');if(eventHint)eventHint.textContent=q.eventFingerprint?'Pemeriksaan perubahan provider aktif untuk quote ini.':'Event feed belum aktif; periksa ketersediaan melalui API.';const limit=Number(ie('ibBudget').value)||0;const over=limit>0&&q.total>limit;ie('ibQuoteResult').innerHTML=`<div class="ib-cost"><h4>Rincian harga dari API</h4>${q.items.map(x=>`<div class="price-row"><span>${escapeHTML(x.title)} ${x.error?'<small>· '+escapeHTML(x.error)+'</small>':''}</span><strong>${x.available?money(x.amount):'Tidak tersedia'}</strong></div>`).join('')}<div class="price-row total"><span>Total sebelum diskon</span><strong>${money(q.total)}</strong></div>${over?'<p class="sync-error">Melebihi budget. Ubah pilihan layanan sebelum checkout.</p>':''}<small>Harga belum termasuk diskon curated package; quote akan diperiksa lagi saat booking.</small></div>`;q.available=!over&&q.available;ie('ibCustomer').hidden=!q.available;toast(q.available?'Harga terbaru berhasil diperiksa':'Periksa ketersediaan atau budget')}catch(e){integrated.quote=null;ie('ibCustomer').hidden=true;toast(e.message)}finally{btn.disabled=false;window.JTInteropI5Mounted?.refresh('plan')}}
+async function integratedQuote(){const btn=ie('ibQuote');btn.disabled=true;try{if(!planState.activities.some(a=>a.sourceItem&&!a.orderId)){toast('Tambahkan hotel, wisata, atau kendaraan yang belum dipesan');return}await integratedSave();const q=await request(`/api/itineraries/${encodeURIComponent(planState.id)}/quote`,{method:'POST',headers:{'X-Plan-Token':planState.accessToken},body:'{}'});integrated.quote=q;jtI5QuoteRevision++;const eventHint=ie('jtEventHint');if(eventHint)eventHint.textContent=q.eventFingerprint?'Pemeriksaan perubahan provider aktif untuk quote ini.':'Event feed belum aktif; periksa ketersediaan melalui API.';const limit=Number(ie('jtPrefBudget').value)||0;const over=limit>0&&q.total>limit;ie('ibQuoteResult').innerHTML=`<div class="ib-cost"><h4>Rincian harga dari API</h4>${q.items.map(x=>`<div class="price-row"><span>${escapeHTML(x.title)} ${x.error?'<small>· '+escapeHTML(x.error)+'</small>':''}</span><strong>${x.available?money(x.amount):'Tidak tersedia'}</strong></div>`).join('')}<div class="price-row total"><span>Total sebelum diskon</span><strong>${money(q.total)}</strong></div>${over?'<p class="sync-error">Melebihi budget. Ubah pilihan layanan sebelum checkout.</p>':''}<small>Harga belum termasuk diskon curated package; quote akan diperiksa lagi saat booking.</small></div>`;q.available=!over&&q.available;ie('ibCustomer').hidden=!q.available;toast(q.available?'Harga terbaru berhasil diperiksa':'Periksa ketersediaan atau budget')}catch(e){integrated.quote=null;ie('ibCustomer').hidden=true;toast(e.message)}finally{btn.disabled=false;window.JTInteropI5Mounted?.refresh('plan')}}
 async function integratedBook(){if(!integrated.quote?.available)return;if(!ie('ibName').value.trim()||!ie('ibEmail').value.includes('@')||(planState.activities.some(x=>x.sourceItem?.type==='transport')&&!/^[+0-9 ()-]{9,20}$/.test(ie('ibPhone').value.trim()))){toast('Lengkapi nama dan email');return}if(!await jtConfirmDialog('Konfirmasi booking demo ke penyedia? Rental JogjaTrans merupakan simulasi.'))return;const b=ie('ibBook');b.disabled=true;try{const res=await request(`/api/itineraries/${encodeURIComponent(planState.id)}/book`,{method:'POST',headers:{'X-Plan-Token':planState.accessToken},body:JSON.stringify({customer:{name:ie('ibName').value,email:ie('ibEmail').value,phone:ie('ibPhone').value}})});state.orders.unshift({id:res.order.id,token:res.accessToken});localStorage.setItem('jt_orders',JSON.stringify(state.orders));planState.activities=res.itinerary?.activities||planState.activities;integrated.quote=null;integratedRender();ie('ibQuoteResult').innerHTML=`<div class="ib-cost"><h4>Pesanan ${escapeHTML(res.order.id)} · ${escapeHTML(res.order.status)}</h4><p>Referensi tercatat. Periksa detail dan sinkronisasi pada halaman Pesanan.</p></div>`;$('#lookupId').value=res.order.id;$('#lookupToken').value=res.accessToken;toast('Pesanan '+res.order.status+'. Jangan checkout ulang saat status UNKNOWN.')}catch(e){toast(e.message+' — Jika status tidak pasti, jangan checkout ulang; periksa order penyedia.')}finally{b.disabled=false}}
 async function integratedSync(){if(!planState.id){toast('Simpan itinerary terlebih dahulu');return}try{const r=await request(`/api/itineraries/${encodeURIComponent(planState.id)}/sync`,{method:'POST',headers:{'X-Plan-Token':planState.accessToken},body:'{}'});planState.activities=r.itinerary.activities;integratedRender();toast('Status booking diperiksa kembali ke penyedia')}catch(e){toast(e.message)}}
 integratedInit();
-integratedTransportPreference();
+// Scope is a preference, never a destructive removal of existing reservations.
 // Main catalog is asynchronous. Refresh the integrated selection once loaded.
 const oldRenderCatalog=renderCatalog;
 renderCatalog=function(){oldRenderCatalog();if(ie('ibHotelOptions'))integratedRender()};

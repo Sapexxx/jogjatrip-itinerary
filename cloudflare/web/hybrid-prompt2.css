@@ -71,3 +71,6 @@
 /* Existing native scope checkboxes retain their semantics and 44px targets. */
 .jt-pref-scope label{min-height:44px;display:inline-flex;align-items:center;gap:var(--s-2)}
 .jt-pref-scope label:focus-within{outline:var(--focus-ring);outline-offset:2px}
+
+/* Phase 2A: one editable preference form; A2 displays a summary. */
+.jt-pref-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3);margin:var(--s-3) 0}.jt-pref-summary p{margin:0}.jt-shell-notice{max-width:1200px;margin:var(--s-3) auto}.guest-chip{white-space:nowrap}.jt-live-preferences{scroll-margin-top:100px}

@@ -26,10 +26,10 @@ function v4HotelRegion(h){return v4Region([h.city,h.region,h.area].filter(Boolea
 function v4PriceHotel(h){const id=String(h.hotelId||h.id);const room=v4Catalog.rooms.filter(r=>String(r.hotelId||r.hotel_id)===id&&Number(r.pricePerNight||r.price_per_night)>0).sort((a,b)=>Number(a.pricePerNight||a.price_per_night)-Number(b.pricePerNight||b.price_per_night))[0];return room?{room,price:Number(room.pricePerNight||room.price_per_night)}:null}
 function v4AddDays(date,n){const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+n);return dateStr(d)}
 function v4BuildCandidates(){
- const usingHotel=v4El('v4UseHotel').checked,usingWisata=v4El('v4UseWisata').checked;
+ const usingHotel=v4El('scopeHotel').checked,usingWisata=v4El('scopeWisata').checked;
  const budget=Number(v4El('v4Budget').value)||Infinity,duration=v4El('v4Duration').value;
  const wanted=v4Region(v4El('region').value);
- const count=Number(v4El('guests').value)||2;
+ const count=Number(v4El('jtPrefPeople').value)||2;
  const options=[];
  for(const bp of v4Blueprints){
   if(duration!=='all'&&Number(duration)!==bp.nights)continue;
@@ -121,11 +121,11 @@ async function v4SelectCandidate(p,toPlan){
   v4El('planTitle').value=p.name;v4El('planStart').value=start;v4El('planEnd').value=v4AddDays(start,p.nights);
   if(p.hotel)planState.activities.push({type:'hotel',title:'Check-in '+p.hotel.hotel.name,date:p.hotelSlot.date,startTime:p.hotelSlot.startTime,endTime:p.hotelSlot.endTime,region:v4HotelRegion(p.hotel.hotel),notes:'Rencana; belum merupakan reservasi',sourceItem:{type:'hotel',hotelId:String(p.hotel.hotel.hotelId||p.hotel.hotel.id),roomId:String(p.hotel.roomInfo.room.roomId||p.hotel.roomInfo.room.id),checkIn:p.hotelSlot.date,checkOut:v4AddDays(p.hotelSlot.date,p.nights),guests:p.travelers,plannedStartTime:p.hotelSlot.startTime,plannedEndTime:p.hotelSlot.endTime}});
   p.visits.forEach((d,i)=>planState.activities.push({type:'wisata',title:d.name,date:p.visitSlots[i].date,startTime:p.visitSlots[i].startTime,endTime:p.visitSlots[i].endTime,region:v4DestinationRegion(d),notes:'Jam dipilih pengguna; pastikan jam buka dan ketentuan tiket penyedia',sourceItem:{type:'wisata',destinationId:Number(d.id),visitDate:p.visitSlots[i].date,quantity:p.travelers,tier:'base',plannedStartTime:p.visitSlots[i].startTime,plannedEndTime:p.visitSlots[i].endTime}}));
-  planActivityEditor();if(typeof integratedRender==='function')integratedRender();page('journey');if(v4El('v4UseTransport')?.checked&&typeof integratedOpenTransport==='function')integratedOpenTransport({fromHome:true,startDate:start,endDate:v4AddDays(start,p.nights),people:p.travelers});toast('Draft itinerary siap diedit dan disimpan. Belum membuat reservasi.');
+  planActivityEditor();if(typeof integratedRender==='function')integratedRender();page('journey');if(v4El('scopeTransport')?.checked&&typeof integratedOpenTransport==='function')integratedOpenTransport({fromHome:true,startDate:start,endDate:v4AddDays(start,p.nights),people:p.travelers});toast('Draft itinerary siap diedit dan disimpan. Belum membuat reservasi.');
  }else{page('planner');toast('Pilihan berhasil ditambahkan. Periksa harga live sebelum booking.')}
 }
-for(const id of ['v4Budget','v4Duration','v4UseHotel','v4UseWisata'])v4El(id).addEventListener('change',v4RenderFeatured);
-for(const id of ['region','tripDate','guests'])v4El(id).addEventListener('change',()=>{setTimeout(v4RenderFeatured,10);v4El('v4FeaturedDetail').hidden=true});
+for(const id of ['v4Budget','v4Duration','scopeHotel','scopeWisata'])v4El(id).addEventListener('change',v4RenderFeatured);
+for(const id of ['region','jtPrefStart','jtPrefPeople'])v4El(id).addEventListener('change',()=>{setTimeout(v4RenderFeatured,10);v4El('v4FeaturedDetail').hidden=true});
 v4El('v4AllPackages').onclick=()=>page('packages');
 document.querySelectorAll('[data-v4-service]').forEach(btn=>btn.onclick=()=>{selectCatalogTab(btn.dataset.v4Service);document.querySelector('#explore .section-top').scrollIntoView({behavior:'smooth',block:'start'})});
 // Render after each successful catalog load, without replacing provider API logic.

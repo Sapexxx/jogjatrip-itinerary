@@ -1,8 +1,8 @@
 'use strict';
 // Itinerary Jogja owns the itinerary plan. Hotel/Wisata own bookings and availability.
-const planState={id:null,accessToken:null,activities:[]};
+const planState=TripState.draft;
 const safeText=s=>escapeHTML(String(s??''));
-const pDate=$('#tripDate').value;
+const pDate=$('#jtPrefStart').value;
 $('#planStart').value=pDate;
 $('#planEnd').value=endDate(pDate,2);
 $('#planStart').min=dateStr(new Date());
