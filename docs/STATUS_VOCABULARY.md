@@ -1,23 +1,33 @@
-# Kosakata status bersama — kandidat 0.3.0
+# Kosakata status bersama — Contract 0.3.0
 
-Tujuh dimensi independen. Status wire 0.2 tetap sah pada enam operasi lama; kosakata baru dipakai pada proyeksi 0.3 dan event versi 1, bukan mengganti state machine internal.
+Acuan keputusan PM 30 November 2026, butir 6. Tujuh dimensi independen; wire 0.2 tetap sah, tidak ada penggantian state machine internal.
 
-| Dimensi | Pemilik | Nilai 0.3 |
+| Dimensi | Pemilik | Nilai |
 |---|---|---|
-| orderStatus | sistem asal | draft, awaiting_payment, paid, partially_fulfilled, cancelled |
+| orderStatus | sistem asal | draft, awaiting_payment, paid, partially_fulfilled, cancelled, pending_confirmation |
 | reservationState | penyedia | awaiting_payment, reserved, released, expired, cancelled |
-| paymentState | asal; salinan penyedia | unpaid, paid, failed, refunded |
+| paymentState | asal; salinan penyedia | unpaid, paid, failed, refunded, partially_refunded, not_applicable |
 | settlementState | asal (simulasi) | allocated, reversed |
 | cancellationState | asal dan penyedia | none, requested, done, rejected |
 | refundState | asal (simulasi) | none, pending, done |
 | syncState | pembaca event | current, lagging, failed |
 
-Reservasi: Ditahan; Terkonfirmasi; Dilepas; Kedaluwarsa; Dibatalkan.
-Pembayaran: Belum dibayar; Dibayar (simulasi); Gagal; Dikembalikan (simulasi).
-Tampilkan kedua status per baris, bukan menginferensikan paid dari reserved.
+| Kondisi | Proyeksi kanonik | Label |
+|---|---|---|
+| Hold aktif | reservationState awaiting_payment | Ditahan |
+| Confirm | reserved | Terkonfirmasi |
+| RELEASE terbukti | released (wire lama boleh cancelled) | Dilepas |
+| Hold kedaluwarsa | expired | Kedaluwarsa |
+| CANCEL atau pembatalan staf | cancelled | Dibatalkan |
+| Belum dibayar | paymentState unpaid | Belum dibayar |
+| Pembayaran simulasi terbukti | paid | Dibayar (simulasi) |
+| Pembayaran gagal terbukti | failed | Gagal |
+| Refund penuh | refunded, refundState done | Dikembalikan (simulasi) |
+| Refund parsial | partially_refunded, refundState done; simpan refundAmount | Dikembalikan sebagian (simulasi) Rp… |
+| Tidak ada pembayaran | not_applicable | Tidak ada pembayaran |
+| UNKNOWN / COMPENSATION_UNCERTAIN | orderStatus pending_confirmation | Sedang dipastikan |
+| PARTIAL | orderStatus partially_fulfilled | Sebagian terkonfirmasi |
 
-### Kompatibilitas dan ketidakpastian
-- RELEASE lama mengembalikan cancelled; tampilkan Dilepas bila operasi RELEASE terverifikasi. CANCEL baru menandakan Dibatalkan. Jangan menebak asal transisi dari status saja.
-- partially_refunded, expired, not_applicable pada Hold 0.2 tetap diterima. Jangan mengubah partially_refunded menjadi refunded penuh: simpan nominal, proyeksikan paid + refundState done hanya bila sisa dibayar terbukti; tampilkan pengembalian sebagian eksplisit. expired bukan failed tanpa bukti kegagalan pembayaran; not_applicable tidak boleh diklaim paid.
-- UNKNOWN, COMPENSATED, PARTIAL, COMPENSATION_UNCERTAIN tetap internal; jangan mengulang pembayaran/reservasi yang belum pasti. Proyeksi hanya berdasar bukti, bukan status sukses sintetis.
-- Usulan event status/previousStatus: reservationState bersama; paymentState terpisah. Status domain lama perlu mapping masing-masing provider sebelum schemaVersion 1 diumumkan. Tim harus mengesahkan mapping ini.
+Status internal UNKNOWN, COMPENSATED, PARTIAL dan COMPENSATION_UNCERTAIN dipertahankan. Jangan menebak status dibayar dari reserved; expired pada wire paymentState lama tidak otomatis berarti gagal bayar. Jangan menampilkan hasil tidak pasti sebagai sukses. Setiap provider menyusun docs/STATUS_MAPPING.md dan memperoleh persetujuan sebelum schemaVersion "1" diumumkan.
+
+Setelah confirm tidak pasti: GET hold setiap 2 menit hingga 30 menit; bila bukti terminal menunjukkan reservasi tidak terpenuhi, refund penuh baris itu; jika masih tidak pasti jangan membuat hold atau pembayaran baru. Eskalasi untuk rekonsiliasi staf adalah rekomendasi operasional saat 30 menit berakhir, bukan anggapan gagal. Event memakai reservationState sebagai status/previousStatus dan paymentState terpisah.
