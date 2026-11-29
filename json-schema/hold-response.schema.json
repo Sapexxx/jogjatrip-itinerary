@@ -115,7 +115,8 @@
       "type": "object",
       "properties": {
         "method": {
-          "const": "simulated"
+          "const": "simulated",
+          "type": "string"
         },
         "reference": {
           "type": "string",
