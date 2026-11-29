@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {Miniflare} from 'miniflare';
+import {createDemo,changeDemo,demoOptions,handlePhase4Demo,demoEnabled,DEMO_ORIGIN,sources,scenarios} from '../src/phase4-demo.ts';
+const id='JT-'+'a'.repeat(32),now=Date.parse('2026-12-12T03:00:00Z');
+test('Phase 4 all five scenarios on all four checkout paths, scoped items and no imaginary vouchers',()=>{
+ for(const source of sources)for(const scenario of scenarios){
+  const d=createDemo(id,source,scenario,now);
+  assert.equal(d.status,({success:'CONFIRMED','hold-rejected':'COMPENSATED','confirm-rejected':'PARTIAL',unknown:'UNKNOWN',expired:'BLOCKED'})[scenario]);
+  assert.equal(d.components.length,['hotel','transport'].includes(source)?1:3);
+  if(source==='transport')assert.ok(d.components.every(x=>x.kind==='transport'));
+  assert.ok(d.components.every(x=>Boolean(x.voucher)===(x.state==='CONFIRMED')));
+  if(['hold-rejected','expired'].includes(scenario))assert.equal(d.paid,0);
+  if(scenario==='unknown')assert.throws(()=>changeDemo(d,'refund',undefined,now));
+ }
+});
+test('Phase 4 refund recomputes package discount, preserves confirmed siblings and cannot replay',()=>{
+ const d=createDemo(id,'package','confirm-rejected',now),r=demoOptions(d,now);
+ assert.equal(r.refund,785000);assert.equal(r.discountAfterRefund,0);
+ const next=changeDemo(d,'refund',undefined,now);
+ assert.equal(next.paid,450000);assert.equal(next.refunded,785000);assert.equal(next.discount,0);assert.equal(next.paymentState,'partially_refunded');
+ assert.deepEqual(next.components.filter(x=>x.kind!=='hotel'),d.components.filter(x=>x.kind!=='hotel'));
+ assert.throws(()=>changeDemo(next,'refund',undefined,now));
+ const one=changeDemo(createDemo(id,'hotel','confirm-rejected',now),'refund',undefined,now);
+ assert.equal(one.paymentState,'refunded');assert.equal(one.paid,0);
+});
+test('Phase 4 replacement priced by server and expiry enforced',()=>{
+ const d=createDemo(id,'itinerary','confirm-rejected',now);
+ const alt=changeDemo(d,'replace','near',now);
+ assert.equal(alt.paid,1370000);assert.equal(alt.additionalPaid,30000);assert.equal(alt.status,'CONFIRMED');
+ assert.deepEqual(alt.components.filter(x=>x.kind!=='hotel'),d.components.filter(x=>x.kind!=='hotel'));
+ assert.match(alt.components.find(x=>x.kind==='hotel').voucher,/^HTL-/);
+ const cheap=changeDemo(d,'replace','budget',now);assert.equal(cheap.paid,1280000);assert.equal(cheap.refunded,60000);
+ assert.throws(()=>changeDemo(d,'replace','near',now+15*60000));
+ assert.throws(()=>changeDemo(d,'replace','made-up',now));
+});
+test('Phase 4 reversible schedule changes leave payment and vouchers unchanged',()=>{
+ const d=createDemo(id,'itinerary','success',now);
+ let x=changeDemo(d,'accept-schedule',undefined,now);assert.equal(x.schedule.major,'accepted');
+ x=changeDemo(x,'undo-schedule',undefined,now);assert.equal(x.schedule.major,'pending');
+ x=changeDemo(x,'retain-schedule',undefined,now);assert.equal(x.schedule.major,'retained');
+ x=changeDemo(x,'undo-minor',undefined,now);assert.equal(x.schedule.minor,'undone');
+ x=changeDemo(x,'restore-minor',undefined,now);assert.equal(x.schedule.minor,'applied');
+ assert.equal(x.schedule.history.length,5);assert.deepEqual(x.components,d.components);assert.equal(x.paid,d.paid);
+ assert.throws(()=>changeDemo(createDemo(id,'hotel','success',now),'accept-schedule',undefined,now));
+});
+test('Phase 4 demo is default off, exact staging origin and no production booking',()=>{
+ const env={PHASE4_DEMO_ENABLED:'true',PAYMENT_MODE:'simulated',BOOKING_ENABLED:'false'};
+ assert.equal(demoEnabled(env,DEMO_ORIGIN),true);
+ assert.equal(demoEnabled({},DEMO_ORIGIN),false);
+ assert.equal(demoEnabled({...env,BOOKING_ENABLED:'true'},DEMO_ORIGIN),false);
+ assert.equal(demoEnabled(env,'https://jogjatrip-itinerary.azzahraghania110.workers.dev'),false);
+});
+test('Phase 4 authenticated persisted demo: no PII, CAS rejects replay, cross-token denied',async t=>{
+ const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'phase4-demo'}});t.after(()=>mf.dispose());
+ const DB=await mf.getD1Database('DB');
+ const sql=readFileSync(new URL('../migrations/0006_phase4_demo_orders.sql',import.meta.url),'utf8').replace(/^--.*$/gm,'').trim();
+ await DB.prepare(sql).run();
+ const env={DB,PHASE4_DEMO_ENABLED:'true',PAYMENT_MODE:'simulated',BOOKING_ENABLED:'false'},token='f'.repeat(64);
+ const req=(id,body,key=token,origin=DEMO_ORIGIN)=>new Request(DEMO_ORIGIN+'/api/phase4/demo-orders'+(id?'/'+id:''),{method:body?'POST':'GET',headers:{Origin:origin,'X-Interop-Token':key,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+ const created=await handlePhase4Demo(req(null,{source:'package',scenario:'confirm-rejected'}),env,undefined,now);
+ const d=await created.json();assert.equal(created.status,201);assert.equal(d.demo,true);assert.ok(!JSON.stringify(d).includes(token));
+ await assert.rejects(handlePhase4Demo(req(d.id,null,'e'.repeat(64)),env,d.id,now));
+ await assert.rejects(handlePhase4Demo(req(d.id,{action:'refund',revision:0,consent:true},token,'https://other.invalid'),env,d.id,now));
+ await assert.rejects(handlePhase4Demo(req(d.id,{action:'refund',revision:0,consent:true,amount:999}),env,d.id,now));
+ const body={action:'refund',revision:0,consent:true};
+ const results=await Promise.allSettled([handlePhase4Demo(req(d.id,body),env,d.id,now),handlePhase4Demo(req(d.id,body),env,d.id,now)]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+ const recovered=await (await handlePhase4Demo(req(d.id),env,d.id,now)).json();assert.equal(recovered.revision,1);assert.equal(recovered.refunded,785000);
+ const row=await DB.prepare('SELECT access_hash,state_json FROM jt_phase4_demo_orders WHERE id=?').bind(d.id).first();assert.notEqual(row.access_hash,token);assert.ok(!row.state_json.includes(token));
+});
