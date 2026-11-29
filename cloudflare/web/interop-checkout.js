@@ -188,7 +188,8 @@ function mount(){
   if(view.id==='plan'){
    const section=doc.createElement('div');section.hidden=true;
    const dataLabel=doc.createElement('label'),consent=doc.createElement('input');consent.type='checkbox';consent.checked=false;
-   dataLabel.append(consent,doc.createTextNode(' Saya setuju nama, telepon, dan email digunakan untuk menyiapkan checkout dan diteruskan ke penyedia yang dipilih hanya pada transaksi yang nanti diotorisasi.'));
+   const consentText=doc.createTextNode(' Saya setuju data pemesan digunakan untuk persiapan checkout.');dataLabel.append(consent,consentText);
+   const review=doc.createElement('p');review.className='help-text';review.setAttribute('role','status');section.append(review);
    const priceLabel=doc.createElement('label'),price=doc.createElement('input');price.type='checkbox';price.checked=false;
    const amount=doc.createElement('span');priceLabel.append(price,amount);
    const submit=doc.createElement('button');submit.type='button';submit.className='outlinewide';submit.textContent='Simpan persiapan pesanan (tanpa booking)';
@@ -197,7 +198,7 @@ function mount(){
    const makeToken=doc.createElement('button');makeToken.type='button';makeToken.className='outlinewide';makeToken.textContent='Buat kode rahasia pesanan';
    const savedLabel=doc.createElement('label'),saved=doc.createElement('input');saved.type='checkbox';saved.checked=false;savedLabel.append(saved,doc.createTextNode(' Saya sudah menyimpan kode rahasia ini secara aman.'));
    section.append(dataLabel,priceLabel,makeToken,savedLabel,submit,out,help);el.append(heading,detail,action,note,section,statusForm);
-   prep={section,consent,price,amount,submit,out,makeToken,saved,token:null,busy:false,signature:null};
+   prep={section,consent,consentText,review,price,amount,submit,out,makeToken,saved,token:null,busy:false,signature:null};
    makeToken.addEventListener('click',()=>{if(makeToken.disabled)return;prep.token=manager.createToken();tokenInput.value=prep.token;saved.checked=false;out.textContent='Token tersedia pada kolom status. Salin dan simpan secara aman sebelum melanjutkan.';refresh('plan')});
    const copyToken=doc.createElement('button');copyToken.type='button';copyToken.className='outlinewide';copyToken.textContent='Salin kode rahasia';
    copyToken.addEventListener('click',async()=>{if(!/^[a-f0-9]{64}$/.test(tokenInput.value))return;try{await root.navigator.clipboard.writeText(tokenInput.value);statusOut.textContent='Kode disalin. Simpan secara aman.'}catch{statusOut.textContent='Salin token secara manual dari kolom token.';tokenInput.select()}});
@@ -250,6 +251,11 @@ function mount(){
     const live=root.JTInteropI5Plan?.(),signature=input?canonical({scope:input.scope,items:input.items,quote:input.quote,revision:live?.quoteRevision??0}):null;
     if(signature!==prep.signature){prep.signature=signature;prep.consent.checked=false;prep.price.checked=false;prep.token=null;prep.saved.checked=false}
     prep.section.hidden=!preparationEnabled;
+    const names={hotel:'Sistem Hotel',wisata:'Sistem Wisata',transport:'Sistem Transportasi'};
+    const counts={};for(const item of input?.items||[]){if(Object.hasOwn(names,item.type))counts[item.type]=(counts[item.type]||0)+1;}
+    const selected=Object.keys(counts).map(k=>names[k]);
+    prep.consentText.textContent=' Saya setuju nama, telepon, dan email digunakan untuk persiapan checkout'+(selected.length?' bagi '+selected.join(', '):'')+'; data hanya diteruskan pada transaksi yang nanti diotorisasi.';
+    prep.review.textContent=(selected.length?Object.keys(counts).map(k=>names[k]+': '+counts[k]+' pilihan').join(' · '):'Belum ada layanan terpilih')+' · Stok belum ditahan. Total menggunakan quote server; tidak ada biaya tambahan yang dihitung oleh UI.';
     prep.amount.textContent=' Saya menyetujui total '+(input?.quote?'Rp '+input.quote.total.toLocaleString('id-ID'):'(belum tersedia)')+' (simulasi).';
     const blocked=!!problem||!input?.quote?.available||!!(prior&&LOCKED.has(prior.state))||prep.busy;
     prep.consent.disabled=blocked;prep.price.disabled=blocked;prep.makeToken.disabled=blocked;prep.saved.disabled=blocked||!prep.token;prep.recover.disabled=!(prior&&LOCKED.has(prior.state))||prep.busy;prep.submit.disabled=blocked||!prep.consent.checked||!prep.price.checked||!prep.saved.checked||!prep.token;
