@@ -149,6 +149,14 @@ try{
   await call('Page.navigate',{url:base+'/?from=wisata&destinationId=999999999999999#/beranda'});
   for(let i=0;i<100;i++){if(await evaluate("document.readyState==='complete'&&typeof jtApplyWisataHandoff==='function'&&!state.catalogLoading&&location.search===''").catch(()=>false))break;await wait(100)}
   checks.push({viewport:width,check:'Unknown Wisata ID does not open detail or mutate cart',passed:await evaluate("!document.querySelector('#detailDialog').open&&state.cart.length===0&&document.querySelector('#toast').textContent.includes('tidak ditemukan')").catch(()=>false)});
+
+  // Prompt 2 main-site preferences: use actual fixture catalog IDs, never auto-book.
+  await call('Page.navigate',{url:base+'/?prefAudit='+width+'#/beranda'});
+  for(let i=0;i<100;i++){if(await evaluate("document.readyState==='complete'&&typeof integratedRender==='function'&&!state.catalogLoading&&state.rooms.length>0&&state.destinations.length>0").catch(()=>false))break;await wait(100)}
+  const prefReady=await evaluate("document.querySelector('#jtLivePrefForm')&&state.rooms.length>0&&state.destinations.length>0");
+  checks.push({viewport:width,check:'Live preference generator uses catalog IDs and no orders',passed:!!prefReady&&await evaluate("(()=>{document.querySelector('#jtPrefArrival').value='Stasiun Tugu';document.querySelector('#jtLivePrefForm').requestSubmit();return jtActiveRoute.name==='journey'&&planState.activities.some(a=>a.sourceItem?.type==='hotel'&&a.sourceItem.hotelId==='H1')&&planState.activities.some(a=>a.sourceItem?.type==='wisata'&&a.sourceItem.destinationId===1)&&state.orders.length===0&&integrated.quote===null})()")});
+  checks.push({viewport:width,check:'Zero-scope plan keeps reminders and no selected provider items',passed:await evaluate("(()=>{planState.activities=[];planState.id=null;page('explore');document.querySelectorAll('#jtLivePrefForm input[name=scope]').forEach(n=>n.checked=false);document.querySelector('#jtLivePrefForm').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#jtPrefOwnHotel').value='Penginapan contoh';document.querySelector('#jtLivePrefForm').requestSubmit();return jtActiveRoute.name==='journey'&&planState.activities.length>0&&planState.activities.every(a=>!a.sourceItem)&&state.orders.length===0})()")});
+  checks.push({viewport:width,check:'Single hotel entry opens catalog instead of requiring itinerary',passed:await evaluate("(()=>{page('explore');document.querySelector('[data-jt-single=hotel]').click();return jtActiveRoute.name==='explore'&&state.tab==='hotel'&&state.orders.length===0})()")});
  }
  await fs.writeFile(path.join(out,'report.json'),JSON.stringify({fixture:true,report,checks,errors,mutationRequests},null,2));
  console.log(JSON.stringify({screenshots:report.length,mutationRequests,overflow:report.filter(x=>x.overflow),runtimeErrors:errors,checks:checks.map(({viewport,check,passed})=>({viewport,check,passed}))},null,2));

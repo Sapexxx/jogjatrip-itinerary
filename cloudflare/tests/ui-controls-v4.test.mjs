@@ -35,9 +35,12 @@ test('legacy prefill calls explicit display sync for enhanced controls',()=>{
 
 test('guest counts use a consistent editable stepper, unlike sparse hotel nights',()=>{
  const s=readFileSync(new URL('controls.js',root),'utf8');
- assert.match(s,/stepper\('guests',\{min:1,max:4\}\)/);
+ assert.match(s,/stepper\('guests',\{min:1,max:20\}\)/);
  assert.match(s,/stepper\('ibPeople',\{min:1,max:20\}\)/);
  assert.match(s,/value\.addEventListener\('change',\(\)=>put\(Number\(value\.value\)\)\)/);
+ const html=readFileSync(new URL('index.html',root),'utf8');
+ const guestOptions=html.match(/<select id="guests">([\s\S]*?)<\/select>/)?.[1]||'';
+ assert.deepEqual(Array.from(guestOptions.matchAll(/<option value="(\d+)"/g),m=>Number(m[1])),Array.from({length:20},(_,i)=>i+1));
  assert.doesNotMatch(s,/stepper\('ibNights'/);
 });
 

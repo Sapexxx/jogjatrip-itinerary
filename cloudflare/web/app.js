@@ -13,11 +13,14 @@ function toast(t){const el=$('#toast');el.textContent=t;el.style.display='block'
 async function request(path,opts={}){let res;try{res=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts})}catch(e){throw Error('Tidak dapat terhubung ke server Itinerary Jogja')};let data;try{data=await res.json()}catch{throw Error('Respons server bukan JSON')};if(!res.ok)throw Error(data.error||`HTTP ${res.status}`);return data}
 // Public navigation only: never serialize plan IDs, credentials or customer data.
 const jtRoutes=Object.freeze({explore:'beranda',packages:'paket',planner:'pilihan',journey:'itinerary',orders:'pesanan'});
-function jtRouteHash(name,day=null){
+function jtRouteHash(name,day=null,packageId=null){
+ if(name==='packages'&&typeof packageId==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(packageId))return '#/paket/'+packageId;
  const route=Object.prototype.hasOwnProperty.call(jtRoutes,name)?name:'explore';
  return '#/'+jtRoutes[route]+(route==='journey'&&Number.isInteger(day)&&day>=1&&day<=16?'/hari-'+day:'');
 }
 function jtParseRoute(hash){
+ const packageMatch=/^#\/paket\/([a-z0-9][a-z0-9-]{0,63})$/.exec(String(hash||''));
+ if(packageMatch)return {name:'packages',day:null,packageId:packageMatch[1]};
  const match=/^#\/(beranda|paket|pilihan|itinerary|pesanan)(?:\/hari-([1-9]|1[0-6]))?$/.exec(String(hash||''));
  if(!match||(match[2]&&match[1]!=='itinerary'))return {name:'explore',day:null};
  return {name:Object.keys(jtRoutes).find(key=>jtRoutes[key]===match[1]),day:match[2]?Number(match[2]):null};
@@ -29,7 +32,9 @@ function jtSetMenu(open){
  nav.dataset.open=String(open);btn.setAttribute('aria-expanded',String(open));
 }
 function jtApplyRoute(route,{focus=true,scroll=true}={}){
- jtActiveRoute=route;jtAppliedHash=jtRouteHash(route.name,route.day);
+ const previous=jtActiveRoute;
+ jtActiveRoute=route;jtAppliedHash=jtRouteHash(route.name,route.day,route.packageId);
+ if(previous.name==='packages'&&route.name!=='packages'&&typeof pkgApplyRoute==='function')pkgApplyRoute(null);
  $$('.page').forEach(x=>x.classList.toggle('active',x.id===route.name));
  document.documentElement?.removeAttribute?.('data-initial-page');
  $$('.navlink').forEach(x=>{const active=x.dataset.page===route.name;x.classList.toggle('active',active);if(active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
@@ -44,9 +49,10 @@ function jtApplyRoute(route,{focus=true,scroll=true}={}){
   if(dayHeading&&!dayHeading.closest('[hidden]'))dayHeading.scrollIntoView({block:'start'});
   else window.scrollTo({top:0,behavior:'instant'});
  }
+ if(route.name==='packages'&&typeof pkgApplyRoute==='function')pkgApplyRoute(route.packageId||null,{scroll});
 }
-function page(name,day=null){
- const hash=jtRouteHash(name,day);
+function page(name,day=null,packageId=null){
+ const hash=jtRouteHash(name,day,packageId);
  if(window.location.hash!==hash)window.history.pushState(null,'',hash);
  jtApplyRoute(jtParseRoute(hash));
 }
@@ -159,7 +165,7 @@ function jtReadLocation({initial=false}={}){
  const raw=window.location.hash,route=jtParseRoute(raw);
  // The skip link is an in-page accessibility anchor, not a route.
  if(raw==='#mainContent'&&!initial)return;
- const hash=jtRouteHash(route.name,route.day);
+ const hash=jtRouteHash(route.name,route.day,route.packageId);
  if(raw!==hash)window.history.replaceState(null,'',hash);
  if(initial||hash!==jtAppliedHash)jtApplyRoute(route,{focus:!initial||route.name!=='explore',scroll:!initial||route.name!=='explore'});
 }
