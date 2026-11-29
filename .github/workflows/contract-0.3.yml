@@ -1,0 +1,59 @@
+name: Contract 0.3 candidate validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'interop-contract.yaml'
+      - 'json-schema/**'
+      - 'contracts/**'
+      - 'tools/**'
+      - 'docs/**'
+      - '.github/workflows/contract-0.3.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.event.pull_request.head.ref == 'contract/0.3.0' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Scope guard (contract and test tooling only)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --name-only "$BASE"...HEAD | while IFS= read -r file; do
+            case "$file" in interop-contract.yaml|json-schema/*|contracts/0.2.0/*|tools/*|docs/*|.github/workflows/contract-0.3.yml) ;; *) echo "Out-of-scope file: $file"; exit 1;; esac
+          done
+      - run: npm ci --prefix tools --no-audit --no-fund
+      - run: node tools/check-source-manifest.mjs
+      - run: node --test tools/check-consumer-schemas.test.mjs tools/contract-0.3.test.mjs
+      - name: Validate OpenAPI references and syntax
+        run: |
+          python - <<'PY'
+          import yaml, json, pathlib
+          p=pathlib.Path('interop-contract.yaml')
+          d=yaml.safe_load(p.read_text())
+          assert d['info']['version']=='0.3.0'
+          assert len(d['paths'])==9
+          def walk(x):
+              if isinstance(x,dict):
+                  if '$ref' in x:
+                      r=x['$ref']
+                      if r.startswith('#/'):
+                          target=d
+                          for k in r[2:].split('/'): target=target[k]
+                      else: json.loads((p.parent/r).read_text())
+                  for v in x.values(): walk(v)
+              elif isinstance(x,list):
+                  for v in x: walk(v)
+          walk(d)
+          print('PASS YAML parse, 9 paths, all refs resolve')
+          PY
