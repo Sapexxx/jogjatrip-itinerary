@@ -117,7 +117,8 @@ export async function handleCustomerSimulation(req:Request,env:Config,orderId:st
   let ledgerState='not_created';
   try{ledgerState=await ledger.status('PAY-'+record.orderId)}catch(e){if(!(e instanceof JournalError&&e.code==='PAYMENT_NOT_FOUND'))throw e}
   const gross=record.offers.reduce((n,o)=>n+o.totalPrice,0);
-  const pricing=record.intent.packagePricing??{gross,discount:0,payable:gross};
+  const serviceFee=record.intent.serviceFee??0;
+  const pricing=record.intent.packagePricing??{gross,discount:0,serviceFee,payable:gross+serviceFee};
   return Response.json({...snapshot,ledgerState,pricing,source:record.intent.source},{headers:noStore});
  }
  return runStagingAction(env,auth.credentials,record.orderId,auth.token,action,fetcher);
