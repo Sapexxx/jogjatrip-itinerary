@@ -18,7 +18,7 @@
 .jt-package-time input{width:100%;min-width:0;padding:9px;border-radius:8px;border:1px solid var(--border-strong)}
 @media(max-width:800px){.jt-package-time{grid-template-columns:1fr 1fr}.jt-package-time strong{grid-column:1/-1}}
 .v4-service-transport .v4-service-icon{background:var(--ok-bg);color:var(--provider-trans-fg)}
-.v4-service-transport:has(#v4UseTransport:checked){border-color:var(--accent);box-shadow:0 8px 24px var(--shadow-medium-color)}
+
 .v4-transport-note{display:block;color:var(--text-muted);font-size:var(--fs-caption);line-height:1.5;margin-top:10px}
 .v4-transport-summary{width:100%;margin-top:12px;background:var(--bg-page);border:1px solid var(--border);border-radius:10px;padding:10px;line-height:1.5;font-size:var(--fs-caption);color:var(--text)}
 .v4-transport-summary strong,.v4-transport-summary small{display:block}

@@ -1,7 +1,7 @@
 // The Worker remains authoritative; the browser must deny unknown health states.
 (() => {
  const notice=document.getElementById('uxJourneyNotice');
- const targets='#bookBtn, #ibBook, #packageBookBtn';
+ const targets='#ibBook, #packageBookBtn';
  let bookingAllowed=false;
  const previouslyDisabled=new WeakMap();
  const show=message=>{if(notice)notice.textContent=message};

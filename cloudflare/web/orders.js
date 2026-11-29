@@ -5,7 +5,7 @@ const jd=x=>document.querySelector(x);
 const jdEsc=x=>escapeHTML(x??'');
 const jdStatusIcon=s=>uiIcon(s==='CONFIRMED'?'check':'info');
 const jdStatus=s=>({CONFIRMED:'Terkonfirmasi',DECLINED:'Ditolak',CANCELLED:'Dibatalkan',FAILED:'Gagal',PARTIAL:'Sebagian berhasil',PROCESSING:'Diproses',UNKNOWN:'Belum pasti',NOT_ATTEMPTED:'Belum dicoba',PENDING:'Menunggu',IN_FLIGHT:'Sedang dikirim'})[s]||s||'Tidak diketahui';
-function jdDate(s){if(!s)return 'Belum tersedia';const parts=String(s).split('-');if(parts.length!==3)return String(s);return `${parts[2]}/${parts[1]}/${parts[0]}`}
+function jdDate(s){return s?jtFormatDate(s):'Belum tersedia'}
 function jdText(x){return x===null||x===undefined||x===''?'Belum tersedia':String(x)}
 function jdHours(it){return it?.plannedStartTime&&it?.plannedEndTime?it.plannedStartTime+'–'+it.plannedEndTime+' WIB (rencana pengguna)':'Jam rencana tidak tercatat'}
 function jdNextAction(x){

@@ -7,7 +7,7 @@ const code=src.slice(src.indexOf('function jtParseWisataHandoff('),src.indexOf('
 const create=(url='https://local.test/?from=wisata&destinationId=101&visitDate=2026-12-10# /beranda',extra={})=>{
  const opened=[],messages=[],routes=[],replaced=[],tab=[],date={value:'2026-12-02'},dialog={open:false};
  const state={catalogLoading:false,catalogResults:{destinations:'ok'},destinations:[{id:101,name:'Fixture',region:'Sleman',price:1000}],cart:[],orders:[],...extra};
- const context=vm.createContext({URL,URLSearchParams,Date,state,window:{location:{href:url},history:{state:null,replaceState:(s,t,u)=>replaced.push(u)}},dateStr:()=> '2026-11-25',$:s=>s==='#tripDate'?date:dialog,toast:m=>messages.push(m),page:r=>routes.push(r),selectCatalogTab:t=>tab.push(t),openDetail:d=>opened.push(d)});
+ const context=vm.createContext({URL,URLSearchParams,Date,state,window:{location:{href:url},history:{state:null,replaceState:(s,t,u)=>replaced.push(u)}},dateStr:()=> '2026-11-25',$:s=>s==='#jtPrefStart'?date:dialog,toast:m=>messages.push(m),page:r=>routes.push(r),selectCatalogTab:t=>tab.push(t),openDetail:d=>opened.push(d)});
  vm.runInContext(code,context);
  return {state,opened,messages,routes,replaced,tab,date,dialog,run:s=>vm.runInContext(s,context)};
 };
