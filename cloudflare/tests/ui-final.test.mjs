@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../web/'+p,import.meta.url),'utf8');
-const js=['app.js','draft-state.js','packages.js','catalog-discovery.js','itinerary.js','orders.js'];
+const js=['state.js','catalog.js','app.js','draft-state.js','packages.js','catalog-discovery.js','itinerary.js','orders.js'];
 test('single-element selectors never iterate collections',()=>{
  for(const file of js)assert.doesNotMatch(read(file),/(?<!\$)\$\([^)\n]+\)\.forEach\s*\(/,file);
 });
