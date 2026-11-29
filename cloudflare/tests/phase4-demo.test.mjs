@@ -98,3 +98,22 @@ test('Phase 4 demo honors excluded scope and cannot add a nonexistent hotel',()=
  assert.throws(()=>createDemo(id,'hotel','success',now,['transport']));
  assert.throws(()=>createDemo(id,'package','success',now,['hotel']));
 });
+
+
+import worker from '../src/index.ts';
+test('Phase 4 mounted Worker API is disabled by default and rejects wrong origin and token',async t=>{
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'phase4-worker'}}));t.after(()=>mf.dispose());
+ const DB=await mf.getD1Database('DB');
+ await DB.prepare(readFileSync(new URL('../migrations/0006_phase4_demo_orders.sql',import.meta.url),'utf8').replace(/^--.*$/gm,'').trim()).run();
+ const env={DB,ASSETS:{fetch(){throw Error('No assets expected')}},PHASE4_DEMO_ENABLED:'true',PAYMENT_MODE:'simulated',BOOKING_ENABLED:'false'};
+ const token='c'.repeat(64),headers={'Content-Type':'application/json','X-Interop-Token':token,Origin:DEMO_ORIGIN};
+ const base=DEMO_ORIGIN+'/api/phase4/demo-orders';
+ const req=()=>new Request(base,{method:'POST',headers,body:JSON.stringify({source:'hotel',scenario:'success',scope:['hotel']})});
+ assert.equal((await worker.fetch(req(),{...env,PHASE4_DEMO_ENABLED:'false'})).status,404);
+ assert.equal((await worker.fetch(new Request('https://jogjatrip-itinerary.azzahraghania110.workers.dev/api/phase4/demo-orders',{method:'POST',headers,body:'{}'}),env)).status,404);
+ const h=await (await worker.fetch(new Request(DEMO_ORIGIN+'/api/health'),env)).json();assert.equal(h.phase4DemoEnabled,true);assert.equal(h.bookingEnabled,false);
+ const r=await worker.fetch(req(),env);assert.equal(r.status,201);assert.equal(r.headers.get('cache-control'),'no-store');const d=await r.json();
+ assert.equal(d.demo,true);assert.equal(d.status,'CONFIRMED');assert.equal(d.components.length,1);
+ const denied=await worker.fetch(new Request(base+'/'+d.id,{headers:{'X-Interop-Token':'d'.repeat(64)}}),env);assert.equal(denied.status,404);
+ const recovered=await worker.fetch(new Request(base+'/'+d.id,{headers:{'X-Interop-Token':token}}),env);assert.equal(recovered.status,200);assert.deepEqual(await recovered.json(),d);
+});
