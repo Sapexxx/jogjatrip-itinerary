@@ -91,12 +91,22 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
     headers:{'Content-Type':'application/json','Accept':'application/json','X-Plan-Token':approval.planToken},
     body:JSON.stringify({key:draft.key,accessToken,consent:true,approvedTotal:approval.approvedTotal,approvedItems,customer,...(approval.paymentMode==='simulated'?{paymentMode:'simulated'}:{})})
    });
-   if(!response.ok)throw Error('PREPARATION_NOT_VERIFIED');
+   if(!response.ok){
+    // These exact server-side pre-insert failures establish no checkout was created.
+    // Do not unlock on generic 409, network error, malformed response or unknown result.
+    if(approval.paymentMode==='simulated'&&response.status===409){
+     let reason;try{reason=(await response.json()).error}catch{}
+     if(['PAYMENT_MODE_NOT_ALLOWED','PAYMENT_CAPABILITY_NOT_READY'].includes(reason)){
+      transition(scope,'BLOCKED');reset(scope);throw Error(reason);
+     }
+    }
+    throw Error('PREPARATION_NOT_VERIFIED');
+   }
    const result=await response.json();
    assert(/^JT-[a-f0-9]{32}$/.test(result.orderId)&&result.bookingPerformed===false&&result.state==='NOT_STARTED'&&typeof result.created==='boolean','INVALID_PREPARATION_RESPONSE');
    const current=get(scope);storage.setItem(slot(scope),JSON.stringify({...current,state:'PREPARED',orderId:result.orderId}));
    return {orderId:result.orderId,created:result.created,bookingPerformed:false};
-  }catch(e){transition(scope,'UNKNOWN');throw e}
+  }catch(e){if(get(scope)?.state==='IN_FLIGHT')transition(scope,'UNKNOWN');throw e}
  }
  async function recoverServer(scope,planToken,token,fetcher){
   const prior=get(scope);
@@ -231,7 +241,7 @@ function mount(){
     try{
      const result=await manager.prepareServer(input,{consent:consent.checked,priceAccepted:price.checked,approvedTotal:input.quote.total,planToken:live.planToken,accessToken:prep.token,customer,...(simulatedPaymentEnabled&&prep.payMode.checked?{paymentMode:'simulated'}:{})},root.fetch.bind(root),token=>{tokenInput.value=token;orderInput.value=''});
      orderInput.value=result.orderId;out.textContent='Checkout '+result.orderId+' tersimpan. Belum ada booking. Simpan token akses pada kolom status.';
-    }catch(e){out.textContent='Persiapan belum dapat diverifikasi. Periksa status atau minta bantuan operator; jangan ulangi jika hasil belum pasti.'}
+    }catch(e){out.textContent=e.message==='PAYMENT_CAPABILITY_NOT_READY'?'Pembayaran simulasi bersama belum didukung seluruh provider terpilih. Tidak ada HOLD atau pembayaran. Periksa pilihan; jangan beralih mode tanpa persetujuan.':e.message==='PAYMENT_MODE_NOT_ALLOWED'?'Mode pembayaran simulasi belum diizinkan server. Tidak ada checkout baru.':'Persiapan belum dapat diverifikasi. Periksa status atau minta bantuan operator; jangan ulangi jika hasil belum pasti.'}
     finally{prep.busy=false;prep.token=null;prep.saved.checked=false;consent.checked=false;price.checked=false;refresh('plan')}
    });
   }else el.append(heading,detail,action,note,statusForm);

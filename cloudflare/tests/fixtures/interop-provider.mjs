@@ -42,7 +42,7 @@ export function mockProvider(provider='transport',capacity=2,options={}){
    if(h.reservationState==='expired')return error(409,'HOLD_EXPIRED');
    if(h.reservationState==='cancelled')return error(409,'HOLD_RELEASED');
    if(body?.payment){const p=body.payment;if(!options.simulatedPayment||p.method!=='simulated'||p.amount!==h.totalPrice||typeof p.reference!=='string')return error(409,'VALIDATION_ERROR');if(h.payment&&h.payment.reference!==p.reference)return error(409,'IDEMPOTENCY_CONFLICT');h.payment??={method:'simulated',reference:p.reference,paidAt:new Date(now).toISOString()};h.paymentState='paid';}
-   h.reservationState='reserved';h.voucher??={code:'V-'+h.holdId,note:'Simulasi tanpa pembayaran'};
+   h.reservationState='reserved';h.voucher??={code:'V-'+h.holdId,note:h.payment?'Pembayaran simulasi terverifikasi (fixture)':'Simulasi tanpa pembayaran'};
    return json({holdId:h.holdId,reservationState:h.reservationState,paymentState:h.paymentState,voucher:h.voucher,...(h.payment?{payment:h.payment}:{})});
   }
   if(h.reservationState==='reserved')return error(409,'ALREADY_CONFIRMED');

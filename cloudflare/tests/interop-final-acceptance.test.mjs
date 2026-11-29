@@ -130,7 +130,7 @@ test('I6 full local acceptance: lost D1 INSERT acknowledgement retains mutex and
 test('point 9: actual advertised Hotel policy blocks paid bundle before HOLD, no legacy fallback',async t=>{
  const f=await setup(t,{paidProviders:['transport','wisata'],paymentPreparation:true});let code;
  await assert.rejects(f.manager.prepareServer(f.input,{...f.approval,paymentMode:'simulated'},async(path,init)=>{const r=await f.send(path,init);code=(await r.clone().json()).error;return r}));
- assert.equal(code,'PAYMENT_CAPABILITY_NOT_READY');assert.equal(await f.count('jt_checkout_requests'),0);assert.equal(await f.count('jt_interop_operations'),0);assert.equal(mutations(f).length,0);
+ assert.equal(code,'PAYMENT_CAPABILITY_NOT_READY');assert.equal(f.manager.get(f.input.scope),null);assert.equal(await f.count('jt_checkout_requests'),0);assert.equal(await f.count('jt_interop_operations'),0);assert.equal(mutations(f).length,0);
  assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[5,5,5]);
  assert.equal((await f.db.prepare('SELECT order_lock FROM jt_plans WHERE id=?').bind(f.id).first()).order_lock,null);
 });
