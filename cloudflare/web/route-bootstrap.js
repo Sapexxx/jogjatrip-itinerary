@@ -1,5 +1,5 @@
-// Checkout context is memory-only. Initial checkout deep links always render the source page first.
-(()=>{
+'use strict';
+// Single canonical parser for bootstrap and runtime; no credentials in routes.
 const jtRoutes=Object.freeze({explore:'beranda',packages:'paket',journey:'itinerary',hotel:'hotel',transport:'kendaraan',orders:'pesanan'});
 function jtRouteHash(name,day=null,packageId=null){
  if(name==='orders'&&typeof packageId==='string'&&/^JT-[a-f0-9]{32}$/.test(packageId))return '#/pesanan/'+packageId+(['bukti','perubahan'].includes(day)?'/'+day:'');
@@ -28,5 +28,6 @@ function jtParseRoute(hash){
  return {name:Object.keys(jtRoutes).find(key=>jtRoutes[key]===match[1]),day:match[2]?Number(match[2]):null};
 }
 
+(()=>{
 const r=jtParseRoute(location.hash);const name=r.name==='checkout'?(r.packageId==='custom'?'buildPackage':r.packageId?'packages':r.day==='hotel'?'hotel':r.day==='transport'?'transport':'journey'):r.name;document.documentElement.dataset.initialPage=['hotel','transport'].includes(name)?'services':name;
 })();
