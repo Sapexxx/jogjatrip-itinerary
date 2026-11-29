@@ -18,6 +18,7 @@ export interface WorkerEnv {
   TRANSPORT_API_URL?: string;
   HOTEL_PARTNER_TOKEN?: string;
   WISATA_PARTNER_TOKEN?: string;
+  WISATA_NEW_PARTNER_TOKEN?: string;
   BOOKING_ENABLED?: string;
 }
 export type ProviderKind = 'hotel' | 'wisata' | 'transport';

@@ -1,0 +1,36 @@
+name: Wisata public catalog cutover
+on:
+  pull_request:
+    branches: [cloudflare-deploy]
+    paths:
+      - 'cloudflare/wrangler.jsonc'
+      - 'cloudflare/src/provider*.ts'
+      - 'cloudflare/tests/wisata-catalog-cutover.test.mjs'
+      - '.github/workflows/wisata-catalog-cutover.yml'
+permissions:
+  contents: read
+jobs:
+  public-provider-readonly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify replacement origin without authorization or writes
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='https://jogjawisata-service.vercel.app';
+          async function get(path){const r=await fetch(base+path,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json'}});assert.equal(r.status,200,path);return r.json();}
+          const data=await get('/api/v1/destinations');
+          assert.ok(Array.isArray(data)&&data.length>0);
+          assert.ok(data.every(d=>Number.isSafeInteger(Number(d.id))&&Number(d.id)>0&&typeof d.name==='string'&&d.name.trim()));
+          const region=await get('/api/v1/destinations?region=sleman');
+          assert.ok(Array.isArray(region)&&region.length>0);
+          const date=new Date(Date.now()+10*86400000).toISOString().slice(0,10);
+          const out=await get('/api/v1/destinations/'+encodeURIComponent(data[0].id)+'/availability?'+new URLSearchParams({date,qty:'1',tier:'base'}));
+          assert.equal(typeof out.available,'boolean');
+          if(out.available)assert.ok(Number.isFinite(Number(out.total))&&Number(out.total)>=0);
+          console.log(JSON.stringify({catalog:data.length,sleman:region.length,availabilityResponse:true,publicReadOnly:true}));
+          JS
