@@ -14,6 +14,28 @@
   const pools=[hotel,visit,rental].map(a=>a.sort(sorted)).filter(a=>a.length);
   return pools.map(pool=>({pool,index:c.tier==='premium'?pool.length-1:c.tier==='standar'?Math.floor((pool.length-1)/2):0}));
  }
+ // Open the exact catalog-derived dynamic recipe without replacing the itinerary.
+ function openCandidate(p){
+  if(!p||p.travelers!==guests()||!Number.isInteger(p.nights)||p.nights<1||p.nights>6)return false;
+  const start=tripDate(),end=endDate(start,p.nights),entries=[];
+  if(p.hotel){const h=p.hotel.hotel,r=p.hotel.roomInfo.room,price=p.hotel.roomInfo.price,id=String(h.hotelId||h.id||''),rid=String(r.roomId||r.id||'');
+   if(!id||!rid||!validPrice(price)||Number(r.capacity)<guests())return false;
+   entries.push(service('hotel',h.name,{type:'hotel',hotelId:id,roomId:rid,checkIn:start,checkOut:end,guests:guests(),plannedStartTime:'14:00',plannedEndTime:'15:00'},Number(price)*p.nights,'Hotel dari resep paket.'));
+  }
+  const days=new Map();
+  for(const [i,d] of p.visits.entries()){
+   if(!Number.isSafeInteger(Number(d.id))||Number(d.id)<1||!validPrice(d.price??d.priceFrom))return false;
+   const offset=Math.min(p.nights-1,Math.floor(i*p.nights/Math.max(1,p.visits.length))),date=endDate(start,offset),n=days.get(date)||0;
+   if(n>=5)return false;days.set(date,n+1);
+   const hour=[8,9,10,11,12][n],time=h=>String(h).padStart(2,'0')+':00';
+   entries.push(service('wisata',d.name,{type:'wisata',destinationId:Number(d.id),visitDate:date,quantity:guests(),tier:'base',plannedStartTime:time(hour),plannedEndTime:time(hour+1)},Number(d.price??d.priceFrom)*guests(),'Wisata dari resep paket.'));
+  }
+  if(new Set(entries.map(x=>x.type)).size<2||entries.length>12)return false;
+  invalidate();history=[];slots=entries.map(x=>({pool:[x],index:0}));
+  el('jtBuildNights').value=String(p.nights);el('jtBuildRegion').value=p.regions.length===1?p.regions[0]:'';
+  el('jtBuildTheme').value='';el('jtBuildTier').value='standar';el('jtBuildVehicle').value='none';origin=JSON.stringify(criteria());
+  page('buildPackage');el('jtBuildNotice').textContent='Resep '+p.name+' dimuat dari katalog. Periksa harga dan stok; belum ada reservasi.';render();return true;
+ }
  function selected(){return slots.map(s=>s.pool[s.index])}
  function currentQuote(){const age=Date.now()-quoteAt;return quoteAt>0&&age>=0&&age<300000&&origin===JSON.stringify(criteria())?quote:null}
  function criteria(){return {date:tripDate(),people:guests(),region:el('jtBuildRegion').value,theme:el('jtBuildTheme').value,nights:Number(el('jtBuildNights').value),tier:el('jtBuildTier').value,vehicle:el('jtBuildVehicle').value}}
@@ -32,6 +54,6 @@
  function open(){el('jtBuildPref').textContent=jtFormatDate(tripDate())+' · '+guests()+' wisatawan dari preferensi A1.';if(origin&&origin!==JSON.stringify(criteria()))reset();render()}
  for(const id of ['jtBuildRegion','jtBuildTheme','jtBuildNights','jtBuildTier','jtBuildVehicle','jtPrefStart','jtPrefPeople'])el(id).addEventListener('change',reset);
  el('jtBuildGenerate').onclick=build;el('jtBuildQuote').onclick=check;el('jtBuildUndo').onclick=()=>{if(history.length){slots=history.pop();invalidate();render()}};el('jtBuildDraft').onclick=draft;el('jtBuildCheckout').onclick=()=>{const q=currentQuote();if(!q?.available){el('jtBuildNotice').textContent='Harga kedaluwarsa atau pilihan berubah. Periksa kembali.';el('jtBuildCheckout').disabled=true;return}root.JTPhase3Checkout?.openCustom(q)};
- root.JTPhase3Package=Object.freeze({open,quote:currentQuote,generate});
+ root.JTPhase3Package=Object.freeze({open,openCandidate,quote:currentQuote,generate});
  root.setInterval(()=>{if(quote&&!currentQuote()){invalidate();render();el('jtBuildNotice').textContent='Harga kedaluwarsa atau pilihan berubah. Periksa kembali; stok belum ditahan.'}},1000);
 })(window);
