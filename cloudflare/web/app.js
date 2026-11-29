@@ -247,7 +247,9 @@ function updateCatalogNotice(){
  target.textContent=pending?'Mengambil katalog penyedia… '+good+'/4 katalog dimuat.':good===4?'Hotel, Wisata, dan Transportasi terhubung. Katalog berhasil dimuat.':good+'/4 katalog berhasil dimuat.';
  if(errors.length)target.textContent+=' '+errors.map(([name,error])=>name+': '+error).join(' | ');
 }
+let jtCatalogLastAttempt=0;
 async function loadCatalog(){
+ jtCatalogLastAttempt=Date.now();const freshness=$('#jtCatalogFreshness');if(freshness)freshness.textContent='Memeriksa katalog penyedia…';
  const seq=++state.catalogSeq;state.catalogLoading=true;
  state.catalogResults={hotels:'loading',rooms:'loading',destinations:'loading'};
  const query=region()?'?region='+encodeURIComponent(region()):'';
@@ -264,7 +266,7 @@ async function loadCatalog(){
  const rental=loadExploreVehicles();
  await Promise.allSettled([...jobs,rental]);
  if(seq!==state.catalogSeq)return;
- state.catalogLoading=false;renderCatalog();if(typeof renderPackages==='function')renderPackages();jtApplyWisataHandoff();jtApplyPartnerHandoff();
+ state.catalogLoading=false;const fresh=$('#jtCatalogFreshness');if(fresh){const complete=Object.values(state.catalogResults).every(v=>v==='ok')&&!state.rentalError;fresh.textContent=(complete?'Katalog diperiksa ':'Sebagian data belum dapat diverifikasi · diperiksa ')+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})+' WIB (waktu perangkat). Stok dan harga per tanggal tetap perlu dicek.';}renderCatalog();if(typeof renderPackages==='function')renderPackages();jtApplyWisataHandoff();jtApplyPartnerHandoff();
 }
 function renderCatalog(){
  const rental=state.tab==='transport',showVehicles=rental||state.tab==='all';
@@ -329,7 +331,10 @@ $('#quoteBtn').onclick=async()=>{if(!state.cart.length){toast('Tambahkan layanan
 $('#bookBtn').onclick=async()=>{if(!state.quote)return;if(state.cart.some(c=>!jtValidTimes(c.item.plannedStartTime,c.item.plannedEndTime))){toast('Jadwal layanan belum lengkap');return}if(!$('#customerName').value.trim()||!$('#customerEmail').value.includes('@')){toast('Lengkapi nama dan email');return}if(!(await window.JTUXDialog.confirm('Konfirmasi reservasi DEMO ke layanan hotel/wisata? Booking akan tercatat pada database provider.')))return;const b=$('#bookBtn');b.disabled=true;b.textContent='Mengirim ke provider...';try{const res=await request('/api/book',{method:'POST',body:JSON.stringify(payload())});state.orders.unshift({id:res.order.id,token:res.accessToken});localStorage.setItem('jt_orders',JSON.stringify(state.orders));state.cart=[];state.quote=null;saveCart();page('orders');toast('Status paket: '+res.order.status+'. Kode: '+res.order.id)}catch(e){toast(e.message+' — Periksa status sebelum mencoba lagi.')}finally{b.disabled=false;b.textContent='Konfirmasi booking'}};
 function renderOrders(){$('#orderList').innerHTML=state.orders.length?state.orders.map(o=>`<div class="ordercard"><h3>${escapeHTML(o.id)}</h3><p>Token disimpan di browser ini. Pilih untuk memeriksa status dan sinkronkan jika ada perubahan provider.</p><button class="dark" data-order="${escapeHTML(o.id)}">Lihat rincian <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#arrow"></use></svg></button></div>`).join(''):'<div class="empty"><strong>Belum ada pesanan di browser ini</strong>Setelah checkout, data pesanan muncul di sini.</div>';$$('[data-order]').forEach(x=>x.onclick=()=>{const o=state.orders.find(n=>n.id===x.dataset.order);$('#lookupId').value=o.id;$('#lookupToken').value=o.token;lookup()})}
 async function lookup(){const id=$('#lookupId').value.trim(),token=$('#lookupToken').value.trim();if(!id||!token){toast('ID dan token akses harus diisi');return}try{const o=await request('/api/orders/'+encodeURIComponent(id),{headers:{'X-Order-Token':token}});$('#lookupResult').innerHTML=`<div class="ordercard"><h3>${escapeHTML(o.id)} <span class="status ${escapeHTML(o.status)}">${escapeHTML(o.status)}</span></h3><p>${escapeHTML(o.customer.name)} · ${escapeHTML(o.createdAt)}</p>${o.items.map((x,i)=>`<div class="price-row"><div><strong>${escapeHTML(x.item.type.toUpperCase())}</strong><br><small>${escapeHTML(x.bookingId||x.error||'Belum diproses')}<br><small>${escapeHTML(jtCartScheduleLabel(x.item))}</small>${x.syncError?'<br><em class="sync-error">Gagal verifikasi: '+escapeHTML(x.syncError)+'</em>':''}</small></div><span class="status ${escapeHTML(x.status)}">${escapeHTML(x.status)}</span></div>`).join('')}<div class="price-row total">Total terkonfirmasi <strong>${money(o.total)}</strong></div></div>`}catch(e){toast(e.message)}}
-$('#lookupBtn').onclick=lookup;$('#findBtn').onclick=loadCatalog;state.cart=JSON.parse(sessionStorage.getItem('jt_cart')||'[]');renderCatalog();saveCart();loadCatalog();
+$('#lookupBtn').onclick=lookup;$('#findBtn').onclick=loadCatalog;
+// Return from another provider: refresh only public catalogs, never submit a reservation.
+if(typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('#explore')?.classList.contains('active')&&!$('#detailDialog')?.open&&!state.catalogLoading&&Date.now()-jtCatalogLastAttempt>=60000)void loadCatalog();});
+state.cart=JSON.parse(sessionStorage.getItem('jt_cart')||'[]');renderCatalog();saveCart();loadCatalog();
 
 // I5: expose selection-only data to isolated, non-mutating Contract 0.2 preview.
 window.JTInteropI5Cart=()=>({items:state.cart.map(c=>({...c.item})),quote:state.quote?{total:state.quote.total,items:state.quote.items,available:state.quote.available}:null});
