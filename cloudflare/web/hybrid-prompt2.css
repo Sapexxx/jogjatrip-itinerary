@@ -19,3 +19,24 @@
  #packageWorkspace .summary{position:static}
  .jt-package-route-notice{margin-inline:var(--s-3)}
 }
+
+/* Scoped live preferences and explicit demo entry. */
+.jt-pdf-preview-entry,.jt-live-preferences{max-width:1200px;margin:var(--s-5) auto;padding:var(--s-5);border:1px solid var(--pdf-border);border-radius:var(--r-lg);background:var(--pdf-page);color:var(--pdf-ink)}
+.jt-pdf-preview-entry{display:flex;align-items:center;justify-content:space-between;gap:var(--s-4);flex-wrap:wrap}
+.jt-pdf-preview-entry p{margin:var(--s-1) 0 0;font-size:var(--fs-sm)}
+.jt-pdf-preview-link{display:inline-flex;align-items:center;min-height:44px;padding:var(--s-2) var(--s-4);background:var(--pdf-primary);color:var(--pdf-surface);border-radius:var(--r-md);text-decoration:none;font-weight:700}
+.jt-live-preferences{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s-5);align-items:start}
+.jt-live-preferences h2{font-size:clamp(1.6rem,3.5vw,2.4rem);letter-spacing:-.025em}
+.jt-live-preferences .panel{border-color:var(--pdf-border);color:var(--pdf-ink);border-radius:var(--r-lg)}
+.jt-pref-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-3)}
+.jt-live-preferences label{display:block;font-size:var(--fs-sm);font-weight:600;min-width:0}
+.jt-pref-grid input,.jt-pref-grid select{display:block;width:100%;min-height:44px;border:1px solid var(--pdf-border);border-radius:var(--r-md);padding:var(--s-2);margin:var(--s-1) 0 var(--s-2);background:var(--pdf-surface);color:var(--pdf-ink)}
+.jt-live-preferences fieldset{margin:var(--s-3) 0;padding:var(--s-3);border:1px solid var(--pdf-border);border-radius:var(--r-md);min-width:0;background:var(--pdf-primary-soft)}
+.jt-pref-scope,.jt-pref-actions{display:flex;gap:var(--s-2);flex-wrap:wrap;align-items:center}
+.jt-pref-scope label{display:flex;align-items:center;gap:var(--s-2);min-height:44px}
+.jt-pref-scope input{accent-color:var(--pdf-primary);width:18px;height:18px}
+.jt-live-preferences .primary{background:var(--pdf-primary);min-height:48px}
+.jt-pref-actions button{flex:1;min-width:120px;min-height:44px;border-color:var(--pdf-primary);color:var(--pdf-primary)}
+.jt-live-preferences :focus-visible,.jt-pdf-preview-link:focus-visible{outline:2px solid var(--pdf-primary);outline-offset:2px}
+@media(max-width:800px){.jt-pdf-preview-entry,.jt-live-preferences{margin:var(--s-3);padding:var(--s-4)}.jt-live-preferences{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:400px){.jt-pref-grid{grid-template-columns:minmax(0,1fr)}.jt-live-preferences .panel{padding:var(--s-3)}}
