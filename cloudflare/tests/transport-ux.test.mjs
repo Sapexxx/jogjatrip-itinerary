@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 const read=name=>readFileSync(new URL('../web/'+name,import.meta.url),'utf8');
 test('all three service cards share the lower Explore catalog navigation',()=>{
  const html=read('index.html'), js=read('v4.js');
- assert.match(html,/03 \/ MOBILITAS/);
+ assert.doesNotMatch(html,/03 \/ MOBILITAS/);
  assert.match(html,/id="openTransportPlanner" data-v4-service="transport"/);
  assert.match(html,/data-tab="transport"/);
  assert.match(js,/selectCatalogTab\(btn.dataset.v4Service\)/);

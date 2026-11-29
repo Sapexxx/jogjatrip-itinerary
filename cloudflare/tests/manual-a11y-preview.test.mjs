@@ -12,7 +12,7 @@ test('manual accessibility preview is synthetic and fail-closed on all mutations
   assert.equal(hotels.items[0].hotelId,'H1');
   const html=await fetch(base+'/');
   assert.equal(html.status,200);
-  assert.match(await html.text(),/id="ibPeople"/);
+  assert.match(await html.text(),/id="jtPrefPeople"/);
   for(const path of ['/api/book','/api/interop/prepare','/api/quote','/api/itineraries/fixture/sync']){
    const result=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
    assert.equal(result.status,403,path);

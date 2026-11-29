@@ -9,7 +9,7 @@ function setup(failKey=''){
  for(const m of html.matchAll(/\bid="([^"]+)"/g)){
   elements.set('#'+m[1],{value:'',hidden:false,innerHTML:'',textContent:'',dataset:{},classList:{toggle(){}},addEventListener(){}});
  }
- for(const [id,value] of Object.entries({nights:'2',guests:'2',region:'',exploreRentType:'all',exploreRentDriver:'false',exploreRentCategory:'all'}))elements.get('#'+id).value=value;
+ for(const [id,value] of Object.entries({jtPrefNights:'2',jtPrefPeople:'2',jtPrefBudget:'2000000',region:'',exploreRentType:'all',exploreRentDriver:'false',exploreRentCategory:'all'}))elements.get('#'+id).value=value;
  const tabs=['all','hotel','wisata','transport'].map(tab=>({dataset:{tab},classList:{toggle(){}}}));
  const document={querySelector:s=>s==='[data-tab]'?tabs[0]:elements.get(s)||null,querySelectorAll:s=>s==='[data-tab]'?tabs:[]};
  const storage={getItem(){return null},setItem(){}};
