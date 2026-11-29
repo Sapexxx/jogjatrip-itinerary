@@ -14,7 +14,7 @@ function describe(source){
 function refresh(){
  const node=root.document?.getElementById('uxLiveSummary');if(!node)return;
  const hash=String(root.location?.hash||'');
- const source=hash.startsWith('#/itinerary')?root.JTInteropI5Plan?.():hash.startsWith('#/pilihan')?root.JTInteropI5Cart?.():null;
+ const source=hash.startsWith('#/itinerary')?root.JTInteropI5Plan?.():null;
  node.textContent=source?describe(source):'Pilih layanan sesuai kebutuhan. Harga akhir belum diverifikasi dan belum ada booking.';
 }
 function init(){

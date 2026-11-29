@@ -148,7 +148,7 @@ function mount(){
  if(!root.document||!root.localStorage)return null;
  const doc=root.document,manager=createDraftManager(root.localStorage,root.crypto);
  const views=[
-  {id:'cart',anchor:'bookBtn',get:()=>{
+  {id:'cart',anchor:'jtLegacyJournal',readOnly:true,get:()=>{
    const s=root.JTInteropI5Cart?.();
    return s?{scope:'cart',items:s.items,quote:s.quote}:null;
   }},
@@ -275,7 +275,8 @@ function mount(){
     const blocked=!!problem||!input?.quote?.available||!!(prior&&LOCKED.has(prior.state))||prep.busy;
     prep.payMode.disabled=blocked;prep.consent.disabled=blocked;prep.price.disabled=blocked;prep.makeToken.disabled=blocked;prep.saved.disabled=blocked||!prep.token;prep.recover.disabled=!(prior&&LOCKED.has(prior.state))||prep.busy;prep.submit.disabled=blocked||!prep.consent.checked||!prep.price.checked||!prep.saved.checked||!prep.token;
    }
-   if(prior&&LOCKED.has(prior.state)){
+   if(view.readOnly){action.disabled=true;detail.textContent=prior?description(prior.state):'Referensi lama hanya untuk pemeriksaan status.';}
+   else if(prior&&LOCKED.has(prior.state)){
     action.disabled=true;detail.textContent=description(prior.state);
    }else{
     action.disabled=!!problem;

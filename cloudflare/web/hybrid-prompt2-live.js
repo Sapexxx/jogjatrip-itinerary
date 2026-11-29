@@ -16,10 +16,11 @@
  function syncPrefs(){const scope=selected();input('jtPrefOwnHotelWrap').hidden=scope.includes('hotel');input('jtPrefVehicleHeading').textContent=scope.includes('transport')?'Kendaraan yang dipesan':'Moda perjalanan sendiri';input('jtPrefBudgetNote').textContent='Anggaran '+money(Number(input('jtPrefBudget').value)||0)+' hanya untuk layanan yang dipesan.';}
  form.addEventListener('change',syncPrefs);input('jtPrefBudget').addEventListener('input',syncPrefs);syncPrefs();
  function apply(v,scope,single=false){
+  if(!single&&jtDraftLocked()){toast('Rencana terkunci atau sedang dipulihkan. Periksa status pesanan dahulu.');return}
   const pref=preferences();
   // Shared A1 fields already hold these preferences; do not copy or change scope for single-service browsing.
   jtInvalidateQuote();integratedResetRental(v.date,endDate(v.date,v.nights));
-  if(single){page('explore');if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';input('exploreRentCategory').value=pref.vehicle==='motor'?'matic':'all';for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreRentDriver','exploreRentCategory'])window.JTUXControls?.sync(id);invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#explore .section-top')?.scrollIntoView({block:'start'});return;}
+  if(single){page(scope[0]);if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';input('exploreRentCategory').value=pref.vehicle==='motor'?'matic':'all';for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreRentDriver','exploreRentCategory'])window.JTUXControls?.sync(id);invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#services .section-top')?.scrollIntoView({block:'start'});return;}
   // Draft recommendation uses catalog identifiers only. Existing saved/edited plans are never overwritten.
   if(!planState.id&&!planState.activities.length){
    const acts=[],end=endDate(v.date,v.nights);
