@@ -12,7 +12,7 @@ test('single-service routes share live catalog navigation',()=>{
  assert.doesNotMatch(js,/transportLink\.onclick=.*page\('journey'\)/);
 });
 test('Explore rental uses actual provider items, dates and filters',()=>{
- const js=read('app.js');
+ const js=read('catalog.js')+'\n'+read('app.js');
  assert.match(js,/request\('\/api\/catalog\/vehicles\?'\+query\)/);
  assert.match(js,/state\.vehicles=result\.items/);
  assert.match(js,/seq!==state\.rentalSeq/);
