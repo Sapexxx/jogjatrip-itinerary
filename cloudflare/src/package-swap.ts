@@ -32,3 +32,22 @@ export async function quotePackageWithSwap(env:WorkerEnv,p:any,body:any){
  const template={...p,components:p.components.map(c=>c.id===match.component.id?{...c,hotelId:s.hotelId,roomId:s.roomId}:c)};
  const q=await expand(env,template,body);return {...q,hotelSwap:{hotelId:s.hotelId,roomId:s.roomId},note:'Hotel pengganti dipilih pengguna; diskon masih bersyarat; stok belum ditahan.'};
 }
+
+
+/** Calendar preview only. Offer a verified same-tier replacement, never reserve
+ * or silently substitute a customer's selection. Fail closed on missing data.
+ */
+export async function calendarPackageDay(env:WorkerEnv,p:any,body:any,quote=quotePackageWithSwap,alternatives=packageHotelAlternatives){
+ validateDate(body);
+ const original=await quote(env,p,body);
+ if(original.available)return {state:'available',quote:original};
+ const failed=original.items.filter(x=>!x.available);
+ if(body.hotelSwap||failed.length!==1||failed[0].item.type!=='hotel'||!failed[0].required)return {state:'unavailable',quote:original};
+ const candidates=(await alternatives(env,p,body)).alternatives.filter(x=>x.available&&Number.isSafeInteger(x.amount)&&x.amount>=0).sort((a,b)=>a.amount-b.amount||a.hotelId.localeCompare(b.hotelId)||a.roomId.localeCompare(b.roomId));
+ for(const row of candidates.slice(0,3)){
+  const swap={hotelId:row.hotelId,roomId:row.roomId};
+  const q=await quote(env,p,{...body,hotelSwap:swap});
+  if(q.available)return {state:'replacement',quote:q,replacement:{...swap,name:row.name,roomType:row.roomType}};
+ }
+ return {state:'unavailable',quote:original};
+}
