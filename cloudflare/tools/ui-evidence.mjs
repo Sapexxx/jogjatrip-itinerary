@@ -5,14 +5,30 @@ import http from 'node:http';
 import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {createDemo,changeDemo,demoOptions} from '../src/phase4-demo.ts';
+import {randomUUID} from 'node:crypto';
 const root=fileURLToPath(new URL('../web/',import.meta.url));
 const out=process.env.UI_REPORT_DIR||'ui-report';
 await fs.mkdir(out,{recursive:true});
 const fixtures={hotels:[{hotelId:'H1',name:'Hotel contoh (fixture)',city:'Sleman'}],rooms:[{hotelId:'H1',roomId:'R1',roomType:'Standard',pricePerNight:250000,capacity:2,totalUnits:3}],destinations:[{id:1,name:'Wisata contoh (fixture)',region:'kabupaten-sleman',price:10000}],vehicles:[{id:'V1',name:'Kendaraan contoh (fixture)',type:'mobil',dailyPrice:200000,totalPrice:600000,days:3,unitsAvailable:2,available:true}]};
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp'};
 let mutationRequests=0;
+const phase4Records=new Map();let demoRequests=0;
 const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
+ if(url.pathname.startsWith('/api/phase4/demo-orders')){
+  const id=url.pathname.split('/')[4],token=req.headers['x-interop-token'];res.setHeader('Content-Type','application/json');
+  try{
+   if(!/^[a-f0-9]{64}$/.test(token||''))throw Error('auth');
+   let d;
+   if(req.method==='POST'){
+    demoRequests++;let raw='';for await(const b of req)raw+=b;const body=JSON.parse(raw);
+    if(!id){d=createDemo('JT-'+randomUUID().replace(/-/g,''),body.source,body.scenario,Date.now(),body.scope);phase4Records.set(d.id,{token,d});}
+    else{const r=phase4Records.get(id);if(!r||r.token!==token||r.d.revision!==body.revision||body.consent!==true)throw Error('auth/revision');d=changeDemo(r.d,body.action,body.option,Date.now());r.d=d;}
+   }else if(req.method==='GET'){const r=phase4Records.get(id);if(!r||r.token!==token)throw Error('auth');d=r.d;}else throw Error('method');
+   res.end(JSON.stringify({...d,resolution:demoOptions(d,Date.now())}));return;
+  }catch{res.statusCode=409;res.end(JSON.stringify({error:'Fixture demo rejected'}));return;}
+ }
  if(url.pathname.startsWith('/api/')){
   const key=url.pathname.split('/').pop();
   let items=fixtures[key];
@@ -182,10 +198,42 @@ try{
   checks.push({viewport:width,check:"C3 rental price and seats combine; deposit and SIM are provider specific",passed:await evaluate("(()=>{page('transport');const e=id=>document.getElementById(id),items=[{id:'V-A',data:{totalPrice:250000,seats:4,depositAmount:100000,licenseRequirement:'SIM A'}},{id:'V-B',data:{totalPrice:200000,seats:2,depositAmount:50000,licenseRequirement:'SIM C'}},{id:'V-C',data:{totalPrice:500000,seats:6}}];e('jtRentalMax').value='300000';e('jtRentalSeats').value='4';const result=JTPhase3Catalog.filter(items,'transport');e('jtRentalMax').value='';e('jtRentalSeats').value='';return result.length===1&&result[0].id==='V-A'&&JTPhase3Catalog.rentalPolicy(items[0].data).includes('SIM A')&&JTPhase3Catalog.rentalPolicy(items[1].data).includes('SIM C')&&JTPhase3Catalog.rentalPolicy(items[2].data).includes('belum tersedia dari API')})()")});
   checks.push({viewport:width,check:"B2 package checkout uses shared GuestForm and server discount without mutation",passed:await evaluate("(()=>{page('packages');const old=pkgState.selected,oldQuote=pkgState.quote,oldAt=pkgState.quoteAt;try{pkgState.selected={id:'jogja-klasik',components:[{id:'stay',kind:'hotel',dayOffset:0},{id:'visit',kind:'wisata',dayOffset:0}],addOns:[]};pkgState.quote={available:true,items:[{item:{type:'hotel'},componentId:'stay',amount:850000},{item:{type:'wisata'},componentId:'visit',amount:180000}],pricing:{bundleDiscount:51500,total:978500}};pkgState.quoteAt=Date.now();JTPhase3Checkout.openPackage();const text=document.querySelector('#jtCheckoutTotal').textContent.replace(/\\s/g,'');return jtActiveRoute.name==='checkout'&&document.querySelectorAll('#ibName').length===1&&text.includes('Rp978.500')&&text.includes('Rp51.500')&&document.querySelector('#jtCheckoutCountdown').textContent==='Belum ditahan'&&document.querySelector('#ibBook').disabled&&state.orders.length===0}finally{page('journey');pkgState.selected=old;pkgState.quote=oldQuote;pkgState.quoteAt=oldAt}})()")});
   checks.push({viewport:width,check:"B3 add and undo controls meet 44px touch target",passed:await evaluate("(()=>{page('buildPackage');return ['jtBuildGenerate','jtBuildAdd','jtBuildUndo','jtBuildQuote','jtBuildCheckout','jtBuildDraft'].every(id=>{const b=document.getElementById(id).getBoundingClientRect();return b.height>=44&&b.width>=44})})()")});
+  // Enable the demo flag only inside the local synthetic browser harness.
+  await evaluate("JTPhase4Orders.setEnabled(true)");
+  const demoOpen=async(mode)=>{
+   await evaluate(`(()=>{page('journey');document.querySelectorAll('input[name=scope]').forEach(n=>n.checked=true);planState.id='FIXTURE-PLAN';const type='${mode}'==='transport'?'transport':'hotel';const item=type==='hotel'?{type,hotelId:'H1',roomId:'R1',checkIn:tripDate(),checkOut:endDate(tripDate(),2),guests:2}:{type,vehicleId:'V1',startDate:tripDate(),endDate:endDate(tripDate(),2),withDriver:false};planState.activities=[{title:'Fixture',type,date:tripDate(),startTime:'09:00',endTime:'10:00',sourceItem:item}];integrated.quote={total:100000,available:true,items:[{type,title:'Fixture',amount:100000,available:true}]};integrated.quoteAt=Date.now();JTPhase3Checkout.openPlan('${mode}');})()`);
+  };
+  const accept=async()=>{for(let i=0;i<30;i++){if(await evaluate("!!document.querySelector('dialog[open] [data-accept]')")){await evaluate("document.querySelector('dialog[open] [data-accept]').click()");return true}await wait(50)}return false};
+  const until=async expr=>{for(let i=0;i<50;i++){if(await evaluate(expr))return true;await wait(50)}return false};
+  const runDemo=async scenario=>{await evaluate(`(()=>{document.querySelector('#jtP4Scenario').value='${scenario}';document.querySelector('#jtP4RunDemo').click()})()`);return await accept()&&await until("jtActiveRoute.name==='orders'&&!!document.querySelector('#jtP4Refresh')")};
+  let scopeOK=true;
+  for(const mode of ['itinerary','hotel','transport']){
+   await demoOpen(mode);
+   scopeOK=scopeOK&&await runDemo('confirm-rejected')&&await evaluate("document.querySelectorAll('#jtPhase4Detail .jd-item').length===1&&!!document.querySelector('#jtP4Refund')&&!location.hash.includes('token')&&document.querySelector('#jtPhase4Detail').textContent.includes('Sebagian berhasil')");
+  }
+  checks.push({viewport:width,check:'A4 demo works in A3, C2, C4 without excluded components or token URL',passed:scopeOK});
+  await evaluate("(()=>{page('packages');pkgState.selected={id:'jogja-klasik',components:[{id:'stay',kind:'hotel',dayOffset:0},{id:'visit',kind:'wisata',dayOffset:0}],addOns:[]};pkgState.quote={available:true,items:[{item:{type:'hotel'},componentId:'stay',amount:850000},{item:{type:'wisata'},componentId:'visit',amount:180000}],pricing:{bundleDiscount:51500,total:978500}};pkgState.quoteAt=Date.now();JTPhase3Checkout.openPackage()})()");
+  const packageDemo=await runDemo('confirm-rejected');
+  const siblings=await evaluate("document.querySelectorAll('#jtPhase4Detail .jd-item').length===2&&document.querySelector('#jtPhase4Detail').textContent.includes('JogjaWisata')");
+  await evaluate("document.querySelector('#jtP4Refund').click()");
+  const refund=await accept()&&await until("document.querySelector('#jtPhase4Detail').textContent.includes('Refund sebagian (simulasi)')&&!document.querySelector('#jtP4Refund')");
+  checks.push({viewport:width,check:'B2 partial refund preserves confirmed sibling, recalculates discount',passed:packageDemo&&siblings&&refund&&await evaluate("document.querySelector('#jtPhase4Detail').textContent.includes('Terkonfirmasi')")});
+  await evaluate("page('orders','bukti',jtActiveRoute.packageId)");
+  const voucher=await until("!!document.querySelector('#jtP4Voucher svg')");
+  checks.push({viewport:width,check:'A5 only confirmed voucher after refund, explicit QR example',passed:voucher&&await evaluate("document.querySelector('#jtP4Ticket').options.length===1&&document.querySelector('#jtP4Voucher').textContent.includes('QR contoh')")});
+  await evaluate("page('orders','perubahan',jtActiveRoute.packageId)");
+  const schedule=await until("!!document.querySelector('[data-p4-action=accept-schedule]')");
+  await evaluate("document.querySelector('[data-p4-action=accept-schedule]').click()");
+  const applied=await accept()&&await until("!!document.querySelector('[data-p4-action=undo-schedule]')");
+  await evaluate("document.querySelector('[data-p4-action=undo-schedule]').click()");
+  const undone=await accept()&&await until("!!document.querySelector('[data-p4-action=accept-schedule]')");
+  checks.push({viewport:width,check:'A6 schedule proposal, consent and undo retain history',passed:schedule&&applied&&undone&&await evaluate("document.querySelector('#jtPhase4Detail').textContent.includes('undo-schedule')")});
+  await evaluate("JTPhase4Orders.setEnabled(false);page('orders')");
+
 
 
  }
- await fs.writeFile(path.join(out,'report.json'),JSON.stringify({fixture:true,report,checks,errors,mutationRequests},null,2));
- console.log(JSON.stringify({screenshots:report.length,mutationRequests,overflow:report.filter(x=>x.overflow),runtimeErrors:errors,checks:checks.map(({viewport,check,passed})=>({viewport,check,passed}))},null,2));
+ await fs.writeFile(path.join(out,'report.json'),JSON.stringify({fixture:true,report,checks,errors,mutationRequests,demoRequests},null,2));
+ console.log(JSON.stringify({screenshots:report.length,mutationRequests,demoRequests,overflow:report.filter(x=>x.overflow),runtimeErrors:errors,checks:checks.map(({viewport,check,passed})=>({viewport,check,passed}))},null,2));
  if(mutationRequests||errors.length||report.some(x=>x.overflow||x.active!==(x.page==='wisata-handoff'?'explore':x.page==='orders-filled'?'orders':x.page==='planner-filled'?'journey':['hotel','transport'].includes(x.page)?'services':['journey-day2','journey-filled'].includes(x.page)?'journey':x.page))||checks.some(x=>!x.passed))process.exitCode=1;
 }finally{ws?.close();chrome.kill();server.close()}
