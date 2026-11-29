@@ -67,3 +67,7 @@
 .jt-order-addon{padding:var(--s-3);border:1px solid var(--border-strong);border-radius:var(--r-md);margin:var(--s-3) 0;background:var(--accent-bg)}
 .jt-order-addon button{margin-top:var(--s-2)}
 @media(max-width:800px){.jt-live-preferences{padding:var(--s-4);gap:var(--s-3)}}
+
+/* Existing native scope checkboxes retain their semantics and 44px targets. */
+.jt-pref-scope label{min-height:44px;display:inline-flex;align-items:center;gap:var(--s-2)}
+.jt-pref-scope label:focus-within{outline:var(--focus-ring);outline-offset:2px}
