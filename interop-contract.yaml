@@ -408,17 +408,27 @@ paths:
         required: true
         schema:
           type: string
-          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          pattern: '^(STY|TRN|WIS|TRP)-[A-Za-z0-9-]{4,52}$'
+      - name: after
+        in: query
+        required: false
+        description: Exclusive cursor (last log_id from previous page).
+        schema:
+          type: string
+          pattern: '^[A-Za-z0-9_.:-]{1,100}$'
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 1000, default: 1000}
       responses:
         '200':
-          description: JSON log or CSV with the same sanitized fields; see docs/INTEROP_LOG.md.
+          description: JSON page or CSV with identical sanitized rows and pagination; see docs/INTEROP_LOG.md.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/InteropLogResponse'}
             text/csv:
               schema: {type: string}
         '400':
-          description: Invalid correlation ID
+          description: Invalid correlation ID, cursor or limit
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
