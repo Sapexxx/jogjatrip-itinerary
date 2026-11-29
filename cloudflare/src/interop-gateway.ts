@@ -14,7 +14,7 @@ export interface PublicItemStatus {
 }
 export interface PublicCheckoutStatus {
  orderId:string;status:ReadStatus;totalItems:number;items:PublicItemStatus[];
- paymentVerified:boolean;paymentMode:'simulated'|'reservation_only';bookingsAtomic:false;verifiedBy:'D1_JOURNAL';
+ paymentVerified:boolean;paymentMode:'simulated'|'reservation_only';bookingsAtomic:false;verifiedBy:'D1_JOURNAL';holdExpiresAt?:string;
 }
 type View={checkout:CheckoutRecord;operations:JournalRecord[]};
 export function projectCheckout(view:View):PublicCheckoutStatus {
@@ -43,13 +43,17 @@ export function projectCheckout(view:View):PublicCheckoutStatus {
  if(count('UNKNOWN')>0)status='UNKNOWN';
  else if(count('IN_FLIGHT')>0)status='IN_FLIGHT';
  else if(count('CONFIRMED')===items.length)status='CONFIRMED';
+ else if(checkout.intent.paymentMode==='simulated'&&operations.some(o=>o.operation==='CONFIRM'&&o.state==='REJECTED'))status='PARTIAL';
+ else if(checkout.intent.paymentMode==='simulated'&&!operations.some(o=>o.operation==='CONFIRM')&&operations.some(o=>o.operation==='HOLD'&&o.state==='REJECTED'||o.operation==='RELEASE'&&o.state==='SUCCEEDED')&&operations.filter(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED').every(h=>operations.some(r=>r.itemIndex===h.itemIndex&&r.operation==='RELEASE'&&r.state==='SUCCEEDED')))status='COMPENSATED';
  else if(count('RELEASED')>0&&count('RELEASED')+count('REJECTED')===items.length)status='COMPENSATED';
  else if(count('CONFIRMED')>0)status='PARTIAL';
  else if(count('HELD')===items.length)status='AWAITING_CONFIRMATION';
  else if(count('NOT_STARTED')===items.length)status='NOT_STARTED';
  else if(count('HELD')>0&&count('REJECTED')===0&&count('RELEASED')===0)status='IN_FLIGHT';
  else if(count('RELEASED')>0)status='PARTIAL';
- return {orderId:checkout.orderId,status,totalItems:items.length,items,paymentVerified:status==='CONFIRMED'&&items.length>0&&items.every(i=>i.paymentVerified),paymentMode:checkout.intent.paymentMode==='simulated'?'simulated':'reservation_only',bookingsAtomic:false,verifiedBy:'D1_JOURNAL'};
+ const expiries=status==='AWAITING_CONFIRMATION'?operations.filter(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED').map(o=>o.result&&'expiresAt' in o.result?Date.parse(o.result.expiresAt):NaN):[];
+ const holdExpiresAt=expiries.length===items.length&&expiries.length>0&&expiries.every(Number.isFinite)?new Date(Math.min(...expiries)).toISOString():undefined;
+ return {orderId:checkout.orderId,status,totalItems:items.length,items,...(holdExpiresAt?{holdExpiresAt}:{}),paymentVerified:status==='CONFIRMED'&&items.length>0&&items.every(i=>i.paymentVerified),paymentMode:checkout.intent.paymentMode==='simulated'?'simulated':'reservation_only',bookingsAtomic:false,verifiedBy:'D1_JOURNAL'};
 }
 export function createInteropReadGateway(db:D1Binding){
  const journal=createInteropJournal(db);

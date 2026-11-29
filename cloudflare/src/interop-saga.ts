@@ -24,7 +24,7 @@ function verifiedReject(e:unknown):e is InteropError {
 
 function codeOf(e:unknown){return e instanceof InteropError?e.code:'UPSTREAM_HTTP_ERROR'}
 function httpOf(e:unknown){return e instanceof InteropError?e.status:502}
-export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=>number;minTtlMs?:number;authorizeRecovery?:(orderId:string)=>boolean|Promise<boolean>;authorizeHold?:(orderId:string)=>boolean|Promise<boolean>;authorizeConfirm?:(orderId:string)=>boolean|Promise<boolean>}={}){
+export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=>number;minTtlMs?:number;authorizeRecovery?:(orderId:string)=>boolean|Promise<boolean>;authorizeHold?:(orderId:string)=>boolean|Promise<boolean>;authorizeConfirm?:(orderId:string)=>boolean|Promise<boolean>;verifySimulatedPayment?:(view:Awaited<ReturnType<Journal['readJournal']>>)=>boolean|Promise<boolean>}={}){
  const now=options.now??Date.now,minimum=options.minTtlMs??120000;
  if(!Number.isSafeInteger(minimum)||minimum<0||minimum>900000)throw Error('Invalid minimum hold TTL');
  const client=(provider:ProviderKind):Client=>{
@@ -120,6 +120,11 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
        Date.parse(h.result.expiresAt)<=now()+minimum)
       return result(orderId,'BLOCKED','HOLD_MISSING_PRICE_CHANGED_OR_TTL_UNSAFE',0,total);
    }
+   // A repeat or partially executed confirmation cannot authorize a new payment.
+   if(view.operations.some(o=>o.operation==='CONFIRM'))return result(orderId,'BLOCKED','CONFIRM_ALREADY_EXISTS',0,total);
+   // Optional trusted server ledger gate, under the same order lock and after all HOLD checks.
+   if(view.checkout.intent.paymentMode==='simulated'&&options.verifySimulatedPayment&&await options.verifySimulatedPayment(view)!==true)
+    return result(orderId,'BLOCKED','PAYMENT_NOT_VERIFIED',0,total);
    for(let i=0;i<total;i++){
     const offer=view.checkout.offers[i],started=await journal.beginOperation(proof,i,'CONFIRM');
     if(!started.created)return result(orderId,'BLOCKED','CONFIRM_ALREADY_EXISTS',done,total);

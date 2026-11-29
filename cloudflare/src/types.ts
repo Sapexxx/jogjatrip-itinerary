@@ -21,6 +21,9 @@ export interface WorkerEnv {
   WISATA_PARTNER_TOKEN?: string;
   WISATA_NEW_PARTNER_TOKEN?: string;
   BOOKING_ENABLED?: string;
+  SIMULATED_SERVICE_FEE_IDR?:string;
+  CUSTOM_BUNDLE_DISCOUNT_PERCENT_2?:string;
+  CUSTOM_BUNDLE_DISCOUNT_PERCENT_3?:string;
   // I2: opt-in only; absent is false. Not wired to production routes yet.
   INTEROP_HOLDS?: string;
   // Separate opt-in for read-only provider preflight and D1 preparation; no saga.

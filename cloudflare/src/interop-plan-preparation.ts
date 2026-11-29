@@ -4,7 +4,7 @@
  * and MUST fail closed. Claim the legacy plan mutex before capability/offer preflight.
  */
 import {authorizedPlan,claimPlan,releasePlan} from './db.ts';
-import {bookable} from './plans.ts';
+import {bookable,simulationServiceFee} from './plans.ts';
 import {createProviderAdapter} from './interop-adapter.ts';
 import type {AdapterPolicy,PreparedOffer} from './interop-adapter.ts';
 import {createInteropJournal,JournalError} from './interop-journal.ts';
@@ -70,7 +70,7 @@ export function createInteropPlanPreparation(
      throw new PreparationError('SOURCE_CONFLICT',409);
     if(prior.intent.paymentMode!==input.paymentMode||original.name!==input.customer.name||original.phone!==input.customer.phone||
        (original.email??undefined)!==(input.customer.email??undefined)||
-       prior.intent.items.reduce((sum,i)=>sum+i.expectedTotal,0)!==input.approvedTotal)
+       prior.intent.items.reduce((sum,i)=>sum+i.expectedTotal,0)+(prior.intent.serviceFee??0)!==input.approvedTotal)
      throw new PreparationError('IDEMPOTENCY_CONFLICT',409);
     if((await journal.readJournal(prior.orderId,input.accessToken)).operations.length)throw new PreparationError('CHECKOUT_ALREADY_STARTED',409);
     return {orderId:prior.orderId,created:false,state:'NOT_STARTED' as const,bookingPerformed:false};
@@ -112,12 +112,14 @@ export function createInteropPlanPreparation(
     });
     // Explicit customer price acceptance is mandatory. Browser quote is not
     // an authority; exact fresh provider total must match the accepted amount.
-    const actualTotal=offers.reduce((sum,offer)=>sum+offer.totalPrice,0);
+    const fee=simulationServiceFee(env,items.length);
+    if(fee&&input.paymentMode!=='simulated')throw new PreparationError('PAYMENT_MODE_NOT_ALLOWED',409);
+    const actualTotal=offers.reduce((sum,offer)=>sum+offer.totalPrice,0)+fee;
     if(!Number.isSafeInteger(actualTotal)||actualTotal!==input.approvedTotal)
      throw new PreparationError('PRICE_CHANGED',409);
     const intent:CheckoutIntent={
      source:{kind:'plan',id:planId},customer:input.customer,consent:true,...(input.paymentMode==='simulated'?{paymentMode:'simulated' as const}:{}),
-     items:items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice}))
+     ...(fee?{serviceFee:fee}:{}),items:items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice}))
     };
     // A lost D1 acknowledgement cannot prove the INSERT did not commit.
     writeAttempted=true;

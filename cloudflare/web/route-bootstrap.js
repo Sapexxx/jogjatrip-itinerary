@@ -1,7 +1,9 @@
-// Same route parser as app.js; checked for parity by regression tests.
+// Checkout context is memory-only. Initial checkout deep links always render the source page first.
 (()=>{
 const jtRoutes=Object.freeze({explore:'beranda',packages:'paket',journey:'itinerary',hotel:'hotel',transport:'kendaraan',orders:'pesanan'});
 function jtRouteHash(name,day=null,packageId=null){
+ if(name==='buildPackage')return '#/paket/rakit';
+ if(name==='checkout')return '#/checkout/'+(packageId?'paket/'+packageId:day==='hotel'?'hotel':day==='transport'?'kendaraan':'itinerary');
  if(name==='packages'&&typeof packageId==='string'&&packageId!=='rakit'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(packageId))return '#/paket/'+packageId;
  if(name==='planner')name='journey';
  const route=Object.prototype.hasOwnProperty.call(jtRoutes,name)?name:'explore';
@@ -9,12 +11,13 @@ function jtRouteHash(name,day=null,packageId=null){
 }
 function jtParseRoute(hash){
  const raw=String(hash||'');
- if(raw==='#/pilihan'||raw==='#/checkout/itinerary')return {name:'journey',day:null};
- if(raw==='#/checkout/hotel')return {name:'hotel',day:null};
- if(raw==='#/checkout/kendaraan')return {name:'transport',day:null};
+ if(raw==='#/pilihan')return {name:'journey',day:null};
+ if(raw==='#/checkout/itinerary')return {name:'checkout',day:'itinerary'};
+ if(raw==='#/checkout/hotel')return {name:'checkout',day:'hotel'};
+ if(raw==='#/checkout/kendaraan')return {name:'checkout',day:'transport'};
  const pkgCheckout=/^#\/checkout\/paket\/([a-z0-9][a-z0-9-]{0,63})$/.exec(raw);
- if(pkgCheckout&&pkgCheckout[1]!=='rakit')return {name:'packages',day:null,packageId:pkgCheckout[1]};
- if(raw==='#/paket/rakit')return {name:'packages',day:null};
+ if(pkgCheckout&&pkgCheckout[1]!=='rakit')return {name:'checkout',day:'package',packageId:pkgCheckout[1]};
+ if(raw==='#/paket/rakit')return {name:'buildPackage',day:null};
  const packageMatch=/^#\/paket\/([a-z0-9][a-z0-9-]{0,63})$/.exec(raw);
  if(packageMatch)return {name:'packages',day:null,packageId:packageMatch[1]};
  const match=/^#\/(beranda|paket|itinerary|hotel|kendaraan|pesanan)(?:\/hari-([1-9]|1[0-6]))?$/.exec(String(hash||''));
@@ -22,5 +25,5 @@ function jtParseRoute(hash){
  return {name:Object.keys(jtRoutes).find(key=>jtRoutes[key]===match[1]),day:match[2]?Number(match[2]):null};
 }
 
-const route=jtParseRoute(location.hash);document.documentElement.dataset.initialPage=['hotel','transport'].includes(route.name)?'services':route.name;
+const r=jtParseRoute(location.hash);const name=r.name==='checkout'?(r.packageId==='custom'?'buildPackage':r.packageId?'packages':r.day==='hotel'?'hotel':r.day==='transport'?'transport':'journey'):r.name;document.documentElement.dataset.initialPage=['hotel','transport'].includes(name)?'services':name;
 })();

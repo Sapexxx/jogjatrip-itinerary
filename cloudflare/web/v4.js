@@ -9,7 +9,7 @@ const v4Blueprints = [
  {id:'north-nature',name:'Pesona Alam Sleman',nights:2,theme:'Alam',regions:['Sleman'],description:'Liburan singkat di wilayah Sleman dengan wisata pilihan.',photo:'/images/heritage.jpg'},
  {id:'west-explorer',name:'Dari Kota ke Kulon Progo',nights:4,theme:'Jelajah',regions:['Kota Yogyakarta','Kulon Progo'],description:'Eksplorasi kota dan pesona wilayah barat Yogyakarta.',photo:'/images/landscape.jpg'}
 ];
-let v4Candidates=[];let v4Theme='all';
+let v4Candidates=[],v4PackageCandidates=[];let v4Theme='all';
 const v4Catalog={hotels:[],rooms:[],destinations:[],loaded:false};
 const v4El=id=>document.getElementById(id);
 const v4Region=str=>{
@@ -23,17 +23,17 @@ const v4Region=str=>{
 };
 function v4DestinationRegion(d){return v4Region([d.region,d.city,d.area].filter(Boolean).join(' '))}
 function v4HotelRegion(h){return v4Region([h.city,h.region,h.area].filter(Boolean).join(' '))}
-function v4PriceHotel(h){const id=String(h.hotelId||h.id);const room=v4Catalog.rooms.filter(r=>String(r.hotelId||r.hotel_id)===id&&Number(r.pricePerNight||r.price_per_night)>0).sort((a,b)=>Number(a.pricePerNight||a.price_per_night)-Number(b.pricePerNight||b.price_per_night))[0];return room?{room,price:Number(room.pricePerNight||room.price_per_night)}:null}
+function v4PriceHotel(h){const id=String(h.hotelId||h.id);const room=v4Catalog.rooms.filter(r=>String(r.hotelId||r.hotel_id)===id&&Number(r.capacity)>=guests()&&Number(r.pricePerNight||r.price_per_night)>0).sort((a,b)=>Number(a.pricePerNight||a.price_per_night)-Number(b.pricePerNight||b.price_per_night))[0];return room?{room,price:Number(room.pricePerNight||room.price_per_night)}:null}
 function v4AddDays(date,n){return endDate(date,n)}
-function v4BuildCandidates(){
- const usingHotel=v4El('scopeHotel').checked,usingWisata=v4El('scopeWisata').checked;
- const budget=Number(v4El('v4Budget').value)||Infinity,duration=v4El('v4Duration').value;
- const wanted=v4Region(v4El('region').value);
+function v4BuildCandidates(packageMode=false){
+ const usingHotel=packageMode||v4El('scopeHotel').checked,usingWisata=packageMode||v4El('scopeWisata').checked;
+ const budget=packageMode?Infinity:Number(v4El('v4Budget').value)||Infinity,duration=packageMode?'all':v4El('v4Duration').value;
+ const wanted=packageMode?'':v4Region(v4El('region').value);
  const count=Number(v4El('jtPrefPeople').value)||2;
  const options=[];
  for(const bp of v4Blueprints){
   if(duration!=='all'&&Number(duration)!==bp.nights)continue;
-  if(v4Theme!=='all'&&bp.theme!==v4Theme)continue;
+  if(!packageMode&&v4Theme!=='all'&&bp.theme!==v4Theme)continue;
   if(wanted&&!bp.regions.includes(wanted))continue;
   if(!usingHotel&&!usingWisata)continue;
   const hotels=usingHotel?v4Catalog.hotels.filter(h=>bp.regions.includes(v4HotelRegion(h))).map(h=>({hotel:h,roomInfo:v4PriceHotel(h)})).filter(x=>x.roomInfo).sort((a,b)=>a.roomInfo.price-b.roomInfo.price):[];
@@ -55,16 +55,22 @@ function v4BuildCandidates(){
  }
  return options;
 }
+function v4CardMarkup(candidates,packageMode=false){
+ return candidates.map((p,i)=>`<article class="v4-package-card"><div class="v4-package-cover"><img src="${escapeHTML(p.photo)}" alt="Suasana wisata di Daerah Istimewa Yogyakarta" loading="lazy" width="480" height="320" decoding="async"><span class="v4-package-badge">${p.nights+1} hari · ${p.nights} malam</span><span class="v4-cover-theme">${escapeHTML(p.theme)}</span></div><div class="v4-package-body"><span class="v4-theme-label">${escapeHTML(p.theme)} · ${p.visits.length} destinasi dari API</span><div class="v4-region-tags">${p.regions.map(x=>`<span>${escapeHTML(x)}</span>`).join('')}</div><h3>${escapeHTML(p.name)}</h3><p>${escapeHTML(p.description)}</p><div class="v4-services-tags"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#home"></use></svg> ${p.hotel?`${p.nights} malam hotel`:'Tanpa hotel'}</span><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#pin"></use></svg> ${p.visits.length} wisata</span><span>Budget menyesuaikan</span></div><div class="v4-price"><div><strong>${p.estimate!==null?money(p.estimate):'Cek harga live'}</strong><small>${p.estimate!==null?'Estimasi katalog · sebelum quote':'Harga belum lengkap dari katalog'}</small></div><button type="button" data-v4-package="${i}">${packageMode?'Tinjau paket':'Lihat itinerary'} <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#arrow"></use></svg></button></div></div></article>`).join('');
+}
 function v4RenderFeatured(){
- const el=v4El('v4FeaturedCards');if(!el)return;
- v4Candidates=v4BuildCandidates();
- const all=v4El('allSmartPackages');const loading=!v4Catalog.loaded&&!v4Catalog.error;el.setAttribute('aria-busy',String(loading));if(all)all.setAttribute('aria-busy',String(loading));
- if(!v4Candidates.length&&loading){el.innerHTML=jtSkeleton('Memuat inspirasi paket…');if(all)all.innerHTML=el.innerHTML;return;}
- if(!v4Candidates.length){el.innerHTML='<div class="v4-loading"><strong>Belum ada paket sesuai filter dan katalog saat ini.</strong><p>Ubah budget, wilayah, pilihan layanan, atau periksa kembali koneksi provider. Tidak ada harga atau destinasi buatan.</p></div>';if(all)all.innerHTML=el.innerHTML;return;}
- el.innerHTML=v4Candidates.map((p,i)=>`<article class="v4-package-card"><div class="v4-package-cover"><img src="${escapeHTML(p.photo)}" alt="Suasana wisata di Daerah Istimewa Yogyakarta" loading="lazy" width="480" height="320" decoding="async"><span class="v4-package-badge">${p.nights+1} hari · ${p.nights} malam</span><span class="v4-cover-theme">${escapeHTML(p.theme)}</span></div><div class="v4-package-body"><span class="v4-theme-label">${escapeHTML(p.theme)} · ${p.visits.length} destinasi dari API</span><div class="v4-region-tags">${p.regions.map(x=>`<span>${escapeHTML(x)}</span>`).join('')}</div><h3>${escapeHTML(p.name)}</h3><p>${escapeHTML(p.description)}</p><div class="v4-services-tags"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#home"></use></svg> ${p.hotel?`${p.nights} malam hotel`:'Tanpa hotel'}</span><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#pin"></use></svg> ${p.visits.length} wisata</span><span>Budget menyesuaikan</span></div><div class="v4-price"><div><strong>${p.estimate!==null?money(p.estimate):'Cek harga live'}</strong><small>${p.estimate!==null?'Estimasi katalog · sebelum quote':'Harga belum lengkap dari katalog'}</small></div><button type="button" data-v4-package="${i}">Lihat itinerary <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#arrow"></use></svg></button></div></div></article>`).join('');
+ const el=v4El('v4FeaturedCards'),all=v4El('allSmartPackages');if(!el)return;
+ v4Candidates=v4BuildCandidates();v4PackageCandidates=v4BuildCandidates(true);
+ const loading=!v4Catalog.loaded&&!v4Catalog.error;
+ const empty='<div class="v4-loading"><strong>Belum ada paket sesuai katalog saat ini.</strong><p>Ubah preferensi atau periksa koneksi penyedia. Tidak ada harga atau destinasi buatan.</p></div>';
+ el.setAttribute('aria-busy',String(loading));
+ el.innerHTML=loading&&!v4Candidates.length?jtSkeleton('Memuat inspirasi paket…'):v4Candidates.length?v4CardMarkup(v4Candidates.slice(0,3)):empty;
  el.querySelectorAll('[data-v4-package]').forEach(b=>b.addEventListener('click',()=>{page('explore');v4OpenCandidate(v4Candidates[Number(b.dataset.v4Package)])}));
- const fullMarkup=el.innerHTML;for(const card of [...el.children].slice(3))card.remove();
- if(all){all.innerHTML=fullMarkup;all.querySelectorAll('[data-v4-package]').forEach(b=>b.addEventListener('click',()=>{page('explore');v4OpenCandidate(v4Candidates[Number(b.dataset.v4Package)])}))}
+ if(all){
+  all.setAttribute('aria-busy',String(loading));all.innerHTML=loading&&!v4PackageCandidates.length?jtSkeleton('Memuat inspirasi paket…'):v4PackageCandidates.length?v4CardMarkup(v4PackageCandidates,true):empty;
+  all.querySelectorAll('[data-v4-package]').forEach(b=>b.addEventListener('click',()=>{const p=v4PackageCandidates[Number(b.dataset.v4Package)];if(!window.JTPhase3Package?.openCandidate(p))toast('Resep belum lengkap untuk paket. Ubah preferensi atau pilih paket lain.')}));
+ }
+ window.JTPhase3Facets?.refresh();
 }
 // Dates and times are traveler-editable suggestions. Never claim booked time slots from a catalog price.
 function v4EnsureSlots(p){

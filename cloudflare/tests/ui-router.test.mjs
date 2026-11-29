@@ -29,7 +29,30 @@ test('three primary navigation links plus existing recovery and agenda links',()
 
 test('compatibility, phase 3 checkout guards and first-paint parser agree',()=>{
  assert.deepEqual(parse('#/pilihan'),{name:'journey',day:null});assert.equal(hash('planner',null),'#/itinerary');
- const cases=['#/beranda','#/itinerary/hari-2','#/pilihan','#/hotel','#/kendaraan','#/checkout/itinerary','#/checkout/hotel','#/checkout/kendaraan','#/checkout/paket/jogja-klasik','#/paket/rakit','#/paket/jogja-klasik','#/pesanan','#/unknown','#/itinerary?token=x'];
- for(const h of cases){const document={documentElement:{dataset:{}}};vm.runInNewContext(read('route-bootstrap.js'),{location:{hash:h},document});const name=parse(h).name;assert.equal(document.documentElement.dataset.initialPage,['hotel','transport'].includes(name)?'services':name,h);}
- assert.equal(parse('#/checkout/itinerary').name,'journey');assert.equal(parse('#/checkout/paket/jogja-klasik').packageId,'jogja-klasik');assert.equal(parse('#/paket/rakit').packageId,undefined);
+ const cases=['#/beranda','#/itinerary/hari-2','#/pilihan','#/hotel','#/kendaraan','#/checkout/itinerary','#/checkout/hotel','#/checkout/kendaraan','#/checkout/paket/jogja-klasik','#/checkout/paket/custom','#/paket/rakit','#/paket/jogja-klasik','#/pesanan','#/unknown','#/itinerary?token=x'];
+ for(const h of cases){const document={documentElement:{dataset:{}}};vm.runInNewContext(read('route-bootstrap.js'),{location:{hash:h},document});const r=parse(h),name=r.name==='checkout'?(r.packageId==='custom'?'buildPackage':r.packageId?'packages':r.day==='hotel'?'hotel':r.day==='transport'?'transport':'journey'):r.name;assert.equal(document.documentElement.dataset.initialPage,['hotel','transport'].includes(name)?'services':name,h);}
+ assert.equal(parse('#/checkout/itinerary').name,'checkout');assert.equal(parse('#/checkout/paket/jogja-klasik').packageId,'jogja-klasik');assert.equal(parse('#/paket/rakit').packageId,undefined);
+});
+
+
+test('Phase 3 flexible package expires quotes, blocks stale checkout and protects pending drafts',async()=>{
+ let now=1000000, tick, checkoutCalls=0, draftCalls=0;
+ const node=()=>({value:'',disabled:false,textContent:'',innerHTML:'',addEventListener(){},replaceChildren(){},append(){},add(){}});
+ const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)};
+ for(const [id,value] of Object.entries({jtBuildRegion:'',jtBuildTheme:'',jtBuildNights:'2',jtBuildTier:'standar',jtBuildVehicle:'none'}))el(id).value=value;
+ const root={setInterval(fn){tick=fn},JTPhase3Checkout:{openCustom(){checkoutCalls++}}};
+ const ctx={window:root,document:{getElementById:el,createElement:node},Option:class{},Date:{now:()=>now},tripDate:()=> '2026-12-12',guests:()=>2,endDate:()=> '2026-12-14',money:x=>String(x),escapeHTML:String,jtFormatDate:String,
+  state:{hotels:[{hotelId:'H1',name:'Hotel'}],rooms:[{hotelId:'H1',roomId:'R1',capacity:2,pricePerNight:400000}],destinations:[{id:1,name:'Wisata',price:50000}],cart:[]},
+  request:async()=>({packageId:'custom',available:true,items:[],pricing:{total:900000,bundleDiscount:0}}),
+  jtDraftLocked:()=>false,TripState:{legacyPending:true},planState:{activities:[]},jtTimelineRefresh:()=>{draftCalls++},page:()=>{draftCalls++}};
+ vm.runInNewContext(read('phase3-package.js'),ctx);
+ await el('jtBuildGenerate').onclick();await el('jtBuildQuote').onclick();
+ assert.equal(el('jtBuildCheckout').disabled,false);
+ el('jtBuildCheckout').onclick();assert.equal(checkoutCalls,1);
+ await el('jtBuildDraft').onclick();assert.equal(draftCalls,0);
+ now+=300000;tick();assert.equal(root.JTPhase3Package.quote(),null);assert.equal(el('jtBuildCheckout').disabled,true);
+ el('jtBuildCheckout').onclick();assert.equal(checkoutCalls,1);
+ await el('jtBuildQuote').onclick();assert.equal(el('jtBuildCheckout').disabled,false);
+ el('jtBuildRegion').value='Sleman';assert.equal(root.JTPhase3Package.quote(),null);
+ el('jtBuildCheckout').onclick();assert.equal(checkoutCalls,1);
 });

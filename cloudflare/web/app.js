@@ -18,6 +18,8 @@ async function request(path,opts={}){let res;try{res=await fetch(path,{headers:{
 // Public navigation only: never serialize plan IDs, credentials or customer data.
 const jtRoutes=Object.freeze({explore:'beranda',packages:'paket',journey:'itinerary',hotel:'hotel',transport:'kendaraan',orders:'pesanan'});
 function jtRouteHash(name,day=null,packageId=null){
+ if(name==='buildPackage')return '#/paket/rakit';
+ if(name==='checkout')return '#/checkout/'+(packageId?'paket/'+packageId:day==='hotel'?'hotel':day==='transport'?'kendaraan':'itinerary');
  if(name==='packages'&&typeof packageId==='string'&&packageId!=='rakit'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(packageId))return '#/paket/'+packageId;
  if(name==='planner')name='journey';
  const route=Object.prototype.hasOwnProperty.call(jtRoutes,name)?name:'explore';
@@ -25,12 +27,13 @@ function jtRouteHash(name,day=null,packageId=null){
 }
 function jtParseRoute(hash){
  const raw=String(hash||'');
- if(raw==='#/pilihan'||raw==='#/checkout/itinerary')return {name:'journey',day:null};
- if(raw==='#/checkout/hotel')return {name:'hotel',day:null};
- if(raw==='#/checkout/kendaraan')return {name:'transport',day:null};
+ if(raw==='#/pilihan')return {name:'journey',day:null};
+ if(raw==='#/checkout/itinerary')return {name:'checkout',day:'itinerary'};
+ if(raw==='#/checkout/hotel')return {name:'checkout',day:'hotel'};
+ if(raw==='#/checkout/kendaraan')return {name:'checkout',day:'transport'};
  const pkgCheckout=/^#\/checkout\/paket\/([a-z0-9][a-z0-9-]{0,63})$/.exec(raw);
- if(pkgCheckout&&pkgCheckout[1]!=='rakit')return {name:'packages',day:null,packageId:pkgCheckout[1]};
- if(raw==='#/paket/rakit')return {name:'packages',day:null};
+ if(pkgCheckout&&pkgCheckout[1]!=='rakit')return {name:'checkout',day:'package',packageId:pkgCheckout[1]};
+ if(raw==='#/paket/rakit')return {name:'buildPackage',day:null};
  const packageMatch=/^#\/paket\/([a-z0-9][a-z0-9-]{0,63})$/.exec(raw);
  if(packageMatch)return {name:'packages',day:null,packageId:packageMatch[1]};
  const match=/^#\/(beranda|paket|itinerary|hotel|kendaraan|pesanan)(?:\/hari-([1-9]|1[0-6]))?$/.exec(String(hash||''));
@@ -43,10 +46,15 @@ function jtSetMenu(open){
  if(!nav||!btn)return;
  nav.dataset.open=String(open);btn.setAttribute('aria-expanded',String(open));
 }
+function jtGuardRoute(route){
+ if(route.name!=='checkout'||window.JTPhase3Checkout?.valid(route))return route;
+ toast('Pilih layanan dan periksa harga terlebih dahulu.');
+ return route.packageId==='custom'?{name:'buildPackage',day:null}:route.packageId?{name:'packages',day:null,packageId:route.packageId}:{name:route.day==='hotel'?'hotel':route.day==='transport'?'transport':'journey',day:null};
+}
 function jtApplyRoute(route,{focus=true,scroll=true}={}){
  const previous=jtActiveRoute;
  jtActiveRoute=route;jtAppliedHash=jtRouteHash(route.name,route.day,route.packageId);
- if(previous.name==='packages'&&route.name!=='packages'&&typeof pkgApplyRoute==='function')pkgApplyRoute(null);
+ if(previous.name==='packages'&&route.name!=='packages'&&route.name!=='checkout'&&typeof pkgApplyRoute==='function')pkgApplyRoute(null);
  const activePage=['hotel','transport'].includes(route.name)?'services':route.name;
  $$('.page').forEach(x=>x.classList.toggle('active',x.id===activePage));
  if(activePage==='services'){ $('#jtServiceTitle').textContent=route.name==='hotel'?'Pilih hotel':'Pilih kendaraan';selectCatalogTab(route.name); }
@@ -55,6 +63,9 @@ function jtApplyRoute(route,{focus=true,scroll=true}={}){
  jtSetMenu(false);
  if(route.name==='journey'&&typeof jtRenderLegacyRecovery==='function')jtRenderLegacyRecovery();
  if(route.name==='orders')renderOrders();
+ if(route.name==='buildPackage')window.JTPhase3Package?.open();
+ if(route.name==='checkout')window.JTPhase3Checkout?.render(route);
+ else if(previous.name==='checkout')window.JTPhase3Checkout?.leave();
  if(route.name==='journey'&&typeof integratedApplyDayRoute==='function')integratedApplyDayRoute();
  const dayHeading=route.name==='journey'&&route.day?$('#ibDayHeading'+route.day):null;
  const target=dayHeading&&!dayHeading.closest('[hidden]')?dayHeading:$('#'+activePage+' h1');
@@ -66,9 +77,9 @@ function jtApplyRoute(route,{focus=true,scroll=true}={}){
  if(route.name==='packages'&&typeof pkgApplyRoute==='function')pkgApplyRoute(route.packageId||null,{scroll});
 }
 function page(name,day=null,packageId=null){
- const hash=jtRouteHash(name,day,packageId);
+ const route=jtGuardRoute(jtParseRoute(jtRouteHash(name,day,packageId))),hash=jtRouteHash(route.name,route.day,route.packageId);
  if(window.location.hash!==hash)window.history.pushState(null,'',hash);
- jtApplyRoute(jtParseRoute(hash));
+ jtApplyRoute(route);
 }
 // PR-I5 prerequisite: untrusted inbound context, never an order or an automatic cart addition.
 function jtParseWisataHandoff(search,nowDate){
@@ -176,12 +187,11 @@ function jtApplyPartnerHandoff(){
  toast('Tautan JogjaTrans diterima. Periksa model '+p.id+' dan stok di katalog terbaru sebelum memilih.');
 }
 function jtReadLocation({initial=false}={}){
- const raw=window.location.hash,route=jtParseRoute(raw);
+ const raw=window.location.hash,route=jtGuardRoute(jtParseRoute(raw));
  // The skip link is an in-page accessibility anchor, not a route.
  if(raw==='#mainContent'&&!initial)return;
  const hash=jtRouteHash(route.name,route.day,route.packageId);
  if(raw!==hash)window.history.replaceState(null,'',hash);
- if(raw.startsWith('#/checkout/'))toast('Pilih layanan dan periksa harga terlebih dahulu. Checkout terpadu tersedia pada fase berikutnya.');
  if(initial||hash!==jtAppliedHash)jtApplyRoute(route,{focus:!initial||route.name!=='explore',scroll:!initial||route.name!=='explore'});
 }
 function jtHandleNav(e,link){
@@ -235,6 +245,7 @@ async function loadExploreVehicles(){
  const p=exploreRentalParams(),seq=++state.rentalSeq,days=exploreRentalDays(p);
  state.vehicles=[];state.rentalError='';state.rentalLimit=24;state.rentalKey='';
  if(!p.startDate||!p.endDate||p.startDate<dateStr(new Date())||p.startDate>endDate(dateStr(new Date()),180)||p.endDate>endDate(dateStr(new Date()),180)||!Number.isInteger(days)||days<1||days>30){state.rentalLoading=false;state.rentalError='Pilih rentang sewa 1–30 hari dalam 180 hari ke depan.';renderCatalog();return}
+ if(p.type==='motor'&&p.withDriver==='true'){state.rentalLoading=false;state.rentalError='Motor tidak tersedia dengan sopir. Pilih lepas kunci atau mobil.';renderCatalog();return}
  state.rentalLoading=true;renderCatalog();
  try{
   const query=new URLSearchParams(p).toString();const result=await request('/api/catalog/vehicles?'+query);
@@ -250,8 +261,7 @@ function invalidateExploreRental(){
 for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreRentDriver','exploreRentCategory']){
  $('#'+id).onchange=()=>{
   if(id==='exploreRentStart')$('#exploreRentEnd').min=$('#exploreRentStart').value;
-  if(id==='exploreRentType'){$('#exploreRentCategory').value='all';if($('#exploreRentType').value==='motor')$('#exploreRentDriver').value='false'}
-  if(id==='exploreRentDriver'&&$('#exploreRentDriver').value==='true'&&$('#exploreRentType').value==='motor'){$('#exploreRentType').value='mobil';$('#exploreRentCategory').value='all'}
+  if(id==='exploreRentType')$('#exploreRentCategory').value='all';
   window.JTUXControls?.sync('exploreRentDriver');window.JTUXControls?.sync('exploreRentType');
   invalidateExploreRental();loadExploreVehicles();
  };
@@ -303,14 +313,15 @@ function renderCatalog(){
  }
  updateCatalogNotice();
  const items=[];if(state.tab==='all'||state.tab==='hotel')state.hotels.forEach(h=>{const id=String(h.hotelId||h.id||'');const related=state.rooms.filter(r=>String(r.hotelId||r.hotel_id)===id);const minPrice=Math.min(...related.map(r=>Number(r.pricePerNight||r.price_per_night||Infinity)));items.push({kind:'hotel',id,name:h.name||h.hotelName||'Hotel',desc:[h.city,h.area].filter(Boolean).join(' · '),price:Number.isFinite(minPrice)?minPrice:0,icon:'home',image:h.imageUrl||h.image_url||h.photoUrl||'',data:h})});if(state.tab==='all'||state.tab==='wisata')state.destinations.forEach(d=>items.push({kind:'wisata',id:String(d.id),name:d.name,desc:d.region||'Yogyakarta',price:Number(d.price||0),icon:'pin',image:d.imageUrl||d.image_url||(Array.isArray(d.photos)?d.photos[0]:''),data:d}));if(showVehicles)state.vehicles.slice(0,state.rentalLimit).forEach(v=>items.push({kind:'transport',id:String(v.id),name:v.name,desc:[v.type==='motor'?'Motor':'Mobil',v.category,v.transmission,v.seats?String(v.seats)+' kursi':''].filter(Boolean).join(' · '),price:Number(v.dailyPrice),icon:v.type==='motor'?'bike':'car',image:v.imageUrl||'',data:v}));
+ if(window.JTPhase3Catalog){const filtered=window.JTPhase3Catalog.filter(items,state.tab);items.splice(0,items.length,...filtered)}
  $('#catalog').setAttribute?.('aria-busy',String(state.catalogLoading||state.rentalLoading));
- $('#catalog').innerHTML=items.length?items.map((x,i)=>`<article class="tile">${cardMedia(x)}<div class="tile-body"><div class="section-tag">${escapeHTML(x.desc)}</div><h3>${escapeHTML(x.name)}</h3><p>${x.kind==='hotel'?'Pilih tipe kamar untuk melanjutkan reservasi.':x.kind==='transport'?escapeHTML(x.data.description||'Sewa kendaraan dari JogjaTrans.'):'Tentukan tanggal dan tiket untuk itinerary.'}</p>${x.kind==='transport'?'<span class="rental-card-total">Total '+money(x.data.totalPrice)+' · '+escapeHTML(String(x.data.days))+' hari · '+escapeHTML(String(x.data.unitsAvailable))+' unit tersedia · '+(x.data.withDriver?'Dengan sopir':'Lepas kunci')+' · simulasi</span>':''}<div class="tile-row"><strong>${x.price?money(x.price):'—'} <small>${x.kind==='hotel'?'/ malam':x.kind==='transport'?'/ hari':''}</small></strong><button data-view="${i}" ${x.kind==='transport'&&(x.data.available!==true||Number(x.data.unitsAvailable)<1)?'disabled':''}>${x.kind==='transport'?(x.data.available===true&&Number(x.data.unitsAvailable)>0?'Pilih kendaraan':'Stok habis'):'Pilih layanan'}</button></div></div></article>`).join(''):((rental?state.rentalLoading:state.catalogLoading)?jtSkeleton('Memuat katalog penyedia…'):(rental?'<div class="empty"><strong>'+escapeHTML(state.rentalLoading?'Memuat kendaraan…':state.rentalError?'Katalog tidak dapat dimuat':'Tidak ada kendaraan sesuai filter')+'</strong>'+escapeHTML(state.rentalError||'Ubah tanggal atau filter, lalu cari kembali.')+'</div>':'<div class="empty"><strong>'+(state.catalogLoading||state.rentalLoading?'Memuat katalog…':'Belum ada katalog')+'</strong>Periksa koneksi API penyedia atau filter wilayah Anda.</div>'));$$('[data-view]').forEach(b=>b.onclick=()=>openDetail(items[Number(b.dataset.view)]))}
-function openDetail(x){if(!x)return;if(x.kind==='transport'){openRentalDetail(x);return;}let html=`<div class="section-tag">${x.kind==='hotel'?'JOGJASTAY HOTEL':'WISATA JOGJA'}</div><h2 class="dialog-title">${escapeHTML(x.name)}</h2><p class="dialog-sub">${escapeHTML(x.desc)}</p><div class="modalfields">`;if(x.kind==='hotel'){const rooms=state.rooms.filter(r=>String(r.hotelId||r.hotel_id)===x.id);if(!rooms.length){toast('Belum ada kamar untuk hotel ini');return}html+=`<label>Pilih kamar<select id="mRoom">${rooms.map(r=>`<option value="${escapeHTML(String(r.roomId||r.id))}">${escapeHTML(r.roomType||r.type||'Kamar')} — ${money(r.pricePerNight||r.price_per_night)}</option>`).join('')}</select></label><label>Check-in<input id="mIn" type="date" min="${dateStr(today)}" value="${tripDate()}"></label><label>Check-out<input id="mOut" type="date" value="${endDate(tripDate(),nights())}"></label><label>Jumlah tamu<input id="mGuests" type="number" min="1" max="20" value="${guests()}"></label>`}else{html+=`<label>Tanggal kunjungan<input id="mDate" type="date" min="${dateStr(today)}" value="${tripDate()}"></label><label>Jumlah tiket<input id="mQty" type="number" min="1" max="20" value="${guests()}"></label><label>Tipe tiket<select id="mTier"><option value="base">Reguler</option><option value="plus">Plus (jika tersedia)</option></select></label>`}html+=`<label>${x.kind==='hotel'?'Perkiraan jam tiba di hotel':'Jam kunjungan yang diinginkan'}<input id="mStartTime" type="time" required></label><label>${x.kind==='hotel'?'Perkiraan akhir proses check-in':'Perkiraan jam selesai kunjungan'}<input id="mEndTime" type="time" required></label><p class="help-text">Jam adalah rencana pribadi di Itinerary Jogja; tiket/kamar tidak otomatis dipesan untuk slot waktu tersebut. Periksa jam operasional dan aturan penyedia.</p></div><button id="addItemSuggested" type="button" class="outlinewide">Gunakan jam contoh & tambahkan (bukan reservasi)</button><button id="addItem" class="primary wide">+ Tambahkan ke itinerary</button>`;$('#detailContent').innerHTML=html;$('#detailDialog').showModal();$('#addItem').onclick=()=>{let item;if(x.kind==='hotel')item={type:'hotel',hotelId:x.id,roomId:$('#mRoom').value,checkIn:$('#mIn').value,checkOut:$('#mOut').value,guests:Number($('#mGuests').value)};else item={type:'wisata',destinationId:Number(x.id),visitDate:$('#mDate').value,quantity:Number($('#mQty').value),tier:$('#mTier').value};if(item.type==='hotel'&&(item.checkOut<=item.checkIn||item.guests<1)){toast('Periksa tanggal dan jumlah tamu');return}if(item.type==='wisata'&&item.quantity<1){toast('Jumlah tiket tidak valid');return}const start=$('#mStartTime').value,end=$('#mEndTime').value;if(!jtValidTimes(start,end)){toast('Pilih jam mulai dan jam selesai yang valid');return}item.plannedStartTime=start;item.plannedEndTime=end;if(!jtAppendService(item,x.name))return;$('#detailDialog').close();toast(x.name+' berhasil ditambahkan ke agenda');page('journey')};$('#addItemSuggested')?.addEventListener('click',()=>{$('#mStartTime').value=x.kind==='hotel'?'14:00':'09:00';$('#mEndTime').value=x.kind==='hotel'?'15:00':'10:00';$('#addItem').click()})}
+ $('#catalog').innerHTML=items.length?items.map((x,i)=>`<article class="tile">${cardMedia(x)}<div class="tile-body"><div class="section-tag">${escapeHTML(x.desc)}</div><h3>${escapeHTML(x.name)}</h3><p>${x.kind==='hotel'?'Pilih tipe kamar untuk melanjutkan reservasi.':x.kind==='transport'?escapeHTML(x.data.description||'Sewa kendaraan dari JogjaTrans.'):'Tentukan tanggal dan tiket untuk itinerary.'}</p>${x.kind==='transport'?'<span class="rental-card-total">Total '+money(x.data.totalPrice)+' · '+escapeHTML(String(x.data.days))+' hari · '+escapeHTML(String(x.data.unitsAvailable))+' unit tersedia · '+(x.data.withDriver?'Dengan sopir':'Lepas kunci')+' · simulasi</span>':''}<div class="tile-row"><strong>${x.price?money(x.price):'—'} <small>${x.kind==='hotel'?'/ malam':x.kind==='transport'?'/ hari':''}</small></strong><button data-view="${i}" ${x.kind==='transport'&&(x.data.available!==true||Number(x.data.unitsAvailable)<1)?'disabled':''}>${x.kind==='transport'?(x.data.available===true&&Number(x.data.unitsAvailable)>0?'Pilih kendaraan':'Stok habis'):'Pilih layanan'}</button></div></div></article>`).join(''):((rental?state.rentalLoading:state.catalogLoading)?jtSkeleton('Memuat katalog penyedia…'):(rental?'<div class="empty"><strong>'+escapeHTML(state.rentalLoading?'Memuat kendaraan…':state.rentalError?'Katalog tidak dapat dimuat':'Tidak ada kendaraan sesuai filter')+'</strong>'+escapeHTML(state.rentalError||'Ubah tanggal atau filter, lalu cari kembali.')+'</div>':'<div class="empty"><strong>'+(state.catalogLoading||state.rentalLoading?'Memuat katalog…':'Belum ada katalog')+'</strong>Periksa koneksi API penyedia atau filter wilayah Anda.</div>'));$$('[data-view]').forEach(b=>b.onclick=()=>openDetail(items[Number(b.dataset.view)]));window.JTPhase3Catalog?.decorate(items,state.tab)}
+function openDetail(x){if(!x)return;if(x.kind==='transport'){openRentalDetail(x);return;}let html=`<div class="section-tag">${x.kind==='hotel'?'JOGJASTAY HOTEL':'WISATA JOGJA'}</div><h2 class="dialog-title">${escapeHTML(x.name)}</h2><p class="dialog-sub">${escapeHTML(x.desc)}</p><div class="modalfields">`;if(x.kind==='hotel'){const rooms=state.rooms.filter(r=>String(r.hotelId||r.hotel_id)===x.id&&(!window.JTPhase3Catalog||window.JTPhase3Catalog.roomAllowed(r)));if(!rooms.length){toast('Belum ada kamar untuk hotel ini');return}html+=`<label>Pilih kamar<select id="mRoom">${rooms.map(r=>`<option value="${escapeHTML(String(r.roomId||r.id))}">${escapeHTML(r.roomType||r.type||'Kamar')} — ${money(r.pricePerNight||r.price_per_night)}</option>`).join('')}</select></label><label>Check-in<input id="mIn" type="date" min="${dateStr(today)}" value="${tripDate()}"></label><label>Check-out<input id="mOut" type="date" value="${endDate(tripDate(),nights())}"></label><label>Jumlah tamu<input id="mGuests" type="number" min="1" max="20" value="${guests()}"></label>`}else{html+=`<label>Tanggal kunjungan<input id="mDate" type="date" min="${dateStr(today)}" value="${tripDate()}"></label><label>Jumlah tiket<input id="mQty" type="number" min="1" max="20" value="${guests()}"></label><label>Tipe tiket<select id="mTier"><option value="base">Reguler</option><option value="plus">Plus (jika tersedia)</option></select></label>`}html+=`<label>${x.kind==='hotel'?'Perkiraan jam tiba di hotel':'Jam kunjungan yang diinginkan'}<input id="mStartTime" type="time" required></label><label>${x.kind==='hotel'?'Perkiraan akhir proses check-in':'Perkiraan jam selesai kunjungan'}<input id="mEndTime" type="time" required></label><p class="help-text">Jam adalah rencana pribadi di Itinerary Jogja; tiket/kamar tidak otomatis dipesan untuk slot waktu tersebut. Periksa jam operasional dan aturan penyedia.</p></div><button id="addItemSuggested" type="button" class="outlinewide">Gunakan jam contoh & tambahkan (bukan reservasi)</button><button id="addItem" class="primary wide">+ Tambahkan ke itinerary</button>`;$('#detailContent').innerHTML=html;$('#detailDialog').showModal();$('#addItem').onclick=()=>{let item;if(x.kind==='hotel')item={type:'hotel',hotelId:x.id,roomId:$('#mRoom').value,checkIn:$('#mIn').value,checkOut:$('#mOut').value,guests:Number($('#mGuests').value)};else item={type:'wisata',destinationId:Number(x.id),visitDate:$('#mDate').value,quantity:Number($('#mQty').value),tier:$('#mTier').value};if(item.type==='hotel'&&(item.checkOut<=item.checkIn||item.guests<1)){toast('Periksa tanggal dan jumlah tamu');return}if(item.type==='wisata'&&item.quantity<1){toast('Jumlah tiket tidak valid');return}const start=$('#mStartTime').value,end=$('#mEndTime').value;if(!jtValidTimes(start,end)){toast('Pilih jam mulai dan jam selesai yang valid');return}item.plannedStartTime=start;item.plannedEndTime=end;if(!jtAppendService(item,x.name))return;$('#detailDialog').close();toast(x.name+' berhasil ditambahkan ke agenda');page('journey')};$('#addItemSuggested')?.addEventListener('click',()=>{$('#mStartTime').value=x.kind==='hotel'?'14:00':'09:00';$('#mEndTime').value=x.kind==='hotel'?'15:00':'10:00';$('#addItem').click()})}
 async function openRentalDetail(x){
  const v=x.data;if(v.available!==true||Number(v.unitsAvailable)<1){toast('Kendaraan tidak tersedia');return}
  const p={startDate:v.startDate,endDate:v.endDate,withDriver:v.withDriver===true};
  if(!p.startDate||!p.endDate){toast('Tanggal dari JogjaTrans tidak lengkap. Muat ulang katalog.');return}
- const slot=await jtChooseSchedule({title:'pengambilan '+v.name,date:p.startDate,minDate:p.startDate,maxDate:p.startDate,info:'Sewa '+p.startDate+' sampai '+p.endDate+' · '+(p.withDriver?'dengan sopir':'lepas kunci')+' · estimasi '+money(v.totalPrice)+'. Jam pengambilan merupakan rencana pribadi.'});
+ const slot=await jtChooseSchedule({title:'pengambilan '+v.name,date:p.startDate,minDate:p.startDate,maxDate:p.startDate,info:'Sewa '+p.startDate+' sampai '+p.endDate+' · '+(p.withDriver?'dengan sopir':'lepas kunci')+' · estimasi '+money(v.totalPrice)+'. '+(window.JTPhase3Catalog?.rentalPolicy(v)||'Kebijakan deposit dan SIM perlu dikonfirmasi.')+' Jam pengambilan merupakan rencana pribadi.'});
  if(!slot)return;
  const item={type:'transport',vehicleId:String(v.id),startDate:p.startDate,endDate:p.endDate,withDriver:p.withDriver,plannedStartTime:slot.startTime,plannedEndTime:slot.endTime};
  if(!jtAppendService(item,v.name))return;

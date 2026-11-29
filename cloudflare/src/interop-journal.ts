@@ -15,6 +15,10 @@ export type CheckoutIntent={
  customer:{name:string;phone:string;email?:string};consent:true;
  /** Immutable explicit payment choice, only persisted after trusted server policy and capability validation. */
  paymentMode?:'simulated';
+ /** Server-derived immutable package subsidy; providers retain gross quoted amounts. */
+ packagePricing?:{gross:number;discount:number;payable:number};
+ /** Explicit server-configured simulation fee, separate from provider offer amounts. */
+ serviceFee?:number;
  items:{item:ServiceItem;expectedTotal:number}[];
  source:{kind:'cart'|'plan'|'package';id?:string};
 };
@@ -71,7 +75,15 @@ function normalizeIntent(input:CheckoutIntent):CheckoutIntent{
  const items=input.items.map(x=>({item:normalizeItem(x.item),expectedTotal:int(x.expectedTotal)}));
  demand(new Set(items.map(x=>x.item.type)).size===items.length,'DUPLICATE_PROVIDER',409);
  demand(input.paymentMode===undefined||input.paymentMode==='simulated');
- return {customer,consent:true,source,items,...(input.paymentMode===undefined?{}:{paymentMode:input.paymentMode})};
+ const fee=input.serviceFee;
+ if(fee!==undefined){demand(source.kind==='plan'&&input.paymentMode==='simulated','SERVICE_FEE_NOT_ALLOWED',409);int(fee);demand(Number.isSafeInteger(items.reduce((n,x)=>n+x.expectedTotal,0)+fee),'SERVICE_FEE_INVALID',409)}
+ const pricing=input.packagePricing;
+ if(pricing!==undefined){
+  demand(source.kind==='package'&&input.paymentMode==='simulated','PACKAGE_PRICING_NOT_ALLOWED',409);
+  const gross=int(pricing.gross),discount=int(pricing.discount),payable=int(pricing.payable);
+  demand(gross===items.reduce((n,x)=>n+x.expectedTotal,0)&&discount<=gross&&payable===gross-discount,'PACKAGE_PRICE_MISMATCH',409);
+ }
+ return {customer,consent:true,source,items,...(input.paymentMode===undefined?{}:{paymentMode:input.paymentMode}),...(pricing===undefined?{}:{packagePricing:{gross:pricing.gross,discount:pricing.discount,payable:pricing.payable}}),...(fee===undefined?{}:{serviceFee:fee})};
 }
 function normalizeOffers(intent:CheckoutIntent,offers:readonly PreparedOffer[]|undefined):PreparedOffer[]{
  demand(Array.isArray(offers)&&offers.length===intent.items.length,'PREFLIGHT_REQUIRED',409);
