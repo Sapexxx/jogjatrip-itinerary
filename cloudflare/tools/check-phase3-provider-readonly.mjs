@@ -4,8 +4,9 @@
  */
 import {createInteropClient} from '../src/interop.ts';
 import {writeFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
 const providers={hotel:'https://jogjastay-interop-02.jogjawisata.workers.dev',wisata:'https://jogjawisata-interop-staging.vercel.app',transport:'https://jogjatrans-interop-02.jogjawisata.workers.dev'};
-const report={checkedAt:new Date().toISOString(),candidate:process.env.GITHUB_SHA??null,mode:'read-only',providers:{},passed:false};
+const report={checkedAt:new Date().toISOString(),candidate:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),mode:'read-only',providers:{},passed:false};
 const today=new Date(),date=days=>new Date(today.getTime()+days*86400000).toISOString().slice(0,10);
 const tokens=Object.keys(providers).map(k=>process.env['INTEROP_STAGING_'+k.toUpperCase()+'_TOKEN']);
 const present=tokens.filter(Boolean);
