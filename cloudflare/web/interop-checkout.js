@@ -191,6 +191,7 @@ function mount(){
     const data=await response.json();
     if(data.verifiedBy!=='D1_JOURNAL'||data.orderId!==id||!STATES.has(data.status)&&data.status!=='NOT_STARTED')
      throw Error('Respons status tidak dapat diverifikasi.');
+    if(view.id==='plan')root.JTPhase3Checkout?.showVerifiedHold(data);
     const labels=Array.isArray(data.items)?data.items.map(x=>root.JTUXStatus?.item(x)||'Status komponen belum tersedia').join(' · '):'';
     const verified=Array.isArray(data.items)&&data.items.length>0&&data.status==='CONFIRMED'&&data.paymentMode==='simulated'&&data.paymentVerified===true&&data.items.every(x=>x.paymentVerified===true&&x.paymentState==='paid');
     const vouchers=Array.isArray(data.items)?data.items.filter(x=>x.paymentVerified===true&&x.paymentState==='paid'&&typeof x.voucher?.code==='string').map(x=>x.provider+': '+x.voucher.code).join(' · '):'';
@@ -235,7 +236,7 @@ function mount(){
    payMode.addEventListener('change',()=>{price.checked=false;refresh('plan')});consent.addEventListener('change',()=>refresh('plan'));price.addEventListener('change',()=>refresh('plan'));
    submit.addEventListener('click',async()=>{
     const input=view.get(),live=root.JTInteropI5Plan?.();
-    if(!preparationEnabled||prep.busy||root.JTPhase2CheckoutBlocked?.()===true||!input||!live||!consent.checked||!price.checked||!prep.saved.checked||!prep.token)return;
+    if(!preparationEnabled||prep.busy||root.JTPhase3Checkout&&root.JTPhase3Checkout.canPrepare()!==true||root.JTPhase2CheckoutBlocked?.()===true||!input||!live||!consent.checked||!price.checked||!prep.saved.checked||!prep.token)return;
     if(prep.signature!==canonical({scope:input.scope,items:input.items,quote:input.quote,revision:live.quoteRevision??0})){reset();return}
     const customer={name:doc.getElementById('ibName')?.value,phone:doc.getElementById('ibPhone')?.value,email:doc.getElementById('ibEmail')?.value};
     prep.busy=true;submit.disabled=true;
@@ -248,7 +249,7 @@ function mount(){
   }else el.append(heading,detail,action,note,statusForm);
   anchor.parentNode.insertBefore(el,anchor);panels.set(view.id,{view,detail,action,prep});
   action.addEventListener('click',async()=>{
-   if(view.readOnly||root.JTPhase2CheckoutBlocked?.()===true)return;
+   if(view.readOnly||root.JTPhase2CheckoutBlocked?.()===true||root.JTPhase3Checkout&&root.JTPhase3Checkout.canPrepare()!==true)return;
    const input=view.get();if(!input)return;
    action.disabled=true;
    try{
@@ -273,7 +274,7 @@ function mount(){
     prep.consentText.textContent=' Saya setuju nama, telepon, dan email digunakan untuk persiapan checkout'+(selected.length?' bagi '+selected.join(', '):'')+'; data hanya diteruskan pada transaksi yang nanti diotorisasi.';
     prep.review.textContent=(selected.length?Object.keys(counts).map(k=>names[k]+': '+counts[k]+' pilihan').join(' · '):'Belum ada layanan terpilih')+' · Stok belum ditahan. Total menggunakan quote server; tidak ada biaya tambahan yang dihitung oleh UI.';
     prep.amount.textContent=' Saya menyetujui total '+(input?.quote?'Rp '+input.quote.total.toLocaleString('id-ID'):'(belum tersedia)')+' (simulasi).';
-    const blocked=!!problem||root.JTPhase2CheckoutBlocked?.()===true||!input?.quote?.available||!!(prior&&LOCKED.has(prior.state))||prep.busy;
+    const blocked=!!problem||!!root.JTPhase3Checkout&&root.JTPhase3Checkout.canPrepare()!==true||root.JTPhase2CheckoutBlocked?.()===true||!input?.quote?.available||!!(prior&&LOCKED.has(prior.state))||prep.busy;
     prep.payMode.disabled=blocked;prep.consent.disabled=blocked;prep.price.disabled=blocked;prep.makeToken.disabled=blocked;prep.saved.disabled=blocked||!prep.token;prep.recover.disabled=!(prior&&LOCKED.has(prior.state))||prep.busy;prep.submit.disabled=blocked||!prep.consent.checked||!prep.price.checked||!prep.saved.checked||!prep.token;
    }
    if(view.readOnly){action.disabled=true;detail.textContent=prior?description(prior.state):'Referensi lama hanya untuk pemeriksaan status.';}

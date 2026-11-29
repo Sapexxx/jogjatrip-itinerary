@@ -5,7 +5,7 @@
  const labels={hotel:'JogjaStay (Hotel)',wisata:'Wisata Jogja',transport:'JogjaTrans (Kendaraan)',native:'Itinerary Jogja'};
  const get=id=>document.getElementById(id);
  const fresh=at=>Number.isFinite(at)&&at>0&&Date.now()-at>=0&&Date.now()-at<300000;
- let context=null;
+ let context=null,holdProof=null;
  function currentPlan(){return root.JTInteropI5Plan?.()}
  function planValid(mode){
   const p=currentPlan();if(!p?.id||!fresh(integrated.quoteAt)||!p.quote?.available||!Number.isSafeInteger(p.quote.total)||p.quote.total<0||!p.items.length||p.quote.items.length!==p.items.length||root.JTPhase2CheckoutBlocked?.())return false;
@@ -23,6 +23,9 @@
  function openCustom(q){if(root.JTPhase3Package?.quote()!==q||!q?.available)return;context={mode:'package',packageId:'custom',quote:q};page('checkout','package','custom')}
  function openRecovery(){if(!currentPlan()?.id||!jtDraftLocked())return;context={mode:'itinerary',recovery:true};page('checkout','itinerary')}
  function refreshActions(){const p=currentPlan();get('jtCheckoutActions').hidden=!planValid('itinerary');get('jtCheckoutSingle').hidden=!(p?.items.length===1&&['hotel','transport'].includes(p.items[0].type));get('jtCheckoutRecovery').hidden=!(p?.id&&jtDraftLocked())}
+ function canPrepare(){return jtActiveRoute.name==='checkout'&&context?.mode!=='package'&&!context?.recovery&&valid(jtActiveRoute)}
+ function showVerifiedHold(data){if(jtActiveRoute.name!=='checkout'||context?.mode==='package')return;holdProof=data?.verifiedBy==='D1_JOURNAL'&&data.status==='AWAITING_CONFIRMATION'&&Number.isFinite(Date.parse(data.holdExpiresAt))?{orderId:data.orderId,expiresAt:data.holdExpiresAt}:null;tick()}
+ function tick(){const node=get('jtCheckoutCountdown');if(holdProof){const seconds=Math.max(0,Math.ceil((Date.parse(holdProof.expiresAt)-Date.now())/1000));node.textContent=seconds?'HOLD terverifikasi · '+holdProof.orderId+' · '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')+' tersisa (simulasi; belum bayar)':'Masa HOLD berakhir menurut jurnal. Periksa status; jangan bayar atau pesan ulang.'}else node.textContent='Belum ditahan';if(jtActiveRoute.name==='checkout'&&context&&!context.recovery&&!valid(jtActiveRoute)){get('jtCheckoutBlock').textContent='Harga atau pilihan kedaluwarsa. Kembali untuk memeriksa ulang, atau periksa jurnal bila status belum pasti.';root.JTInteropI5Mounted?.refresh('plan')}}
  function render(route){
   if(!valid(route))return;
   const packageMode=context.mode==='package',p=currentPlan(),q=context.quote;
@@ -37,13 +40,13 @@
   const providers=[...new Set(rows.map(x=>labels[x.type]).filter(x=>x&&x!==labels.native))];
   get('jtCheckoutConsent').textContent=providers.length?'Persetujuan data hanya mencakup '+providers.join(', ')+'.':'Periksa status jurnal dengan kode rahasia.';
   get('jtCheckoutTotal').innerHTML=context.recovery?'Status belum pasti; jangan pesan ulang.':(packageMode?'<div class="price-row"><span>Diskon bundling (bersyarat)</span><strong>- '+money(q.pricing.bundleDiscount)+'</strong></div>':'')+'<div class="price-row total"><span>Total dari server</span><strong>'+money(packageMode?q.pricing.total:q.total)+'</strong></div>';
-  get('jtCheckoutCountdown').textContent='Belum ditahan';
+  holdProof=null;get('jtCheckoutCountdown').textContent='Belum ditahan';
   get('jtCheckoutBlock').textContent=packageMode?'Persiapan checkout paket belum terhubung ke saga dengan perhitungan diskon server. Tidak ada tombol bayar aktif.':context.recovery?'Periksa jurnal; jangan membuat referensi baru.':'Persiapan referensi hanya tersedia jika server mengizinkan. Pembayaran simulasi belum diaktifkan.';
   root.JTInteropI5Mounted?.refresh('plan');
  }
  function invalidate(){if(context&&context.mode!=='package'&&!context.recovery){context=null;if(jtActiveRoute.name==='checkout')page('journey')}refreshActions()}
  function invalidatePackage(){if(context?.mode==='package'&&context.packageId!=='custom'){context=null;if(jtActiveRoute.name==='checkout')page('packages')}}
- function leave(){for(const id of ['ibName','ibEmail','ibPhone']){get(id).value='';get(id).disabled=false}context=null;root.JTInteropI5Mounted?.refresh('plan')}
- root.JTPhase3Checkout=Object.freeze({valid,render,openPlan,openSingle,openPackage,openCustom,openRecovery,refreshActions,invalidate,invalidatePackage,leave});
- refreshActions();
+ function leave(){holdProof=null;for(const id of ['ibName','ibEmail','ibPhone']){get(id).value='';get(id).disabled=false}context=null;root.JTInteropI5Mounted?.refresh('plan')}
+ root.JTPhase3Checkout=Object.freeze({valid,render,openPlan,openSingle,openPackage,openCustom,openRecovery,refreshActions,invalidate,invalidatePackage,leave,canPrepare,showVerifiedHold});
+ refreshActions();root.setInterval(()=>{if(jtActiveRoute.name==='checkout')tick();},1000);
 })(window);
