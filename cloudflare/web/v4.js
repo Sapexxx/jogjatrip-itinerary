@@ -118,10 +118,10 @@ async function v4SelectCandidate(p,toPlan){
   if(jtDraftLocked()){toast('Rencana terkunci. Periksa status dahulu.');return}
   if((planState.id||planState.activities.length)&&!(await window.JTUXDialog.confirm('Buat draft agenda baru? Simpan agenda lama jika dibutuhkan.')))return;
   planState.id=null;planState.accessToken=null;planState.activities=[];
-  v4El('planTitle').value=p.name;v4El('planStart').value=start;v4El('planEnd').value=v4AddDays(start,p.nights);
+  planState.title=p.name;planState.startDate=start;planState.endDate=v4AddDays(start,p.nights);
   if(p.hotel)planState.activities.push({type:'hotel',title:'Check-in '+p.hotel.hotel.name,date:p.hotelSlot.date,startTime:p.hotelSlot.startTime,endTime:p.hotelSlot.endTime,region:v4HotelRegion(p.hotel.hotel),notes:'Rencana; belum merupakan reservasi',sourceItem:{type:'hotel',hotelId:String(p.hotel.hotel.hotelId||p.hotel.hotel.id),roomId:String(p.hotel.roomInfo.room.roomId||p.hotel.roomInfo.room.id),checkIn:p.hotelSlot.date,checkOut:v4AddDays(p.hotelSlot.date,p.nights),guests:p.travelers,plannedStartTime:p.hotelSlot.startTime,plannedEndTime:p.hotelSlot.endTime}});
   p.visits.forEach((d,i)=>planState.activities.push({type:'wisata',title:d.name,date:p.visitSlots[i].date,startTime:p.visitSlots[i].startTime,endTime:p.visitSlots[i].endTime,region:v4DestinationRegion(d),notes:'Jam dipilih pengguna; pastikan jam buka dan ketentuan tiket penyedia',sourceItem:{type:'wisata',destinationId:Number(d.id),visitDate:p.visitSlots[i].date,quantity:p.travelers,tier:'base',plannedStartTime:p.visitSlots[i].startTime,plannedEndTime:p.visitSlots[i].endTime}}));
-  planActivityEditor();if(typeof integratedRender==='function')integratedRender();page('journey');if(v4El('scopeTransport')?.checked&&typeof integratedOpenTransport==='function')integratedOpenTransport({fromHome:true,startDate:start,endDate:v4AddDays(start,p.nights),people:p.travelers});toast('Draft itinerary siap diedit dan disimpan. Belum membuat reservasi.');
+  if(typeof integratedRender==='function')integratedRender();page('journey');if(v4El('scopeTransport')?.checked&&typeof integratedOpenTransport==='function')integratedOpenTransport({fromHome:true,startDate:start,endDate:v4AddDays(start,p.nights),people:p.travelers});toast('Draft itinerary siap diedit dan disimpan. Belum membuat reservasi.');
  }
 }
 for(const id of ['v4Budget','v4Duration','scopeHotel','scopeWisata'])v4El(id).addEventListener('change',v4RenderFeatured);

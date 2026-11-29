@@ -1,14 +1,17 @@
 'use strict';
 const $=x=>document.querySelector(x), $$=x=>[...document.querySelectorAll(x)];
-const TripState={draft:{id:null,accessToken:null,activities:[]},legacySelection:[],preferences(){return {date:$('#jtPrefStart').value,nights:Number($('#jtPrefNights').value),people:Number($('#jtPrefPeople').value),budget:Number($('#jtPrefBudget').value),region:$('#region').value,scope:$$('#jtLivePrefForm input[name=scope]:checked').map(x=>x.value),interests:$$('#jtLivePrefForm input[name=interest]:checked').map(x=>x.value),vehicle:$('#jtPrefVehicle').value,arrival:$('#jtPrefArrival').value,ownHotel:$('#jtPrefOwnHotel').value}}};
+const TripState={draft:{id:null,accessToken:null,title:'Perjalanan Jogja',startDate:null,endDate:null,activities:[]},legacySelection:[],preferences(){return {date:$('#jtPrefStart').value,nights:Number($('#jtPrefNights').value),people:Number($('#jtPrefPeople').value),budget:Number($('#jtPrefBudget').value),region:$('#region').value,scope:$$('#jtLivePrefForm input[name=scope]:checked').map(x=>x.value),interests:$$('#jtLivePrefForm input[name=interest]:checked').map(x=>x.value),vehicle:$('#jtPrefVehicle').value,arrival:$('#jtPrefArrival').value,ownHotel:$('#jtPrefOwnHotel').value}}};
 const state={hotels:[],rooms:[],destinations:[],vehicles:[],rentalLoading:false,rentalError:'',rentalKey:'',rentalSeq:0,rentalLimit:24,catalogSeq:0,catalogLoading:true,catalogResults:{},get cart(){return TripState.legacySelection},set cart(value){TripState.legacySelection=value},tab:'all',quote:null,orders:JSON.parse(localStorage.getItem('jt_orders')||'[]')};
 const money=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
+const jtFormatTime=value=>typeof value==='string'&&/^\d{2}:\d{2}$/.test(value)?value.replace(':','.'):'Jam belum dipilih';
+const jtFormatDate=value=>{const date=new Date(String(value)+'T12:00:00Z');return Number.isFinite(date.getTime())?new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'}).format(date):'Tanggal belum dipilih'};
+function jtFormatRange(start,end){if(start===end)return jtFormatDate(start);if(typeof start==='string'&&typeof end==='string'&&start.slice(0,7)===end.slice(0,7))return Number(start.slice(8))+'–'+jtFormatDate(end);return jtFormatDate(start)+' – '+jtFormatDate(end)}
 const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const photoURL=x=>{try{const u=new URL(String(x||''));return ['https:','http:'].includes(u.protocol)?u.href:''}catch{return ''}};
 const uiIcon=name=>'<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#'+(['home','pin','car','bike','arrow','info','close','refresh','download','check','next','spark'].includes(name)?name:'info')+'"></use></svg>';
 const jtSkeleton=(label,count=3)=>'<div class="jt-skeleton-status" role="status">'+escapeHTML(label)+'</div>'+Array.from({length:count},()=>'<div class="jt-skeleton" aria-hidden="true"><div></div><span></span><span></span></div>').join('');
 const cardMedia=x=>{const src=photoURL(x.image);return `<div class="tile-visual ${x.kind}"><small>${x.kind.toUpperCase()}</small>${src?`<img src="${escapeHTML(src)}" alt="Foto ${escapeHTML(x.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false" width="480" height="320" decoding="async"><span class="media-fallback" hidden>${uiIcon(x.icon)}</span>`:`<span class="media-fallback">${uiIcon(x.icon)}</span>`}</div>`};
-const dateStr=d=>{const x=new Date(d.getTime()-d.getTimezoneOffset()*60000);return x.toISOString().slice(0,10)};
+const dateStr=d=>new Date(d.getTime()+7*3600000).toISOString().slice(0,10);
 const today=new Date();$('#jtPrefStart').min=dateStr(today);$('#jtPrefStart').value=dateStr(new Date(today.getTime()+86400000*7));
 function toast(t){const el=$('#toast');el.textContent=t;el.style.display='block';clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>el.style.display='none',5500)}
 async function request(path,opts={}){let res;try{res=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts})}catch(e){throw Error('Tidak dapat terhubung ke server Itinerary Jogja')};let data;try{data=await res.json()}catch{throw Error('Respons server bukan JSON')};if(!res.ok)throw Error(data.error||`HTTP ${res.status}`);return data}
@@ -210,7 +213,7 @@ document.addEventListener?.('DOMContentLoaded',()=>{
 });
 $$('[data-tab]').forEach(x=>x.onclick=()=>{if(['hotel','transport'].includes(x.dataset.tab))page(x.dataset.tab);else selectCatalogTab(x.dataset.tab)});
 const region=()=>TripState.preferences().region, tripDate=()=>TripState.preferences().date, guests=()=>TripState.preferences().people, nights=()=>TripState.preferences().nights;
-function endDate(start,n){const d=new Date(start+'T12:00:00');d.setDate(d.getDate()+n);return dateStr(d)}
+function endDate(start,n){const d=new Date(start+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return Number.isFinite(d.getTime())?d.toISOString().slice(0,10):''}
 // Keep the rental selection in the Explore catalog, just like Hotel and Wisata.
 function exploreRentalParams(){
  return {startDate:$('#exploreRentStart').value,endDate:$('#exploreRentEnd').value,type:$('#exploreRentType').value,category:$('#exploreRentCategory').value,withDriver:$('#exploreRentDriver').value};
@@ -317,13 +320,13 @@ $('#closeDialog').onclick=()=>$('#detailDialog').close();
 function saveCart(){sessionStorage.setItem('jt_cart',JSON.stringify(state.cart));const n=$('#legacyCount');if(n)n.textContent=state.cart.length}
 function jtValidTimes(start,end){return /^([01]\d|2[0-3]):[0-5]\d$/.test(start||'')&&/^([01]\d|2[0-3]):[0-5]\d$/.test(end||'')&&end>start}
 function jtItemDate(item){return item.type==='hotel'?item.checkIn:item.type==='transport'?item.startDate:item.visitDate}
-function jtCartScheduleLabel(item){return item.plannedStartTime&&item.plannedEndTime?`${item.plannedStartTime}–${item.plannedEndTime} WIB (rencana)`:'Jam belum dipilih'}
+function jtCartScheduleLabel(item){return item.plannedStartTime&&item.plannedEndTime?`${jtFormatTime(item.plannedStartTime)}–${jtFormatTime(item.plannedEndTime)} WIB (rencana)`:'Jam belum dipilih'}
 // Legacy selections are migration input, never a second checkout. Preserve journal locks.
 const jtLockedStates=new Set(['PREPARED','IN_FLIGHT','UNKNOWN','AWAITING_CONFIRMATION','CONFIRMED','PARTIAL']);
 function jtJournalLocked(scope){
  try{const raw=localStorage.getItem('jt_i5_draft_'+scope);if(!raw)return false;const record=JSON.parse(raw);return !record||!['DRAFT','BLOCKED','COMPENSATED',...jtLockedStates].includes(record.state)||jtLockedStates.has(record.state)}catch{return true}
 }
-function jtDraftLocked(){return !!TripState.restoring||jtJournalLocked('cart')||!!(TripState.draft.id&&jtJournalLocked('plan:'+TripState.draft.id))}
+function jtDraftLocked(){return !!TripState.restoring||!!TripState.restoreFailed||!!TripState.saving||jtJournalLocked('cart')||!!(TripState.draft.id&&jtJournalLocked('plan:'+TripState.draft.id))}
 function jtSelectionKey(item){
  if(!item||!['hotel','wisata','transport'].includes(item.type))return '';
  const fields=item.type==='hotel'?['hotelId','roomId','checkIn','checkOut','guests']:item.type==='wisata'?['destinationId','visitDate','quantity','tier']:['vehicleId','startDate','endDate','withDriver'];
@@ -375,3 +378,5 @@ try{const old=JSON.parse(sessionStorage.getItem('jt_cart')||'[]');state.cart=Arr
 // I5: expose selection-only data to isolated, non-mutating Contract 0.2 preview.
 window.JTInteropI5Cart=()=>({items:state.cart.map(c=>({...c.item})),quote:state.quote?{total:state.quote.total,items:state.quote.items,available:state.quote.available}:null});
 $('#jtMigrateLegacy').onclick=jtMigrateLegacy;
+
+window.JTPhase2CheckoutBlocked=()=>jtDraftLocked()||state.cart.length>0;

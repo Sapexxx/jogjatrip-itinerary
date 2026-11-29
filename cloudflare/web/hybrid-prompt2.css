@@ -74,3 +74,6 @@
 
 /* Phase 2A: one editable preference form; A2 displays a summary. */
 .jt-pref-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3);margin:var(--s-3) 0}.jt-pref-summary p{margin:0}.jt-shell-notice{max-width:1200px;margin:var(--s-3) auto}.guest-chip{white-space:nowrap}.jt-live-preferences{scroll-margin-top:100px}
+
+/* Phase 2 consolidated agenda. */
+#services .section-top{margin-top:var(--s-4)}.jt-schedule-form textarea{width:100%;min-height:80px;padding:var(--s-3);font:inherit;border:1px solid var(--border-strong);border-radius:var(--r-control)}#jtLegacyRecovery{margin:var(--s-3) 0}#jtLegacyRecovery summary{cursor:pointer;font-weight:700}#jtLegacyRecovery ul{padding-inline-start:var(--s-5)}#jtLegacyJournal .jt-i5-checkout{margin-top:var(--s-3)}#ibEstimate{background:var(--summary-bg);border:1px solid var(--card-border);border-radius:var(--r-card);padding:var(--s-4)}

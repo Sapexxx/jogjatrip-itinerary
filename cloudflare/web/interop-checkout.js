@@ -248,6 +248,7 @@ function mount(){
   }else el.append(heading,detail,action,note,statusForm);
   anchor.parentNode.insertBefore(el,anchor);panels.set(view.id,{view,detail,action,prep});
   action.addEventListener('click',async()=>{
+   if(view.readOnly)return;
    const input=view.get();if(!input)return;
    action.disabled=true;
    try{
@@ -272,7 +273,7 @@ function mount(){
     prep.consentText.textContent=' Saya setuju nama, telepon, dan email digunakan untuk persiapan checkout'+(selected.length?' bagi '+selected.join(', '):'')+'; data hanya diteruskan pada transaksi yang nanti diotorisasi.';
     prep.review.textContent=(selected.length?Object.keys(counts).map(k=>names[k]+': '+counts[k]+' pilihan').join(' · '):'Belum ada layanan terpilih')+' · Stok belum ditahan. Total menggunakan quote server; tidak ada biaya tambahan yang dihitung oleh UI.';
     prep.amount.textContent=' Saya menyetujui total '+(input?.quote?'Rp '+input.quote.total.toLocaleString('id-ID'):'(belum tersedia)')+' (simulasi).';
-    const blocked=!!problem||!input?.quote?.available||!!(prior&&LOCKED.has(prior.state))||prep.busy;
+    const blocked=!!problem||root.JTPhase2CheckoutBlocked?.()===true||!input?.quote?.available||!!(prior&&LOCKED.has(prior.state))||prep.busy;
     prep.payMode.disabled=blocked;prep.consent.disabled=blocked;prep.price.disabled=blocked;prep.makeToken.disabled=blocked;prep.saved.disabled=blocked||!prep.token;prep.recover.disabled=!(prior&&LOCKED.has(prior.state))||prep.busy;prep.submit.disabled=blocked||!prep.consent.checked||!prep.price.checked||!prep.saved.checked||!prep.token;
    }
    if(view.readOnly){action.disabled=true;detail.textContent=prior?description(prior.state):'Referensi lama hanya untuk pemeriksaan status.';}
