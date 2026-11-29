@@ -203,18 +203,19 @@ try{
   const demoOpen=async(mode)=>{
    await evaluate(`(()=>{page('journey');document.querySelectorAll('input[name=scope]').forEach(n=>n.checked=true);planState.id='FIXTURE-PLAN';const type='${mode}'==='transport'?'transport':'hotel';const item=type==='hotel'?{type,hotelId:'H1',roomId:'R1',checkIn:tripDate(),checkOut:endDate(tripDate(),2),guests:2}:{type,vehicleId:'V1',startDate:tripDate(),endDate:endDate(tripDate(),2),withDriver:false};planState.activities=[{title:'Fixture',type,date:tripDate(),startTime:'09:00',endTime:'10:00',sourceItem:item}];integrated.quote={total:100000,available:true,items:[{type,title:'Fixture',amount:100000,available:true}]};integrated.quoteAt=Date.now();JTPhase3Checkout.openPlan('${mode}');})()`);
   };
-  const accept=async()=>{for(let i=0;i<30;i++){if(await evaluate("!!document.querySelector('dialog[open] [data-accept]')")){await evaluate("document.querySelector('dialog[open] [data-accept]').click()");return true}await wait(50)}return false};
+  const accept=async()=>{for(let i=0;i<30;i++){if(await evaluate("!!document.querySelector('dialog.ux-confirm-dialog[open] .btn--primary')")){await evaluate("document.querySelector('dialog.ux-confirm-dialog[open] .btn--primary').click()");return true}await wait(50)}return false};
   const until=async expr=>{for(let i=0;i<50;i++){if(await evaluate(expr))return true;await wait(50)}return false};
   const runDemo=async scenario=>{await evaluate(`(()=>{document.querySelector('#jtP4Scenario').value='${scenario}';document.querySelector('#jtP4RunDemo').click()})()`);return await accept()&&await until("jtActiveRoute.name==='orders'&&!!document.querySelector('#jtP4Refresh')")};
   let scopeOK=true;
   for(const mode of ['itinerary','hotel','transport']){
    await demoOpen(mode);
-   scopeOK=scopeOK&&await runDemo('confirm-rejected')&&await evaluate("document.querySelectorAll('#jtPhase4Detail .jd-item').length===1&&!!document.querySelector('#jtP4Refund')&&!location.hash.includes('token')&&document.querySelector('#jtPhase4Detail').textContent.includes('Sebagian berhasil')");
+   const result=await runDemo('confirm-rejected');scopeOK=(result&&await evaluate("document.querySelectorAll('#jtPhase4Detail .jd-item').length===1&&!!document.querySelector('#jtP4Refund')&&!location.hash.includes('token')&&document.querySelector('#jtPhase4Detail').textContent.includes('Sebagian berhasil')");
   }
   checks.push({viewport:width,check:'A4 demo works in A3, C2, C4 without excluded components or token URL',passed:scopeOK});
   await evaluate("(()=>{page('packages');pkgState.selected={id:'jogja-klasik',components:[{id:'stay',kind:'hotel',dayOffset:0},{id:'visit',kind:'wisata',dayOffset:0}],addOns:[]};pkgState.quote={available:true,items:[{item:{type:'hotel'},componentId:'stay',amount:850000},{item:{type:'wisata'},componentId:'visit',amount:180000}],pricing:{bundleDiscount:51500,total:978500}};pkgState.quoteAt=Date.now();JTPhase3Checkout.openPackage()})()");
   const packageDemo=await runDemo('confirm-rejected');
   const siblings=await evaluate("document.querySelectorAll('#jtPhase4Detail .jd-item').length===2&&document.querySelector('#jtPhase4Detail').textContent.includes('JogjaWisata')");
+  if(!packageDemo||!siblings||!await evaluate("!!document.querySelector('#jtP4Refund')"))throw Error('Phase 4 package demo failed to enter partial status');
   await evaluate("document.querySelector('#jtP4Refund').click()");
   const refund=await accept()&&await until("document.querySelector('#jtPhase4Detail').textContent.includes('Refund sebagian (simulasi)')&&!document.querySelector('#jtP4Refund')");
   checks.push({viewport:width,check:'B2 partial refund preserves confirmed sibling, recalculates discount',passed:packageDemo&&siblings&&refund&&await evaluate("document.querySelector('#jtPhase4Detail').textContent.includes('Terkonfirmasi')")});
