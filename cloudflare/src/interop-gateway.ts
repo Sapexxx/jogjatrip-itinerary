@@ -10,11 +10,11 @@ import {contractState} from './core.ts';
 
 export type ReadStatus='NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'AWAITING_CONFIRMATION'|'CONFIRMED'|'COMPENSATED'|'PARTIAL'|'BLOCKED';
 export interface PublicItemStatus {
- index:number;provider:string;reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED';
+ index:number;provider:string;paymentVerified:boolean;voucher?:{code:string};reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED';
 }
 export interface PublicCheckoutStatus {
  orderId:string;status:ReadStatus;totalItems:number;items:PublicItemStatus[];
- paymentVerified:false;bookingsAtomic:false;verifiedBy:'D1_JOURNAL';
+ paymentVerified:boolean;paymentMode:'simulated'|'reservation_only';bookingsAtomic:false;verifiedBy:'D1_JOURNAL';
 }
 type View={checkout:CheckoutRecord;operations:JournalRecord[]};
 export function projectCheckout(view:View):PublicCheckoutStatus {
@@ -33,7 +33,10 @@ export function projectCheckout(view:View):PublicCheckoutStatus {
   // has no financial status in its response, and unresolved mutations invalidate it.
   const latest=state==='CONFIRMED'?confirm?.result:state==='HELD'?hold?.result:state==='RELEASED'?release?.result:undefined;
   const recorded=contractState(latest&&'reservationState' in latest?latest.reservationState:undefined,latest&&'paymentState' in latest?latest.paymentState:undefined);
-  return {index,provider:offer.provider,state,...recorded};
+  const receipt=latest&&'payment' in latest?latest.payment:undefined;
+  const verified=checkout.intent.paymentMode==='simulated'&&state==='CONFIRMED'&&recorded.paymentState==='paid'&&receipt?.method==='simulated'&&receipt.reference==='PAY-'+checkout.externalRef&&typeof receipt.paidAt==='string'&&Number.isFinite(Date.parse(receipt.paidAt));
+  const voucher=verified&&latest&&'voucher' in latest&&latest.voucher?.code?{code:latest.voucher.code}:undefined;
+  return {index,provider:offer.provider,state,...recorded,paymentVerified:verified,...(voucher?{voucher}:{})};
  });
  const count=(s:PublicItemStatus['state'])=>items.filter(i=>i.state===s).length;
  let status:ReadStatus='BLOCKED';
@@ -46,7 +49,7 @@ export function projectCheckout(view:View):PublicCheckoutStatus {
  else if(count('NOT_STARTED')===items.length)status='NOT_STARTED';
  else if(count('HELD')>0&&count('REJECTED')===0&&count('RELEASED')===0)status='IN_FLIGHT';
  else if(count('RELEASED')>0)status='PARTIAL';
- return {orderId:checkout.orderId,status,totalItems:items.length,items,paymentVerified:false,bookingsAtomic:false,verifiedBy:'D1_JOURNAL'};
+ return {orderId:checkout.orderId,status,totalItems:items.length,items,paymentVerified:status==='CONFIRMED'&&items.length>0&&items.every(i=>i.paymentVerified),paymentMode:checkout.intent.paymentMode==='simulated'?'simulated':'reservation_only',bookingsAtomic:false,verifiedBy:'D1_JOURNAL'};
 }
 export function createInteropReadGateway(db:D1Binding){
  const journal=createInteropJournal(db);

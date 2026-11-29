@@ -24,6 +24,8 @@ export interface WorkerEnv {
   INTEROP_HOLDS?: string;
   // Separate opt-in for read-only provider preflight and D1 preparation; no saga.
   INTEROP_PREPARE_ENABLED?: string;
+  // Candidate, prepare-only: explicit opt-in; never authorizes execution.
+  INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED?: string;
   TRANSPORT_PARTNER_TOKEN?: string;
 }
 export type ProviderKind = 'hotel' | 'wisata' | 'transport';

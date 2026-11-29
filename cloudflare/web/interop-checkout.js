@@ -73,6 +73,7 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
   assert(typeof approval.planToken==='string'&&/^[a-f0-9]{48}$/.test(approval.planToken),'PLAN_AUTH_REQUIRED');
   const customer={name:String(approval.customer?.name||'').trim(),phone:String(approval.customer?.phone||'').trim(),email:String(approval.customer?.email||'').trim()};
   assert(customer.name.length>=2&&customer.name.length<=100&&/^[0-9+ -]{9,20}$/.test(customer.phone)&&customer.email.length<=120&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email),'INVALID_CUSTOMER');
+  assert(approval.paymentMode===undefined||approval.paymentMode==='simulated','INVALID_PAYMENT_MODE');
   const scope=input.scope;
   assert(!LOCKED.has(get(scope)?.state),'CHECKOUT_STATE_LOCKED');
   // Copy the exact reviewed selection before awaiting crypto/storage.
@@ -88,7 +89,7 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
    const response=await fetcher('/api/interop/itineraries/'+encodeURIComponent(scope.slice(5))+'/prepare',{
     method:'POST',credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',
     headers:{'Content-Type':'application/json','Accept':'application/json','X-Plan-Token':approval.planToken},
-    body:JSON.stringify({key:draft.key,accessToken,consent:true,approvedTotal:approval.approvedTotal,approvedItems,customer})
+    body:JSON.stringify({key:draft.key,accessToken,consent:true,approvedTotal:approval.approvedTotal,approvedItems,customer,...(approval.paymentMode==='simulated'?{paymentMode:'simulated'}:{})})
    });
    if(!response.ok)throw Error('PREPARATION_NOT_VERIFIED');
    const result=await response.json();
@@ -107,7 +108,7 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
   });
   if(!response.ok)throw Error('RECOVERY_NOT_VERIFIED');
   const data=await response.json();
-  assert(data.verifiedBy==='D1_JOURNAL'&&/^JT-[a-f0-9]{32}$/.test(data.orderId)&&(!prior.orderId||prior.orderId===data.orderId)&&data.paymentVerified===false&&data.bookingsAtomic===false&&(data.status==='NOT_STARTED'||STATES.has(data.status)&&!['DRAFT','PREPARED'].includes(data.status)),'INVALID_RECOVERY_RESPONSE');
+  assert(data.verifiedBy==='D1_JOURNAL'&&/^JT-[a-f0-9]{32}$/.test(data.orderId)&&(!prior.orderId||prior.orderId===data.orderId)&&typeof data.paymentVerified==='boolean'&&data.bookingsAtomic===false&&(data.status==='NOT_STARTED'||STATES.has(data.status)&&!['DRAFT','PREPARED'].includes(data.status)),'INVALID_RECOVERY_RESPONSE');
   // Always retain the local lock: even a terminal journal result is not proof
   // that the plan is editable or that a second checkout is authorized.
   const current=get(scope);assert(current&&current.key===prior.key,'RECOVERY_REFERENCE_CHANGED');
@@ -145,7 +146,7 @@ function mount(){
    return s?{scope:s.id?'plan:'+s.id:'plan:',items:s.items,quote:s.quote}:null;
   }}
  ];
- const panels=new Map();let preparationEnabled=false;
+ const panels=new Map();let preparationEnabled=false,simulatedPaymentEnabled=false;
  for(const view of views){
   const anchor=doc.getElementById(view.anchor);if(!anchor)continue;
   const el=doc.createElement('section');el.className='jt-i5-checkout';el.setAttribute('aria-label','Persiapan perjalanan');
@@ -180,7 +181,9 @@ function mount(){
     if(data.verifiedBy!=='D1_JOURNAL'||data.orderId!==id||!STATES.has(data.status)&&data.status!=='NOT_STARTED')
      throw Error('Respons status tidak dapat diverifikasi.');
     const labels=Array.isArray(data.items)?data.items.map(x=>root.JTUXStatus?.item(x)||'Status komponen belum tersedia').join(' · '):'';
-    statusOut.textContent='Status tersimpan: '+(root.JTUXStatus?.journal(data.status)||'Sedang diperbarui')+'. '+labels+'. Informasi ini bukan bukti pembayaran nyata.';
+    const verified=Array.isArray(data.items)&&data.items.length>0&&data.status==='CONFIRMED'&&data.paymentMode==='simulated'&&data.paymentVerified===true&&data.items.every(x=>x.paymentVerified===true&&x.paymentState==='paid');
+    const vouchers=Array.isArray(data.items)?data.items.filter(x=>x.paymentVerified===true&&x.paymentState==='paid'&&typeof x.voucher?.code==='string').map(x=>x.provider+': '+x.voucher.code).join(' · '):'';
+    statusOut.textContent='Status tersimpan: '+(root.JTUXStatus?.journal(data.status)||'Sedang diperbarui')+'. '+labels+'. '+(verified?'Pembayaran simulasi seluruh komponen terverifikasi.':'Pembayaran simulasi keseluruhan belum terverifikasi.')+(vouchers?' Voucher simulasi: '+vouchers+'.':'')+' Bukan bukti pembayaran uang nyata.';
    }catch(_){statusOut.textContent='Status checkout tidak tersedia atau belum dapat diverifikasi. Jangan mengirim ulang transaksi.'}
    finally{tokenInput.value='';check.disabled=false}
   });
@@ -192,13 +195,14 @@ function mount(){
    const review=doc.createElement('p');review.className='help-text';review.setAttribute('role','status');section.append(review);
    const priceLabel=doc.createElement('label'),price=doc.createElement('input');price.type='checkbox';price.checked=false;
    const amount=doc.createElement('span');priceLabel.append(price,amount);
+   const payLabel=doc.createElement('label'),payMode=doc.createElement('input');payMode.type='checkbox';payMode.checked=false;payLabel.hidden=true;payLabel.append(payMode,doc.createTextNode(' Siapkan mode pembayaran simulasi bersama (belum membayar). Seluruh provider harus mendukungnya.'));
    const submit=doc.createElement('button');submit.type='button';submit.className='outlinewide';submit.textContent='Simpan persiapan pesanan (tanpa booking)';
    const out=doc.createElement('p');out.setAttribute('role','status');out.setAttribute('aria-live','polite');
    const help=doc.createElement('small');help.textContent='Persetujuan ini tidak melakukan pembayaran atau reservasi. Simpan kode rahasia sebelum melanjutkan; kode tidak dapat dipulihkan.';
    const makeToken=doc.createElement('button');makeToken.type='button';makeToken.className='outlinewide';makeToken.textContent='Buat kode rahasia pesanan';
    const savedLabel=doc.createElement('label'),saved=doc.createElement('input');saved.type='checkbox';saved.checked=false;savedLabel.append(saved,doc.createTextNode(' Saya sudah menyimpan kode rahasia ini secara aman.'));
-   section.append(dataLabel,priceLabel,makeToken,savedLabel,submit,out,help);el.append(heading,detail,action,note,section,statusForm);
-   prep={section,consent,consentText,review,price,amount,submit,out,makeToken,saved,token:null,busy:false,signature:null};
+   section.append(dataLabel,priceLabel,payLabel,makeToken,savedLabel,submit,out,help);el.append(heading,detail,action,note,section,statusForm);
+   prep={section,consent,consentText,review,price,amount,payLabel,payMode,submit,out,makeToken,saved,token:null,busy:false,signature:null};
    makeToken.addEventListener('click',()=>{if(makeToken.disabled)return;prep.token=manager.createToken();tokenInput.value=prep.token;saved.checked=false;out.textContent='Token tersedia pada kolom status. Salin dan simpan secara aman sebelum melanjutkan.';refresh('plan')});
    const copyToken=doc.createElement('button');copyToken.type='button';copyToken.className='outlinewide';copyToken.textContent='Salin kode rahasia';
    copyToken.addEventListener('click',async()=>{if(!/^[a-f0-9]{64}$/.test(tokenInput.value))return;try{await root.navigator.clipboard.writeText(tokenInput.value);statusOut.textContent='Kode disalin. Simpan secara aman.'}catch{statusOut.textContent='Salin token secara manual dari kolom token.';tokenInput.select()}});
@@ -217,7 +221,7 @@ function mount(){
    saved.addEventListener('change',()=>refresh('plan'));
    const reset=()=>{consent.checked=false;price.checked=false;refresh('plan')};
    for(const id of ['ibName','ibPhone','ibEmail'])doc.getElementById(id)?.addEventListener('input',reset);
-   consent.addEventListener('change',()=>refresh('plan'));price.addEventListener('change',()=>refresh('plan'));
+   payMode.addEventListener('change',()=>{price.checked=false;refresh('plan')});consent.addEventListener('change',()=>refresh('plan'));price.addEventListener('change',()=>refresh('plan'));
    submit.addEventListener('click',async()=>{
     const input=view.get(),live=root.JTInteropI5Plan?.();
     if(!preparationEnabled||prep.busy||!input||!live||!consent.checked||!price.checked||!prep.saved.checked||!prep.token)return;
@@ -225,7 +229,7 @@ function mount(){
     const customer={name:doc.getElementById('ibName')?.value,phone:doc.getElementById('ibPhone')?.value,email:doc.getElementById('ibEmail')?.value};
     prep.busy=true;submit.disabled=true;
     try{
-     const result=await manager.prepareServer(input,{consent:consent.checked,priceAccepted:price.checked,approvedTotal:input.quote.total,planToken:live.planToken,accessToken:prep.token,customer},root.fetch.bind(root),token=>{tokenInput.value=token;orderInput.value=''});
+     const result=await manager.prepareServer(input,{consent:consent.checked,priceAccepted:price.checked,approvedTotal:input.quote.total,planToken:live.planToken,accessToken:prep.token,customer,...(simulatedPaymentEnabled&&prep.payMode.checked?{paymentMode:'simulated'}:{})},root.fetch.bind(root),token=>{tokenInput.value=token;orderInput.value=''});
      orderInput.value=result.orderId;out.textContent='Checkout '+result.orderId+' tersimpan. Belum ada booking. Simpan token akses pada kolom status.';
     }catch(e){out.textContent='Persiapan belum dapat diverifikasi. Periksa status atau minta bantuan operator; jangan ulangi jika hasil belum pasti.'}
     finally{prep.busy=false;prep.token=null;prep.saved.checked=false;consent.checked=false;price.checked=false;refresh('plan')}
@@ -249,8 +253,8 @@ function mount(){
    const prior=input?manager.get(input.scope):null;
    if(prep){
     const live=root.JTInteropI5Plan?.(),signature=input?canonical({scope:input.scope,items:input.items,quote:input.quote,revision:live?.quoteRevision??0}):null;
-    if(signature!==prep.signature){prep.signature=signature;prep.consent.checked=false;prep.price.checked=false;prep.token=null;prep.saved.checked=false}
-    prep.section.hidden=!preparationEnabled;
+    if(signature!==prep.signature){prep.signature=signature;prep.consent.checked=false;prep.price.checked=false;prep.payMode.checked=false;prep.token=null;prep.saved.checked=false}
+    prep.section.hidden=!preparationEnabled;prep.payLabel.hidden=!simulatedPaymentEnabled;if(!simulatedPaymentEnabled)prep.payMode.checked=false;
     const names={hotel:'Sistem Hotel',wisata:'Sistem Wisata',transport:'Sistem Transportasi'};
     const counts={};for(const item of input?.items||[]){if(Object.hasOwn(names,item.type))counts[item.type]=(counts[item.type]||0)+1;}
     const selected=Object.keys(counts).map(k=>names[k]);
@@ -258,7 +262,7 @@ function mount(){
     prep.review.textContent=(selected.length?Object.keys(counts).map(k=>names[k]+': '+counts[k]+' pilihan').join(' · '):'Belum ada layanan terpilih')+' · Stok belum ditahan. Total menggunakan quote server; tidak ada biaya tambahan yang dihitung oleh UI.';
     prep.amount.textContent=' Saya menyetujui total '+(input?.quote?'Rp '+input.quote.total.toLocaleString('id-ID'):'(belum tersedia)')+' (simulasi).';
     const blocked=!!problem||!input?.quote?.available||!!(prior&&LOCKED.has(prior.state))||prep.busy;
-    prep.consent.disabled=blocked;prep.price.disabled=blocked;prep.makeToken.disabled=blocked;prep.saved.disabled=blocked||!prep.token;prep.recover.disabled=!(prior&&LOCKED.has(prior.state))||prep.busy;prep.submit.disabled=blocked||!prep.consent.checked||!prep.price.checked||!prep.saved.checked||!prep.token;
+    prep.payMode.disabled=blocked;prep.consent.disabled=blocked;prep.price.disabled=blocked;prep.makeToken.disabled=blocked;prep.saved.disabled=blocked||!prep.token;prep.recover.disabled=!(prior&&LOCKED.has(prior.state))||prep.busy;prep.submit.disabled=blocked||!prep.consent.checked||!prep.price.checked||!prep.saved.checked||!prep.token;
    }
    if(prior&&LOCKED.has(prior.state)){
     action.disabled=true;detail.textContent=description(prior.state);
@@ -270,7 +274,7 @@ function mount(){
   }
  }
  refresh();
- return Object.freeze({refresh,manager,setPreparationEnabled(enabled){preparationEnabled=enabled===true;refresh('plan')}});
+ return Object.freeze({refresh,manager,setPreparationEnabled(enabled,paymentEnabled=false){preparationEnabled=enabled===true;simulatedPaymentEnabled=preparationEnabled&&paymentEnabled===true;refresh('plan')}});
 }
 const api={createDraftManager,inspect,description,mount};
 root.JTInteropI5=api;

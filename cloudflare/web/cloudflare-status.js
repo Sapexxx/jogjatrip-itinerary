@@ -23,7 +23,7 @@
    const response=await fetch('/api/health',{cache:'no-store'});
    if(!response.ok){show('Kesiapan checkout belum dapat diverifikasi. Simpan rencana; jangan melakukan booking.');disable();return}
    const health=await response.json();
-   window.JTInteropI5Mounted?.setPreparationEnabled(health.interopPreparationEnabled===true);
+   window.JTInteropI5Mounted?.setPreparationEnabled(health.interopPreparationEnabled===true,health.simulatedPaymentPreparationEnabled===true);
    if(health.bookingEnabled !== false && health.bookingEnabled===true){
     bookingAllowed=true;
     document.querySelectorAll(targets).forEach(button=>{
