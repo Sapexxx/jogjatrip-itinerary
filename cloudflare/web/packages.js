@@ -72,9 +72,21 @@ pkgEl('jtPackageCalendarCheck').onclick=async()=>{
  const snapshot=packageBody(),ticket=++jtCalendarGeneration,box=pkgEl('jtPackageCalendar'),button=pkgEl('jtPackageCalendarCheck');box.textContent='Memeriksa tanggal melalui API…';button.disabled=true;
  try{
   const days=Array.from({length:5},(_,i)=>endDate(snapshot.startDate,i));
-  const results=await Promise.all(days.map(async date=>{try{const q=await request('/api/packages/'+encodeURIComponent(p.id)+'/quote',{method:'POST',body:JSON.stringify({...snapshot,startDate:date})});return {date,q}}catch{return {date,q:null}}}));
+  const results=await Promise.all(days.map(async date=>{try{const result=await request('/api/packages/'+encodeURIComponent(p.id)+'/calendar',{method:'POST',body:JSON.stringify({...snapshot,startDate:date})});return {date,...result}}catch{return {date,state:'unknown',quote:null}}}));
   if(ticket!==jtCalendarGeneration||pkgState.selected?.id!==p.id)return;
-  box.replaceChildren();for(const {date,q} of results){const b=document.createElement('button');b.type='button';b.className='btn-secondary';b.disabled=q?.available!==true;b.textContent=jtFormatDate(date)+' · '+(q?.available===true?money(q.pricing.total)+' · tersedia saat diperiksa':q?'Tidak tersedia':'Belum terverifikasi');b.onclick=()=>{pkgEl('jtPrefStart').value=date;pkgEl('jtPrefStart').dispatchEvent(new Event('change',{bubbles:true}));toast('Tanggal dipilih. Periksa harga dan stok sekali lagi.')};box.append(b)}
+  box.replaceChildren();for(const {date,state,quote:q,replacement} of results){
+   const b=document.createElement('button');b.type='button';b.className='btn-secondary';b.disabled=q?.available!==true;
+   const text=state==='replacement'?'Hotel pengganti: '+replacement.name+' · '+money(q.pricing.total):state==='available'?money(q.pricing.total)+' · tersedia saat diperiksa':state==='unavailable'?'Tidak tersedia':'Belum terverifikasi';
+   b.textContent=jtFormatDate(date)+' · '+text;b.setAttribute('aria-label',b.textContent);b.dataset.calendarState=state;
+   b.onclick=async()=>{
+    if(ticket!==jtCalendarGeneration)return;
+    if(replacement&&!await window.JTUXDialog.confirm('Pilih hotel pengganti '+replacement.name+'? Total saat diperiksa '+money(q.pricing.total)+'. Harga akan diperiksa ulang.'))return;
+    if(ticket!==jtCalendarGeneration)return;
+    pkgEl('jtPrefStart').value=date;pkgEl('jtPrefStart').dispatchEvent(new Event('change',{bubbles:true}));
+    if(replacement){jtHotelSwap={hotelId:replacement.hotelId,roomId:replacement.roomId};pkgEl('jtPackageResetSwap').hidden=false;pkgEl('jtPackageSwapNotice').textContent='Hotel pengganti dipilih: '+replacement.name;}
+    toast('Tanggal dipilih. Periksa harga dan stok sekali lagi.');
+   };box.append(b)
+  }
  }finally{button.disabled=false}
 };
 
