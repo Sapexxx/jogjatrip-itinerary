@@ -1,3 +1,4 @@
+import {wisataToken} from './provider-credentials.ts';
 /** Internal checkout-to-saga orchestration. Not imported by Worker routes.
  * Caller must supply a server-owned staging/release authorization function.
  * No client-supplied approval flag is an authorization. No fallback to legacy.
@@ -25,7 +26,7 @@ export function createInternalCheckoutBridge(env:WorkerEnv,fetcher:Fetcher,optio
   // Resolve all configured clients before any mutation.
   const clients:Partial<Record<ProviderKind,ReturnType<typeof createInteropClient>>>={};
   for(const offer of checkout.offers){
-   const [urlKey,tokenKey]=bindings[offer.provider],baseUrl=config[urlKey],partnerToken=config[tokenKey];
+   const [urlKey,tokenKey]=bindings[offer.provider],baseUrl=config[urlKey],partnerToken=offer.provider==='wisata'?wisataToken(config):config[tokenKey];
    if(!baseUrl||typeof partnerToken!=='string'||partnerToken.length<24||!/^[-A-Za-z0-9._~+/]+=*$/.test(partnerToken))throw new JournalError('PROVIDER_NOT_CONFIGURED',503);
    clients[offer.provider]=createInteropClient({provider:offer.provider,baseUrl,token:partnerToken,fetcher});
   }

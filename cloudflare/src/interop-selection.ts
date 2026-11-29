@@ -1,3 +1,4 @@
+import {wisataToken} from './provider-credentials.ts';
 /** Server-owned material selection policy. Independent provider availability
  * response + canonical offer, not display attributes or browser proof.
  * Reviewed provider implementations bind their signed offer to resource, dates
@@ -20,7 +21,7 @@ function identity(item:Readonly<ServiceItem>):string|undefined{
 export function createMaterialSelectionPolicy(env:WorkerEnv,fetcher:Fetcher):AdapterPolicy{
  const config={...env};
  async function get(kind:ServiceItem['type'],path:string,params:Record<string,string>):Promise<Record<string,unknown>|null>{
-  const [urlKey,tokenKey]=bindings[kind],base=config[urlKey],token=config[tokenKey];
+  const [urlKey,tokenKey]=bindings[kind],base=config[urlKey],token=kind==='wisata'?wisataToken(config):config[tokenKey];
   if(typeof base!=='string'||typeof token!=='string'||token.length<24||!/^[-A-Za-z0-9._~+/]+=*$/.test(token))return null;
   const origin=new URL(base);
   if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)return null;
