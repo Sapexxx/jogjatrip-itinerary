@@ -1,0 +1,43 @@
+name: PDF hybrid browser acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/web/**'
+      - 'cloudflare/tools/pdf-ui-browser.mjs'
+      - 'cloudflare/tests/pdf-demo-flow.test.mjs'
+      - '.github/workflows/pdf-hybrid-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pdf-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run PDF demo unit checks
+        run: node --test cloudflare/tests/pdf-demo-flow.test.mjs cloudflare/tests/hybrid-prompt2-rules.test.mjs
+      - name: Capture all 13 PDF page variants in Chromium
+        run: node cloudflare/tools/pdf-ui-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-hybrid-browser-evidence
+          path: pdf-ui-report/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-hybrid-source-snapshot
+          path: |
+            cloudflare/web/pdf-demo.html
+            cloudflare/web/pdf-demo.js
+            cloudflare/web/pdf-demo.css
+            cloudflare/web/tokens.css
+            cloudflare/web/hybrid-prompt2-rules.js
+            cloudflare/tools/pdf-ui-browser.mjs
+          retention-days: 7
