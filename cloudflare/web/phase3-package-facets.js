@@ -33,8 +33,7 @@
  }
  const page=document.getElementById('packages'),dynamic=document.getElementById('allSmartPackages'),curated=document.getElementById('packageCards');
  if(!page||!dynamic||!curated)return;
- // Existing IDs remain mounted for backward compatibility; the shared facet controller replaces their visible controls.
- for(const x of page.querySelectorAll('.v4-theme-tabs,.v4-controls'))x.hidden=true;
+ // One shared facet controller; obsolete duplicate controls are removed.
  const panel=document.createElement('section');panel.className='panel';panel.setAttribute('aria-label','Filter semua paket');
  panel.innerHTML='<h3>Jelajahi paket</h3><p class="help-text">Filter berlaku pada paket dinamis dan terkurasi. Harga katalog adalah estimasi sebelum diskon dan tambahan; stok diperiksa saat memilih.</p><div class="fields" id="jtFacetFields"></div><div class="fields"><label>Anggaran maksimum (Rp)<input id="jtFacetMax" type="number" min="0" step="10000" placeholder="Tanpa batas"></label><label><input id="jtFacetDiscount" type="checkbox"> Hanya paket dengan diskon terkonfigurasi</label></div><button class="btn-secondary" type="button" id="jtFacetReset">Reset filter</button><p id="jtFacetCount" role="status"></p>';
  dynamic.before(panel);
