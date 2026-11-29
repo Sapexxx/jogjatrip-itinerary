@@ -18,7 +18,7 @@ const error=(res,status,code)=>response(res,status,{code,message:'fixture reject
 // Adapter for the existing 0.2 fixture: its consumer tests use a frozen clock,
 // explicit quantity and minimal operation responses. HTTP checker requires
 // real-time TTL, default quantity, full Hold responses and validation errors.
-async function serverFor(t,version,broken=false){
+async function serverFor(t,version,broken=false,partialRefund=false){
  const m=mockProvider('hotel',8,{simulatedPayment:version==='0.3.0'});
  m.advance(Date.now()-Date.parse('2026-12-01T03:00:00Z'));
  const modern=version==='0.3.0',cancelled=new Map(),replay=new Map(),calls=[];
@@ -57,7 +57,8 @@ async function serverFor(t,version,broken=false){
      if(r)return serialized===r.body?response(res,200,r.result):error(res,409,'IDEMPOTENCY_CONFLICT');
      if(op==='cancel'){
       if(!modern||h.reservationState!=='reserved'||prior)return error(res,409,'CANCEL_NOT_ALLOWED');
-      const result={reservationState:'cancelled',paymentState:'refunded',refundAmount:h.totalPrice};cancelled.set(id,result);replay.set(rkey,{body:serialized,result});return response(res,200,result);
+      const refundAmount=partialRefund?Math.floor(h.totalPrice/2):h.totalPrice;
+      const result={reservationState:'cancelled',paymentState:refundAmount===h.totalPrice?'refunded':refundAmount===0?'paid':'partially_refunded',refundAmount};cancelled.set(id,result);replay.set(rkey,{body:serialized,result});return response(res,200,result);
      }
      if(op==='confirm'&&body?.payment&&body.payment.amount!==h.totalPrice)return error(res,400,'INVALID_PAYMENT');
      const r2=await fetcher(p,'POST',body,key),d=await r2.json();
@@ -127,4 +128,12 @@ test('schemas reject invalid payment, event and cancellation shape and keep 0.2 
  const page=schema('booking-event-page');assert.ok(page({events:[{...e,status:'cancelled',paymentState:'partially_refunded'}],nextCursor:1,hasMore:false}));
  const log=schema('interop-log-response');assert.ok(log({logs:[],nextCursor:null,hasMore:false}));assert.equal(log({logs:[]}),false);
  const hold=schema('hold-response');assert.ok(hold({holdId:'H1',offerId:'O',externalRef:'REF',reservationState:'cancelled',paymentState:'partially_refunded',totalPrice:10,currency:'IDR',expiresAt:null}));
+});
+
+test('PM refund policy: partial refund checker accepts correct state and idempotent replay',async t=>{
+ const s=await serverFor(t,'0.3.0',false,true);
+ const r=await checker(join(root,'tools/interop-contract-check.mjs'),s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
+ assert.equal(r.code,0,r.out);
+ assert.match(r.out,/PASS  13 reserved cancellation with refund policy/);
+ assert.match(r.out,/PASS  13 cancel replay unchanged/);
 });
