@@ -75,3 +75,77 @@ test('curated editorial recipes resolve only real catalog IDs, cover >=12 when s
  const changed=await materializeCurated(env,hotels,rooms.filter(r=>r.roomId!==a[0].components[0].roomId),destinations,2);
  assert.ok(!changed.some(p=>p.id===a[0].id));
 });
+
+
+import {validatePackageApproval} from '../src/interop-package-preparation.ts';
+import {calendarPackageDay} from '../src/package-swap.ts';
+import {issueSimulationApproval,handleCustomerSimulation,simulationCustomerEnabled} from '../src/simulation-staging-route.ts';
+import {createInteropJournal} from '../src/interop-journal.ts';
+import {sha256} from '../src/core.ts';
+import vm from 'node:vm';
+
+test('Phase 3 package approval is bound to exact gross, discount, payable and material selection',async()=>{
+ const q=await quoteCustomPackage({CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'5'},{items:[hotel,wisata]},async(_e,it)=>it.type==='hotel'?850000:180000);
+ const approved={approvedItems:[hotel,wisata],approvedDiscount:51500,approvedTotal:978500};
+ assert.deepEqual(validatePackageApproval(q,approved),{items:[hotel,wisata],gross:1030000,discount:51500,payable:978500});
+ for(const patch of [{approvedTotal:1},{approvedDiscount:1},{approvedItems:[hotel,{...wisata,quantity:1}]},{approvedItems:[hotel,{...wisata,plannedStartTime:'11:00'}]}])
+  assert.throws(()=>validatePackageApproval(q,{...approved,...patch}));
+ assert.throws(()=>validatePackageApproval({...q,available:false},approved));
+ assert.throws(()=>validatePackageApproval({...q,items:[q.items[0],q.items[0]]},approved));
+});
+
+test('Phase 3 B1 calendar fixtures: 19/20 suggest verified replacements, 25/26 unavailable; no silent booking',async()=>{
+ const p={id:'fixture'},base={guests:2},hotelRow={item:hotel,required:true,available:false,amount:0},visitRow={item:wisata,required:true,available:true,amount:180000};
+ let alternateCalls=0;
+ const quote=async(_e,_p,input)=>{
+  const day=Number(input.startDate.slice(-2)),good=input.hotelSwap?.roomId==='R2'&&[19,20].includes(day);
+  return {available:good,items:[{...hotelRow,available:good,amount:good?900000:0},visitRow],pricing:{total:good?1080000:180000}};
+ };
+ const alternatives=async(_e,_p,input)=>{alternateCalls++;return {alternatives:[{hotelId:'H2',roomId:'R2',name:'Synthetic replacement',roomType:'Standard',available:[19,20].includes(Number(input.startDate.slice(-2))),amount:900000}]}};
+ for(const day of [19,20,25,26]){
+  const body={...base,startDate:'2026-12-'+day};
+  const result=await calendarPackageDay({},p,body,quote,alternatives);
+  assert.equal(result.state,[19,20].includes(day)?'replacement':'unavailable');
+  assert.equal(result.quote.available,[19,20].includes(day));assert.equal(body.hotelSwap,undefined);
+  if([19,20].includes(day)){assert.equal(result.replacement.roomId,'R2');assert.equal(result.quote.pricing.total,1080000)}else assert.equal(result.replacement,undefined);
+ }
+ assert.equal(alternateCalls,4);
+ const unavailable=await calendarPackageDay({},p,{...base,startDate:'2026-12-19'},async()=>({available:false,items:[{...visitRow,available:false}]}),alternatives);
+ assert.equal(unavailable.state,'unavailable');assert.equal(alternateCalls,4);
+});
+
+test('Phase 3 customer staging approval is scoped to exact checkout, secret, origin and expiry',async t=>{
+ const origin='https://jogjatrip-stage.example.invalid',key='jt_stage_test_0000000001',token='a'.repeat(64);
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'phase3-customer'}}));t.after(()=>mf.dispose());
+ const DB=await mf.getD1Database('DB');for(const n of ['0002_interop_holds.sql','0005_simulated_payments.sql'])for(const sql of readFileSync(new URL('../migrations/'+n,import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await DB.prepare(sql).run();
+ const env={DB,INTEROP_SIMULATION_EXECUTION_ENABLED:'true',INTEROP_SIMULATION_CUSTOMER_ENABLED:'true',INTEROP_STAGING_APPROVED:'true',PAYMENT_MODE:'simulated',BOOKING_ENABLED:'false',INTEROP_HOLDS:'true',INTEROP_PREPARE_ENABLED:'true',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true',INTEROP_STAGING_WORKER_ORIGIN:origin,
+ HOTEL_API_URL:'https://jogjastay-interop-02.jogjawisata.workers.dev',WISATA_API_URL:'https://jogjawisata-interop-staging.vercel.app',TRANSPORT_API_URL:'https://jogjatrans-interop-02.jogjawisata.workers.dev',
+ INTEROP_SIMULATION_OPERATOR_TOKEN:'o'.repeat(40),HOTEL_PARTNER_TOKEN:'h'.repeat(40),WISATA_PARTNER_TOKEN:'w'.repeat(40),TRANSPORT_PARTNER_TOKEN:'t'.repeat(40)};
+ assert.equal(simulationCustomerEnabled(env,origin),true);
+ assert.equal(simulationCustomerEnabled({...env,INTEROP_SIMULATION_CUSTOMER_ENABLED:'false'},origin),false);
+ const issueReq=auth=>new Request(origin+'/api/interop/simulation/approval',{method:'POST',headers:{Authorization:auth,'Content-Type':'application/json'},body:JSON.stringify({key,tokenHash:hash})});
+ const hash=await sha256(token);
+ await assert.rejects(issueSimulationApproval(issueReq('Bearer invalid'),env));
+ const approval=(await (await issueSimulationApproval(issueReq('Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN),env)).json()).approval;
+ const expired=(await (await issueSimulationApproval(issueReq('Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN),env,()=>Date.now()-31*60000)).json()).approval;
+ const journal=createInteropJournal(DB),now=new Date().toISOString();
+ const created=await journal.reserveCheckout(key,token,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:10000,discount:500,payable:9500},items:[{item:hotel,expectedTotal:10000}]},[{provider:'hotel',entityType:'lodging',resourceId:'R1',offerId:'synthetic',quantity:1,period:{startDate:hotel.checkIn,endDate:hotel.checkOut},totalPrice:10000,currency:'IDR',generatedAt:now}]);
+ const id=created.checkout.orderId,headers={Origin:origin,'X-Checkout-Key':key,'X-Interop-Token':token,'X-Simulation-Approval':approval};
+ let calls=0;const fetcher=async()=>{calls++;throw Error('unexpected provider request')};
+ const req=(patch={},body='{}')=>new Request(origin+'/api/interop/checkouts/recover/customer-simulation/status',{method:'POST',headers:{...headers,...patch},body});
+ const status=await (await handleCustomerSimulation(req(),env,'recover','status',fetcher)).json();
+ assert.equal(status.orderId,id);assert.equal(status.status,'NOT_STARTED');assert.equal(status.ledgerState,'not_created');assert.equal(status.pricing.payable,9500);
+ for(const patch of [{'X-Interop-Token':'b'.repeat(64)},{'X-Checkout-Key':key+'x'},{'X-Simulation-Approval':approval.slice(0,-1)+(approval.endsWith('a')?'b':'a')},{'X-Simulation-Approval':expired},{Origin:'https://other.example.invalid'}])await assert.rejects(handleCustomerSimulation(req(patch),env,'recover','status',fetcher));
+ await assert.rejects(handleCustomerSimulation(req(),env,'JT-'+'b'.repeat(32),'status',fetcher));
+ await assert.rejects(handleCustomerSimulation(req({},'{"paid":true}'),env,id,'confirm',fetcher));assert.equal(calls,0);
+});
+
+test('Phase 3 shared browser payment controls follow journal state, never enable pay for unknown, expired or paid',()=>{
+ const window={};vm.runInNewContext(readFileSync(new URL('../web/phase3-simulation-ui.js',import.meta.url),'utf8'),{window});
+ const actions=window.JTPhase3StageActions,now=Date.parse('2026-12-12T03:00:00Z'),base={verifiedBy:'D1_JOURNAL',paymentMode:'simulated',status:'AWAITING_CONFIRMATION',holdExpiresAt:'2026-12-12T03:12:00Z',ledgerState:'unpaid'};
+ assert.equal(actions(base,false,now).confirm,true);
+ assert.equal(actions({...base,ledgerState:'not_created'},false,now).payment,true);
+ assert.equal(actions({...base,status:'NOT_STARTED',ledgerState:'not_created'},false,now).hold,true);
+ for(const patch of [{status:'UNKNOWN'},{status:'PARTIAL'},{status:'CONFIRMED'},{holdExpiresAt:'2026-12-12T03:01:00Z'},{ledgerState:'paid'},{verifiedBy:'BROWSER'}])assert.equal(actions({...base,...patch},false,now).confirm,false);
+ assert.equal(actions(base,true,now).confirm,false);
+});
