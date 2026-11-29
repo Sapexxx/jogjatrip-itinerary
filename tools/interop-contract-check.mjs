@@ -196,7 +196,7 @@ try {
     }
     if(cancel){
       const k=newKey(),c=await call(route+'/cancel',{method:'POST',key:k,body:cancelBody});
-      check('13 reserved cancellation with refund policy',c.status===200&&V.cancel(c.data)&&c.data.refundAmount<=h.data.totalPrice,'invalid cancellation response');
+      check('13 reserved cancellation with refund policy',c.status===200&&V.cancel(c.data)&&c.data.refundAmount<=h.data.totalPrice&&(!pay||(c.data.refundAmount===0?['paid','refunded'].includes(c.data.paymentState)&& (c.data.paymentState!=='refunded'||h.data.totalPrice===0):c.data.refundAmount===h.data.totalPrice?c.data.paymentState==='refunded':c.data.paymentState==='partially_refunded')),'invalid cancellation response');
       const replay=await call(route+'/cancel',{method:'POST',key:k,body:cancelBody});
       check('13 cancel replay unchanged',replay.status===200&&V.cancel(replay.data)&&replay.data.refundAmount===c.data?.refundAmount&&replay.data.paymentState===c.data?.paymentState,'refund replay mismatch');
       const conflict=await call(route+'/cancel',{method:'POST',key:k,body:{...cancelBody,refund:{...cancelBody.refund,reference:ref+'-other'}}});
