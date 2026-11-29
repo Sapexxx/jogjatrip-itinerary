@@ -58,6 +58,12 @@ export function projectCheckout(view:View):PublicCheckoutStatus {
 export function createInteropReadGateway(db:D1Binding){
  const journal=createInteropJournal(db);
  return Object.freeze({
+  async details(orderId:string,token:string){
+   if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^[a-f0-9]{64}$/.test(token))throw new JournalError('NOT_FOUND',404);
+   const view=await journal.readJournal(orderId,token),snapshot=projectCheckout(view),intent=view.checkout.intent;
+   const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=intent.packagePricing??{gross,discount:0,payable:gross+(intent.serviceFee??0)};
+   return {...snapshot,pricing,createdAt:view.checkout.createdAt,items:snapshot.items.map((x,i)=>({...x,amount:view.checkout.offers[i].totalPrice,period:view.checkout.offers[i].period})),log:view.operations.map(o=>({index:o.itemIndex,provider:o.provider,operation:o.operation,state:o.state,at:o.updatedAt}))};
+  },
   async lookup(orderId:string,token:string){
    if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^([a-f0-9]{64})$/.test(token))
     throw new JournalError('NOT_FOUND',404);
