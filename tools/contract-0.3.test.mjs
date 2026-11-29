@@ -119,6 +119,12 @@ test('schemas reject invalid payment, event and cancellation shape and keep 0.2 
  assert.ok(event(e));for(const patch of [{email:'x@y.test'},{schemaVersion:1},{sequence:0},{status:'PAID'},{occurredAt:'2026-12-01T03:00:00Z'}])assert.equal(event({...e,...patch}),false);
  assert.ok(cancel({reason:'customer_request',refund:{method:'simulated',reference:'PAY-1'}}));assert.equal(cancel({reason:'wrong',refund:{method:'simulated',reference:'PAY-1'}}),false);
  assert.ok(result({reservationState:'cancelled',paymentState:'paid',refundAmount:0}));assert.equal(result({reservationState:'reserved',paymentState:'paid',refundAmount:0}),false);
- assert.ok(status({reservationState:'released',paymentState:'failed'}));assert.equal(status({paymentState:'partially_refunded'}),false);
+ assert.ok(status({reservationState:'released',paymentState:'failed'}));assert.ok(status({paymentState:'partially_refunded',orderStatus:'pending_confirmation'}));
+ assert.ok(status({paymentState:'not_applicable'}));assert.equal(status({orderStatus:'UNKNOWN'}),false);
+ assert.ok(event({...e,type:'booking.changed',status:'cancelled',paymentState:'partially_refunded'}));
+ assert.ok(result({reservationState:'cancelled',paymentState:'partially_refunded',refundAmount:5}));
+ assert.equal(result({reservationState:'cancelled',paymentState:'partially_refunded',refundAmount:-1}),false);
+ const page=schema('booking-event-page');assert.ok(page({events:[{...e,status:'cancelled',paymentState:'partially_refunded'}],nextCursor:1,hasMore:false}));
+ const log=schema('interop-log-response');assert.ok(log({logs:[],nextCursor:null,hasMore:false}));assert.equal(log({logs:[]}),false);
  const hold=schema('hold-response');assert.ok(hold({holdId:'H1',offerId:'O',externalRef:'REF',reservationState:'cancelled',paymentState:'partially_refunded',totalPrice:10,currency:'IDR',expiresAt:null}));
 });
