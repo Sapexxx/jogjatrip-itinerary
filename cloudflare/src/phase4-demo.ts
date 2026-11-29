@@ -19,10 +19,12 @@ const iso=(now:number)=>new Date(now).toISOString();
 const labels={hotel:'Kamar contoh JogjaStay',transport:'Kendaraan contoh JogjaTrans',wisata:'Tiket contoh JogjaWisata'};
 const amounts={hotel:850000,transport:270000,wisata:180000};
 const code=(kind:Kind,id:string,revision=0)=>(kind==='hotel'?'HTL-':kind==='transport'?'TRX-':'WSA-')+id.slice(-12).toUpperCase()+'-'+revision;
-export function createDemo(id:string,source:Source,scenario:Scenario,now:number):Demo{
+export function createDemo(id:string,source:Source,scenario:Scenario,now:number,scope?:readonly Kind[]):Demo{
  if(!okId(id)||!sources.includes(source)||!scenarios.includes(scenario))fail(400,'Skenario simulasi tidak valid');
- const kinds:Kind[]=source==='hotel'?['hotel']:source==='transport'?['transport']:['wisata','transport','hotel'];
- const gross=kinds.reduce((n,k)=>n+amounts[k],0),discount=source==='package'?65000:0,fee=source==='itinerary'?40000:0;
+ const defaults:Kind[]=source==='hotel'?['hotel']:source==='transport'?['transport']:['wisata','transport','hotel'];
+ if(scope!==undefined&&(!Array.isArray(scope)||!scope.length||scope.length>3||new Set(scope).size!==scope.length||scope.some(k=>!defaults.includes(k))||source==='package'&&scope.length<2))fail(400,'Cakupan contoh tidak valid');
+ const kinds=scope?defaults.filter(k=>scope.includes(k)):defaults;
+ const gross=kinds.reduce((n,k)=>n+amounts[k],0),discount=source==='package'?Math.floor(gross*5/100):0,fee=source==='itinerary'?40000:0;
  const paid=['success','confirm-rejected','unknown'].includes(scenario)?gross-discount+fee:0;
  const affected=kinds.includes('hotel')?'hotel':kinds[0];
  const components:Component[]=kinds.map(kind=>{
@@ -30,7 +32,7 @@ export function createDemo(id:string,source:Source,scenario:Scenario,now:number)
   return {kind,name:labels[kind],amount:amounts[kind],state,...(state==='CONFIRMED'?{voucher:code(kind,id)}:{})};
  });
  const status=({success:'CONFIRMED','hold-rejected':'COMPENSATED','confirm-rejected':'PARTIAL',unknown:'UNKNOWN',expired:'BLOCKED'})[scenario];
- return {id,revision:0,demo:true,source,scenario,status,components,paymentState:paid?'paid':scenario==='expired'?'expired':'unpaid',originalPaid:paid,paid,refunded:0,additionalPaid:0,discount,fee,resolutionExpiresAt:iso(now+15*60000),createdAt:iso(now),log:[{at:iso(now),message:'Contoh skenario '+status+'; tidak ada panggilan provider. '+(source==='transport'?'Jalur kendaraan: kegagalan diterapkan pada kendaraan, tanpa komponen hotel fiktif.':'')}],schedule:{major:'pending',minor:'applied',history:[]}};
+ return {id,revision:0,demo:true,source,scenario,status,components,paymentState:paid?'paid':scenario==='expired'?'expired':'unpaid',originalPaid:paid,paid,refunded:0,additionalPaid:0,discount,fee,resolutionExpiresAt:iso(now+15*60000),createdAt:iso(now),log:[{at:iso(now),message:'Contoh skenario '+status+'; tidak ada panggilan provider. '+(!kinds.includes('hotel')?'Tidak ada hotel dalam cakupan; kegagalan diterapkan pada layanan terpilih.':'')}],schedule:{major:'pending',minor:'applied',history:[]}};
 }
 export function demoOptions(d:Demo,now:number){
  const failed=d.components.find(x=>x.state==='REJECTED');
@@ -82,8 +84,8 @@ export async function handlePhase4Demo(req:Request,env:Env,id?:string,now=Date.n
  const db:D1Binding=env.DB,hash=await sha256(token);
  if(!id&&req.method==='POST'){
   const body=await readJSON(req);
-  if(!body||Object.keys(body).sort().join(',')!=='scenario,source')fail(400,'Data simulasi tidak valid');
-  const newId='JT-'+crypto.randomUUID().replace(/-/g,''),d=createDemo(newId,body.source,body.scenario,now);
+  if(!body||!['scenario,source','scenario,scope,source'].includes(Object.keys(body).sort().join(',')))fail(400,'Data simulasi tidak valid');
+  const newId='JT-'+crypto.randomUUID().replace(/-/g,''),d=createDemo(newId,body.source,body.scenario,now,body.scope);
   await db.prepare('INSERT INTO jt_phase4_demo_orders(id,access_hash,revision,state_json,created_at) VALUES(?,?,?,?,?)').bind(newId,hash,0,JSON.stringify(d),d.createdAt).run();
   return output(d,now,201);
  }
