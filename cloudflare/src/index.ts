@@ -60,6 +60,10 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  // Phase 3: default-off operator-only isolated staging execution (not public checkout).
  if(p.length===5&&p[1]==='interop'&&p[2]==='packages'&&p[4]==='prepare'&&method==='POST')return handlePackagePreparationStaging(req,env,p[3]);
  if(p.length===6&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='simulation')return handleSimulationStaging(req,env,p[3],p[5]);
+ if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='details'&&method==='GET'){
+  if(env.INTEROP_HOLDS!=='true')fail(404,'Endpoint tidak tersedia');
+  return Response.json(await createInteropReadGateway(env.DB).details(p[3],req.headers.get('X-Interop-Token')||''),{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+ }
  // I4/I5: token-authenticated, read-only D1 status. No provider calls or mutation.
  if(p.length===4&&p[1]==='interop'&&p[2]==='checkouts'&&method==='GET'){
   if(env.INTEROP_HOLDS!=='true')fail(404,'Endpoint tidak tersedia');
