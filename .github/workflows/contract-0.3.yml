@@ -43,6 +43,22 @@ jobs:
           d=yaml.safe_load(p.read_text())
           assert d['info']['version']=='0.3.0'
           assert len(d['paths'])==9
+          old=yaml.safe_load(pathlib.Path('contracts/0.2.0/interop-contract.yaml').read_text())
+          for route, operation in old['paths'].items():
+              if route.endswith('/confirm'):
+                  candidate=d['paths'][route]['post']
+                  legacy=operation['post']
+                  assert candidate['parameters']==legacy['parameters']
+                  assert all(code in candidate['responses'] for code in legacy['responses'])
+                  assert candidate['requestBody']['required'] is False
+              else: assert d['paths'][route]==operation, route
+          for name, schema in old['components']['schemas'].items():
+              if name not in ('Capabilities','Hold'): assert d['components']['schemas'][name]==schema, name
+          assert d['components']['schemas']['Capabilities']['required']==old['components']['schemas']['Capabilities']['required']
+          assert d['components']['schemas']['Hold']['required']==old['components']['schemas']['Hold']['required']
+          assert d['components']['schemas']['Hold']['properties']['reservationState']==old['components']['schemas']['Hold']['properties']['reservationState']
+          assert d['components']['schemas']['Hold']['properties']['paymentState']==old['components']['schemas']['Hold']['properties']['paymentState']
+          print('PASS legacy operation definitions and wire status preserved')
           def walk(x):
               if isinstance(x,dict):
                   if '$ref' in x:
