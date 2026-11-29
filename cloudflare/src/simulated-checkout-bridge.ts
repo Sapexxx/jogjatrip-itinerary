@@ -1,0 +1,55 @@
+/** Internal Phase 3 simulated payment coordinator. No HTTP route or real payment.
+ * Inject only approved isolated staging/mock clients and server-owned policy.
+ * Current Contract 0.2 supports one item per provider; package discount settlement
+ * is intentionally blocked until the immutable journal supports allocation.
+ */
+import type {D1Binding} from './types.ts';
+import {createInteropJournal,JournalError} from './interop-journal.ts';
+import {createHoldSaga} from './interop-saga.ts';
+import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
+import {projectCheckout} from './interop-gateway.ts';
+
+type Journal=ReturnType<typeof createInteropJournal>;
+type View=Awaited<ReturnType<Journal['readJournal']>>;
+type Clients=Parameters<typeof createHoldSaga>[1];
+type Policy=(orderId:string,operation:'hold'|'payment'|'settle')=>boolean|Promise<boolean>;
+export function createSimulatedCheckoutBridge(db:D1Binding,clients:Clients,options:{enabled:boolean;authorize:Policy;now?:()=>number;minTtlMs?:number}){
+ const now=options.now??Date.now,minimum=options.minTtlMs??120000;
+ const journal=createInteropJournal(db,{now});
+ const allowed=async(id:string,op:'hold'|'payment'|'settle')=>options.enabled===true&&await options.authorize(id,op)===true;
+ const ledger=createSimulatedPaymentAdapter(db,(id,op)=>allowed(id,op==='settle'?'settle':'payment'),now);
+ function eligible(view:View){
+  if(view.checkout.intent.paymentMode!=='simulated'||view.checkout.intent.source.kind==='package'||!view.checkout.offers.length)
+   throw new JournalError('SIMULATION_SCOPE_UNSUPPORTED',409);
+ }
+ function paymentTerms(view:View){
+  eligible(view);
+  const status=projectCheckout(view),expiry=Date.parse(status.holdExpiresAt??'');
+  if(status.status!=='AWAITING_CONFIRMATION'||!Number.isFinite(expiry)||expiry<=now()+minimum||
+   view.operations.length!==view.checkout.offers.length||view.operations.some(o=>o.operation!=='HOLD'||o.state!=='SUCCEEDED'||!o.result||!('totalPrice' in o.result)||o.result.totalPrice!==view.checkout.offers[o.itemIndex]?.totalPrice))
+   throw new JournalError('HOLD_NOT_PAYABLE',409);
+  const amount=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0);
+  if(!Number.isSafeInteger(amount)||amount<0)throw new JournalError('INVALID_PAYMENT_INTENT',409);
+  return {amount,expiresAt:new Date(expiry).toISOString()};
+ }
+ const saga=createHoldSaga(journal,clients,{now,minTtlMs:minimum,
+  authorizeHold:id=>allowed(id,'hold'),authorizeConfirm:id=>allowed(id,'settle'),
+  verifySimulatedPayment:async view=>{
+   // Called under saga lock after TTL/price checks; browser cannot submit amount or paid status.
+   const terms=paymentTerms(view),id=view.checkout.orderId;
+   const paymentId='PAY-'+id;
+   if(await ledger.status(paymentId)==='expired')return false;
+   // Revalidate the immutable payment amount and expiry against the journal before settlement.
+   await ledger.create(id,terms.amount,terms.expiresAt);
+   return await ledger.settleVerifiedSimulation(paymentId)==='paid';
+  }});
+ async function check(id:string,token:string,op:'hold'|'payment'|'settle'){
+  if(!await allowed(id,op))throw new JournalError('SIMULATION_NOT_AUTHORIZED',403);
+  const view=await journal.readJournal(id,token);eligible(view);return view;
+ }
+ return Object.freeze({
+  async hold(id:string,token:string){await check(id,token,'hold');return saga.hold(id,token)},
+  async createPayment(id:string,token:string){const view=await check(id,token,'payment'),terms=paymentTerms(view);return ledger.create(id,terms.amount,terms.expiresAt)},
+  async confirm(id:string,token:string){await check(id,token,'settle');return saga.confirm(id,token)}
+ });
+}
