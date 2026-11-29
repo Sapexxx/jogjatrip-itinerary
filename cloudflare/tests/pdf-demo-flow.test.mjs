@@ -49,7 +49,7 @@ test('PDF demo: hotel addon default unchecked and skip remains a hotel-only chec
 test('live and demo entrypoints stay separate and booking guard remains installed',()=>{
  const html=source('index.html'),demo=source('pdf-demo.html');
  assert.match(html,/id="jtLivePrefForm"/);
- assert.match(html,/href="\/pdf-demo\.html#\/susun"/);
+ assert.doesNotMatch(html,/jt-pdf-preview-entry|href="\/pdf-demo\.html|Pratinjau Itinerary Jogja sesuai PDF/);
  assert.match(html,/src="\/cloudflare-status\.js"/);
  assert.doesNotMatch(demo,/src="\/(?:app|integrated|interop-checkout|cloudflare-status)\.js"/);
  assert.doesNotMatch(source('pdf-demo.js'),/\b(?:fetch|XMLHttpRequest|localStorage|sessionStorage)\s*[.(]/);
