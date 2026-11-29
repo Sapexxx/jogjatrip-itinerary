@@ -22,7 +22,7 @@ function offered(kind,id='opaque-fixture'){
  totalPrice:10000,currency:'IDR',generatedAt:'2026-12-01T03:00:00Z'};
 }
 const sql=n=>readFileSync(new URL('../migrations/'+n,import.meta.url),'utf8');
-async function fixture(t,types=['transport'],paymentMode=undefined){
+async function fixture(t,types=['transport'],paymentMode=undefined,overrides={}){
  let clock=time;
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,
   script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'i4-local'}}));
@@ -33,7 +33,7 @@ async function fixture(t,types=['transport'],paymentMode=undefined){
  }
  const journal=createInteropJournal(db,{now:()=>clock,leaseMs:1000});
  const key='checkout_i4_'+types.join('_')+'_0001';
- const created=await journal.reserveCheckout(key,access,{...wanted(types),...(paymentMode?{paymentMode}:{})},types.map(k=>offered(k)));
+ const created=await journal.reserveCheckout(key,access,{...wanted(types),...(paymentMode?{paymentMode}:{}),...overrides},types.map(k=>offered(k)));
  return {db,journal,id:created.checkout.orderId,token:access,advance:ms=>{clock+=ms},now:()=>clock};
 }
 function fake(kind,opts={}){
@@ -402,7 +402,7 @@ test('candidate payment: unpaid or wrong receipt remains UNKNOWN; no second prov
 
 import {createSimulatedCheckoutBridge} from '../src/simulated-checkout-bridge.ts';
 async function bridgeFixture(t,opts={}){
- const f=await fixture(t,['hotel','wisata'],'simulated');
+ const f=await fixture(t,['hotel','wisata'],'simulated',opts.packagePricing?{source:{kind:'package',id:'custom'},packagePricing:opts.packagePricing}:{});
  for(const s of sql('0005_simulated_payments.sql').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await f.db.prepare(s).run();
  const a=fake('hotel'),b=fake('wisata',{ttlMs:12*60000,...opts}),seen=[];
  for(const v of [a,b]){
@@ -449,4 +449,19 @@ test('Phase 3 bridge: partial CONFIRM preserves paid ledger but never claims all
  assert.equal((await createInteropReadGateway(f.db).lookup(f.id,f.token)).paymentVerified,false);
  assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');assert.equal(f.seen.length,2);
  assert.equal(f.a.calls.release+f.b.calls.release,0);
+});
+
+test('Phase 3 package: immutable simulated discount reduces customer payable, never provider CONFIRM price',async t=>{
+ const f=await bridgeFixture(t,{packagePricing:{gross:20000,discount:1000,payable:19000}});
+ assert.equal((await f.bridge.hold(f.id,f.token)).status,'AWAITING_CONFIRMATION');
+ await f.bridge.createPayment(f.id,f.token);
+ const row=await f.db.prepare('SELECT amount,state FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first();
+ assert.equal(row.amount,19000);assert.equal(row.state,'unpaid');
+ f.allow();assert.equal((await f.bridge.confirm(f.id,f.token)).status,'CONFIRMED');
+ assert.deepEqual(f.seen.map(x=>x.p.amount),[10000,10000]);
+ assert.equal((await createInteropReadGateway(f.db).lookup(f.id,f.token)).paymentVerified,true);
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');assert.equal(f.seen.length,2);
+});
+test('Phase 3 package: mismatched immutable subsidy cannot be written to the journal',async t=>{
+ await assert.rejects(fixture(t,['hotel','wisata'],'simulated',{source:{kind:'package',id:'custom'},packagePricing:{gross:20000,discount:1000,payable:18000}}));
 });
