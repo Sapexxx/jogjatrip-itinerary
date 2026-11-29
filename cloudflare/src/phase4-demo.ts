@@ -12,7 +12,7 @@ type Source=typeof sources[number];type Scenario=typeof scenarios[number];
 type Kind='hotel'|'transport'|'wisata';
 type Component={kind:Kind;name:string;amount:number;state:'CONFIRMED'|'REJECTED'|'RELEASED'|'UNKNOWN'|'HELD'|'EXPIRED'|'REFUNDED'|'REPLACED';voucher?:string;originalName?:string};
 type Log={at:string;message:string};
-type Demo={id:string;revision:number;demo:true;source:Source;scenario:Scenario;status:string;components:Component[];paymentState:string;originalPaid:number;paid:number;refunded:number;additionalPaid:number;discount:number;fee:number;resolutionExpiresAt:string;createdAt:string;log:Log[];schedule:{major:'pending'|'accepted'|'retained';minor:'applied'|'undone';history:Log[]}};
+type Demo={id:string;revision:number;demo:true;source:Source;scenario:Scenario;status:string;components:Component[];paymentState:string;originalPaid:number;paid:number;refunded:number;additionalPaid:number;discount:number;fee:number;resolutionExpiresAt:string;createdAt:string;log:Log[];schedule:{major:'pending'|'accepted'|'retained';minor:'applied'|'undone';alternative:'near'|'other';history:Log[]}};
 const okId=(id:string)=>/^JT-[a-f0-9]{32}$/.test(id);
 const okToken=(t:string)=>/^[a-f0-9]{64}$/.test(t);
 const iso=(now:number)=>new Date(now).toISOString();
@@ -32,7 +32,7 @@ export function createDemo(id:string,source:Source,scenario:Scenario,now:number,
   return {kind,name:labels[kind],amount:amounts[kind],state,...(state==='CONFIRMED'?{voucher:code(kind,id)}:{})};
  });
  const status=({success:'CONFIRMED','hold-rejected':'COMPENSATED','confirm-rejected':'PARTIAL',unknown:'UNKNOWN',expired:'BLOCKED'})[scenario];
- return {id,revision:0,demo:true,source,scenario,status,components,paymentState:paid?'paid':scenario==='expired'?'expired':'unpaid',originalPaid:paid,paid,refunded:0,additionalPaid:0,discount,fee,resolutionExpiresAt:iso(now+15*60000),createdAt:iso(now),log:[{at:iso(now),message:'Contoh skenario '+status+'; tidak ada panggilan provider. '+(!kinds.includes('hotel')?'Tidak ada hotel dalam cakupan; kegagalan diterapkan pada layanan terpilih.':'')}],schedule:{major:'pending',minor:'applied',history:[]}};
+ return {id,revision:0,demo:true,source,scenario,status,components,paymentState:paid?'paid':scenario==='expired'?'expired':'unpaid',originalPaid:paid,paid,refunded:0,additionalPaid:0,discount,fee,resolutionExpiresAt:iso(now+15*60000),createdAt:iso(now),log:[{at:iso(now),message:'Contoh skenario '+status+'; tidak ada panggilan provider. '+(!kinds.includes('hotel')?'Tidak ada hotel dalam cakupan; kegagalan diterapkan pada layanan terpilih.':'')}],schedule:{major:'pending',minor:'applied',alternative:'near',history:[]}};
 }
 export function demoOptions(d:Demo,now:number){
  const failed=d.components.find(x=>x.state==='REJECTED');
@@ -51,7 +51,7 @@ export function changeDemo(input:Demo,action:string,option:string|undefined,now:
   if(action==='refund'){
    if(options.refundExtra)fail(409,'Perubahan diskon memerlukan peninjauan operator');
    d.refunded+=options.refund;d.paid-=options.refund;d.discount=0;if(!d.components.some(x=>x!==item))d.fee=0;
-   item.state='REFUNDED';d.paymentState=d.paid===0?'refunded':'partially_refunded';d.status='PARTIAL_RESOLVED';
+   item.state='REFUNDED';d.paymentState=d.paid===0?'refunded':'partially_refunded';d.status=d.paid===0?'REFUNDED':'PARTIAL_RESOLVED';
    log('Refund simulasi '+options.refund+' IDR; diskon dihitung ulang, komponen lain tetap.');
   }else{
    const alt=options.alternatives.find(x=>x.id===option);
@@ -60,16 +60,17 @@ export function changeDemo(input:Demo,action:string,option:string|undefined,now:
    item.originalName=item.name;item.name=alt.name;item.amount=alt.amount;item.state='REPLACED';item.voucher=code(item.kind,d.id,d.revision+1);
    d.status='CONFIRMED';log('Pengganti simulasi disetujui; selisih '+delta+' IDR. Komponen lain tidak diubah.');
   }
- }else if(['accept-schedule','retain-schedule','undo-schedule','undo-minor','restore-minor'].includes(action)){
+ }else if(['accept-schedule','retain-schedule','undo-schedule','undo-minor','restore-minor','choose-alternative'].includes(action)){
   if(!d.components.some(x=>['CONFIRMED','REPLACED'].includes(x.state)))fail(409,'Belum ada komponen terkonfirmasi');
   const s=d.schedule;const hasWisata=d.components.some(x=>x.kind==='wisata'&&['CONFIRMED','REPLACED'].includes(x.state));const hasTransport=d.components.some(x=>x.kind==='transport'&&['CONFIRMED','REPLACED'].includes(x.state));
-  if(action==='accept-schedule'&&hasWisata&&s.major==='pending')s.major='accepted';
+  if(action==='choose-alternative'&&hasWisata&&s.major==='pending'&&(option==='near'||option==='other'))s.alternative=option;
+  else if(action==='accept-schedule'&&hasWisata&&s.major==='pending')s.major='accepted';
   else if(action==='retain-schedule'&&hasWisata&&s.major==='pending')s.major='retained';
   else if(action==='undo-schedule'&&hasWisata&&s.major!=='pending')s.major='pending';
   else if(action==='undo-minor'&&hasTransport&&s.minor==='applied')s.minor='undone';
   else if(action==='restore-minor'&&hasTransport&&s.minor==='undone')s.minor='applied';
   else fail(409,'Perubahan contoh tidak tersedia untuk komponen ini');
-  const message='Perubahan jadwal contoh: '+action+'; tidak mengubah tiket atau reservasi provider.';s.history.push({at:iso(now),message});log(message);
+  const message='Perubahan jadwal contoh: '+action+(action==='choose-alternative'?' · '+s.alternative:'')+'; tidak mengubah tiket atau reservasi provider.';s.history.push({at:iso(now),message});log(message);
  }else fail(400,'Aksi simulasi tidak dikenal');
  d.revision++;return d;
 }
