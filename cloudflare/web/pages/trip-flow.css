@@ -48,8 +48,8 @@
 .navbar .brand-accent,.section-tag,.section-accent{color:var(--accent)}
 .jt-live-preferences{border:0;background:transparent;gap:var(--s-6);padding:var(--s-6) var(--s-5)}
 .jt-live-preferences h2{font-family:var(--font-display);font-size:clamp(2rem,4vw,2.375rem);line-height:1.15}
-.jt-pref-steps{display:grid;gap:var(--s-4);padding-left:var(--s-5);line-height:1.5;margin:var(--s-5) 0}
-.jt-pref-steps span{display:block;color:var(--text-muted);font-size:var(--fs-meta)}
+
+
 .jt-provider-tags{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-3) 0}
 .jt-provider-tags>.provider-badge{font-size:var(--fs-caption)}
 .jt-live-preferences .primary,.page .primary,.page .dark{color:var(--btn-primary-fg);background:var(--btn-primary-bg);min-height:48px;border-radius:var(--r-md)}
