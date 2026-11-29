@@ -68,3 +68,12 @@ test('Prompt 2: package fee is disclosed once, hold revoked on consent loss, vou
  b.change('consent','',false);assert.doesNotMatch(b.html(),/Konfirmasi pembayaran simulasi/);
  b.change('consent','',true);b.click('pay-start');b.click('pay-confirm');b.go('voucher');assert.match(b.html(),/HTL-48213/);assert.match(b.html(),/TRX-77310/);assert.match(b.html(),/BUKAN QR RESMI/);b.click('wallet');assert.match(b.html(),/aria-pressed="true">✓ Tambah ke Google Wallet/);
 });
+
+test('Prompt 2: closure refunds only the closed attraction, replacement and undo preserve other components',()=>{
+ const b=browser();b.go('rencana');b.click('checkout-custom');b.go('bayar');b.change('consent','',true);b.click('pay-start');b.click('pay-confirm');b.go('pesanan');b.click('replace-hotel',1);
+ b.go('perubahan');assert.match(b.html(),/Refund Rp20\.000 tercatat/);
+ b.go('pesanan');assert.match(b.html(),/Rp1\.350\.000/);
+ b.go('perubahan');b.click('change','accepted');b.go('pesanan');assert.match(b.html(),/Rp1\.500\.000/);assert.match(b.html(),/Tebing Breksi/);assert.match(b.html(),/Candi Ratu Boko/);
+ b.go('perubahan');b.click('change','pending');b.go('pesanan');assert.match(b.html(),/Rp1\.350\.000/);assert.doesNotMatch(b.html(),/Candi Ratu Boko/);assert.match(b.html(),/Hotel Sekar/);
+ b.go('perubahan');b.click('replacement-choice','ijo');b.click('change','accepted');b.go('pesanan');assert.match(b.html(),/Rp1\.400\.000/);assert.match(b.html(),/Candi Ijo/);
+});
