@@ -13,7 +13,7 @@ import {templates,getPackage,expand,bookPackage,planFromOrder} from './packages.
 import {quoteCustomPackage} from './custom-package.ts';
 import {verifiedCurated,getVerifiedCurated} from './curated-catalog.ts';
 import {handleSimulationStaging,handlePackagePreparationStaging} from './simulation-staging-route.ts';
-import {quotePackageWithSwap,packageHotelAlternatives} from './package-swap.ts';
+import {quotePackageWithSwap,packageHotelAlternatives,calendarPackageDay} from './package-swap.ts';
 function parts(path: string){return path.split('/').filter(Boolean)}
 async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB)fail(503,'Binding Cloudflare D1 belum dikonfigurasi');let u=new URL(req.url),p=parts(u.pathname),method=req.method;
  if(p[0]!=='api')return env.ASSETS.fetch(req);
@@ -89,13 +89,14 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   if(p.length===2&&method==='GET'&&u.searchParams.get('verified')==='1'){const packages=await verifiedCurated(env,Number(u.searchParams.get('guests')||2));return json({packages,catalogVerified:true,activeCount:packages.length,targetCount:12})}
   if(p[2]?.startsWith('curated-')){
    if(p.length===3&&method==='GET')return json(await getVerifiedCurated(env,p[2],Number(u.searchParams.get('guests')||2)));
-   if(p.length===4&&method==='POST'&&['quote','alternatives'].includes(p[3])){const body=await readJSON(req),pack=await getVerifiedCurated(env,p[2],body?.guests);return json(p[3]==='quote'?await quotePackageWithSwap(env,pack,body):await packageHotelAlternatives(env,pack,body))}
+   if(p.length===4&&method==='POST'&&['quote','alternatives','calendar'].includes(p[3])){const body=await readJSON(req),pack=await getVerifiedCurated(env,p[2],body?.guests);return json(p[3]==='quote'?await quotePackageWithSwap(env,pack,body):p[3]==='calendar'?await calendarPackageDay(env,pack,body):await packageHotelAlternatives(env,pack,body))}
    fail(404,'Endpoint paket terkurasi tidak tersedia');
   }
   if(p.length===2&&method==='GET')return json({packages:templates});
   if(p.length>=3){let pack=getPackage(p[2]);if(p.length===3&&method==='GET')return json(pack);
    if(p.length===4&&p[3]==='quote'&&method==='POST')return json(await quotePackageWithSwap(env,pack,await readJSON(req)));
    if(p.length===4&&p[3]==='alternatives'&&method==='POST')return json(await packageHotelAlternatives(env,pack,await readJSON(req)));
+   if(p.length===4&&p[3]==='calendar'&&method==='POST')return json(await calendarPackageDay(env,pack,await readJSON(req)));
    if(p.length===4&&p[3]==='book'&&method==='POST'){if(env.BOOKING_ENABLED!=='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');const input=await readJSON(req);if(input?.hotelSwap!==undefined)fail(409,'Booking paket dengan hotel pengganti belum diaktifkan');return json(await bookPackage(env,pack,input))}
   }
  }
