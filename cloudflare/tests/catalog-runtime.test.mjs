@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
-const js=readFileSync(new URL('../web/app.js',import.meta.url),'utf8');
+const js=['state.js','catalog.js','app.js'].map(p=>readFileSync(new URL('../web/'+p,import.meta.url),'utf8')).join('\n');
 function setup(failKey=''){
  const elements=new Map();
  for(const m of html.matchAll(/\bid="([^"]+)"/g)){
