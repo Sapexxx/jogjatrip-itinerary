@@ -1,5 +1,6 @@
 import type { WorkerEnv } from './types.ts';
 import {eventScope,eventOperatorAuthorized,eventMonitor,syncBookingEvents,planEventFingerprint} from './booking-event-feed.ts';
+import {handlePhase4Demo,demoEnabled} from './phase4-demo.ts';
 import {createInteropReadGateway} from './interop-gateway.ts';
 import {JournalError} from './interop-journal.ts';
 import {createMaterialSelectionPolicy} from './interop-selection.ts';
@@ -17,6 +18,7 @@ import {quotePackageWithSwap,packageHotelAlternatives,calendarPackageDay} from '
 function parts(path: string){return path.split('/').filter(Boolean)}
 async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB)fail(503,'Binding Cloudflare D1 belum dikonfigurasi');let u=new URL(req.url),p=parts(u.pathname),method=req.method;
  if(p[0]!=='api')return env.ASSETS.fetch(req);
+ if(p[1]==='phase4'&&p[2]==='demo-orders'&&(p.length===3||p.length===4))return handlePhase4Demo(req,env,p[3]);
  // Candidate event feed: separate opt-in and operator authentication.
  if(p.length===4&&p[1]==='interop'&&p[2]==='events'&&(p[3]==='monitor'||p[3]==='sync')){
   if(!eventScope(env))fail(404,'Endpoint tidak tersedia');
@@ -66,7 +68,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   return new Response(JSON.stringify(snapshot),{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}});
  }
  if(p.length===2&&p[1]==='semantic'&&method==='GET')return json(semanticVocabulary);
- if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:env.BOOKING_ENABLED==='true',simulationCustomerEnabled:simulationCustomerEnabled(env,u.origin),bookingEventFeedEnabled:!!eventScope(env),interopPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
+ if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:env.BOOKING_ENABLED==='true',simulationCustomerEnabled:simulationCustomerEnabled(env,u.origin),phase4DemoEnabled:demoEnabled(env,u.origin),bookingEventFeedEnabled:!!eventScope(env),interopPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
  if(p.length===3&&p[1]==='catalog'&&method==='GET')return json(await catalog(env,p[2],u.searchParams.get('region')||'',u.searchParams));
  if(p.length===2&&p[1]==='recommendations'&&method==='GET')return json(await recommendations(env,u.searchParams.get('hotelId')||''));
  if(p.length===2&&p[1]==='quote'&&method==='POST')return json(await quote(env,await readJSON(req)));
