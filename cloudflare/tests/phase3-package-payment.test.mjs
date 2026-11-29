@@ -141,7 +141,7 @@ test('Phase 3 customer staging approval is scoped to exact checkout, secret, ori
 });
 
 test('Phase 3 shared browser payment controls follow journal state, never enable pay for unknown, expired or paid',()=>{
- const window={};vm.runInNewContext(readFileSync(new URL('../web/phase3-simulation-ui.js',import.meta.url),'utf8'),{window});
+ const window={};vm.runInNewContext(readFileSync(new URL('../web/checkout-simulation.js',import.meta.url),'utf8'),{window});
  const actions=window.JTPhase3StageActions,now=Date.parse('2026-12-12T03:00:00Z'),base={verifiedBy:'D1_JOURNAL',paymentMode:'simulated',status:'AWAITING_CONFIRMATION',holdExpiresAt:'2026-12-12T03:12:00Z',ledgerState:'unpaid'};
  assert.equal(actions(base,false,now).confirm,true);
  assert.equal(actions({...base,ledgerState:'not_created'},false,now).payment,true);

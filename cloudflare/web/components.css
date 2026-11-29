@@ -18,7 +18,7 @@ footer{background:white;border-top:1px solid var(--border);padding:30px max(5%,c
 .jt-summary-clock{font-size:var(--fs-caption);color:var(--text-muted);display:block;margin-top:3px}
 @media(max-width:600px){.jt-cart-actions{min-width:auto}.cart-row{gap:10px}}
 /* Shared component aliases preserve legacy selectors. */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s-2);min-height:44px;padding:var(--s-3) var(--s-4);border:1px solid transparent;border-radius:var(--r-md);font:inherit;font-weight:700;cursor:pointer}.btn--primary{background:var(--accent);color:var(--bg-surface)}.btn--secondary{background:var(--bg-surface);color:var(--accent);border-color:var(--border)}.btn--ghost{background:transparent;color:var(--accent)}.btn--danger{background:var(--err-bg);color:var(--err-fg)}.card{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-1)}.field{display:grid;gap:var(--s-2);min-width:0}.dialog{border-radius:var(--r-lg)}.toast{border-radius:var(--r-md)}.ui-icon{display:inline-block;width:1.2em;height:1.2em;flex:none;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.v4-service-icon .ui-icon{width:28px;height:28px}.media-fallback .ui-icon,.jd-photo-placeholder .ui-icon{width:42px;height:42px}.brand-symbol{flex:none}.v4-service-card button .ui-icon{margin-inline-start:var(--s-1)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s-2);min-height:44px;padding:var(--s-3) var(--s-4);border:1px solid transparent;border-radius:var(--r-md);font:inherit;font-weight:700;cursor:pointer}.btn--primary{background:var(--accent);color:var(--bg-surface)}.btn--secondary{background:var(--bg-surface);color:var(--accent);border-color:var(--border)}.btn--ghost{background:transparent;color:var(--accent)}.btn--danger{background:var(--err-bg);color:var(--err-fg)}.card{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-1)}.field{display:grid;gap:var(--s-2);min-width:0}.dialog{border-radius:var(--r-lg)}.toast{border-radius:var(--r-md)}.ui-icon{display:inline-block;width:1.2em;height:1.2em;flex:none;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.media-fallback .ui-icon,.jd-photo-placeholder .ui-icon{width:42px;height:42px}.brand-symbol{flex:none}
 
 
 /* I5 isolated checkout reference. No backend booking actions are exposed. */
@@ -42,17 +42,17 @@ footer{background:white;border-top:1px solid var(--border);padding:30px max(5%,c
 .ux-date-hint{display:block;color:var(--text-muted);font-size:var(--fs-caption);line-height:1.6;margin-top:5px}
 
 /* The user journey is navigational, not a checkout route. */
-.ux-journey{max-width:1240px;margin:16px auto 6px;padding:18px;display:grid;gap:12px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--bg-surface)}
+
 .ux-mode-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}
 .ux-mode-heading strong{font-size:1.05rem}.ux-mode-heading small,.ux-mode-card span{font-size:var(--fs-caption);color:var(--text-muted)}
 .ux-mode-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .ux-mode-card{display:grid;gap:5px;min-width:0;border:1px solid var(--border);border-radius:var(--r-md);padding:12px;color:var(--text);text-decoration:none}
 .ux-mode-card:hover,.ux-mode-card:focus-visible{border-color:var(--accent);background:var(--accent-bg)}
-.ux-steps{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.ux-steps a,.ux-steps span{border-radius:var(--r-md);background:var(--bg-page);padding:8px 12px;color:var(--text);font-size:.84rem}
-.ux-steps [aria-current="step"]{background:var(--accent-bg);outline:2px solid var(--accent)}
-.ux-steps small{font-size:var(--fs-caption)}.ux-journey-notice{margin:0;font-size:.85rem;color:var(--text-muted)}
-@media(max-width:600px){.ux-mode-cards{grid-template-columns:1fr}.ux-journey{margin:10px 12px}.ux-steps a,.ux-steps span{flex:1 1 42%;text-align:center}}
+
+
+
+.ux-journey-notice{margin:0;font-size:.85rem;color:var(--text-muted)}
+@media(max-width:600px){.ux-mode-cards{grid-template-columns:1fr}}
 
 .ux-summary{position:sticky;top:0;z-index:3;padding:11px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--accent-bg);color:var(--text);font-weight:700;font-size:.85rem}
 @media(max-width:600px){.ux-summary{position:static}}

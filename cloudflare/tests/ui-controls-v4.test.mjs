@@ -15,7 +15,7 @@ test('calendar dates use UTC and reject invalid dates',()=>{
 test('progressive control scripts preserve classic loading order and native values',()=>{
  const html=readFileSync(new URL('index.html',root),'utf8');
  const source=readFileSync(new URL('controls.js',root),'utf8');
- assert.ok(html.indexOf('src="/controls.js"')<html.indexOf('src="/integrated.js"'));
+ assert.ok(html.indexOf('src="/controls.js"')<html.indexOf('src="/itinerary.js"'));
  assert.match(html,/id="jtPrefNights"><option value="1">/);
  assert.match(html,/value="2" selected>3 hari/);
  assert.match(source,/el\.dispatchEvent\(new Event\('change'/);
@@ -27,7 +27,7 @@ test('progressive control scripts preserve classic loading order and native valu
 });
 
 test('legacy prefill calls explicit display sync for enhanced controls',()=>{
- const integrated=readFileSync(new URL('integrated.js',root),'utf8'),app=readFileSync(new URL('app.js',root),'utf8');
+ const integrated=readFileSync(new URL('itinerary.js',root),'utf8'),app=readFileSync(new URL('app.js',root),'utf8');
  assert.match(integrated,/JTUXControls\?\.sync\('jtPrefPeople'\)/);
  assert.match(integrated,/JTUXControls\?\.sync\('jtPrefNights'\)/);
  assert.match(app,/JTUXControls\?\.sync\('exploreRentDriver'\)/);
@@ -44,7 +44,7 @@ test('guest counts use a consistent editable stepper, unlike sparse hotel nights
 });
 
 test('rental dependency switches keep displayed controls synchronized',()=>{
- const source=readFileSync(new URL('app.js',root),'utf8');
+ const source=readFileSync(new URL('catalog.js',root),'utf8');
  assert.match(source,/JTUXControls\?\.sync\('exploreRentType'\)/);
  assert.match(source,/JTUXControls\?\.sync\('exploreRentDriver'\)/);
  const controls=readFileSync(new URL('controls.js',root),'utf8');

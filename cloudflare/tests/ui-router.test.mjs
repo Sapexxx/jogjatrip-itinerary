@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const read=name=>readFileSync(new URL('../web/'+name,import.meta.url),'utf8');
-const js=read('app.js'),html=read('index.html');
-const start=js.indexOf('const jtRoutes='),end=js.indexOf('let jtActiveRoute=',start);
+const js=read('route-bootstrap.js'),html=read('index.html');
+const start=js.indexOf('const jtRoutes='),end=js.indexOf('\n(()=>{',start);
 const ctx=vm.createContext({});
 vm.runInContext(js.slice(start,end),ctx);
 const parse=h=>JSON.parse(JSON.stringify(vm.runInContext('jtParseRoute('+JSON.stringify(h)+')',ctx)));
@@ -24,7 +24,7 @@ test('three primary navigation links plus existing recovery and agenda links',()
  assert.doesNotMatch(html,/id="planner"|data-page="planner"/);
  assert.match(html,/id="mobileNavToggle"[^>]*aria-controls="mainNav"[^>]*aria-expanded="false"/);
  assert.match(html,/href="#mainContent"/);
- assert.match(read('integrated.js'),/data-ib-day="\$\{i\+1\}"/);
+ assert.match(read('itinerary.js'),/data-ib-day="\$\{i\+1\}"/);
 });
 
 test('compatibility, phase 3 checkout guards and first-paint parser agree',()=>{
@@ -45,7 +45,7 @@ test('Phase 3 flexible package expires quotes, blocks stale checkout and protect
   state:{hotels:[{hotelId:'H1',name:'Hotel'}],rooms:[{hotelId:'H1',roomId:'R1',capacity:2,pricePerNight:400000}],destinations:[{id:1,name:'Wisata',price:50000}],cart:[]},
   request:async()=>({packageId:'custom',available:true,items:[],pricing:{total:900000,bundleDiscount:0}}),
   jtDraftLocked:()=>false,TripState:{legacyPending:true},planState:{activities:[]},jtTimelineRefresh:()=>{draftCalls++},page:()=>{draftCalls++}};
- vm.runInNewContext(read('phase3-package.js'),ctx);
+ vm.runInNewContext(read('package-builder.js'),ctx);
  await el('jtBuildGenerate').onclick();await el('jtBuildQuote').onclick();
  assert.equal(el('jtBuildCheckout').disabled,false);
  el('jtBuildCheckout').onclick();assert.equal(checkoutCalls,1);

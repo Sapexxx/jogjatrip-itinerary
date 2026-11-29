@@ -9,7 +9,7 @@ const v4Blueprints = [
  {id:'north-nature',name:'Pesona Alam Sleman',nights:2,theme:'Alam',regions:['Sleman'],description:'Liburan singkat di wilayah Sleman dengan wisata pilihan.',photo:'/images/heritage.jpg'},
  {id:'west-explorer',name:'Dari Kota ke Kulon Progo',nights:4,theme:'Jelajah',regions:['Kota Yogyakarta','Kulon Progo'],description:'Eksplorasi kota dan pesona wilayah barat Yogyakarta.',photo:'/images/landscape.jpg'}
 ];
-let v4Candidates=[],v4PackageCandidates=[];let v4Theme='all';
+let v4Candidates=[],v4PackageCandidates=[];
 const v4Catalog={hotels:[],rooms:[],destinations:[],loaded:false};
 const v4El=id=>document.getElementById(id);
 const v4Region=str=>{
@@ -27,13 +27,11 @@ function v4PriceHotel(h){const id=String(h.hotelId||h.id);const room=v4Catalog.r
 function v4AddDays(date,n){return endDate(date,n)}
 function v4BuildCandidates(packageMode=false){
  const usingHotel=packageMode||v4El('scopeHotel').checked,usingWisata=packageMode||v4El('scopeWisata').checked;
- const budget=packageMode?Infinity:Number(v4El('v4Budget').value)||Infinity,duration=packageMode?'all':v4El('v4Duration').value;
+ const budget=packageMode?Infinity:Number(TripState.preferences().budget)||Infinity;
  const wanted=packageMode?'':v4Region(v4El('region').value);
  const count=Number(v4El('jtPrefPeople').value)||2;
  const options=[];
  for(const bp of v4Blueprints){
-  if(duration!=='all'&&Number(duration)!==bp.nights)continue;
-  if(!packageMode&&v4Theme!=='all'&&bp.theme!==v4Theme)continue;
   if(wanted&&!bp.regions.includes(wanted))continue;
   if(!usingHotel&&!usingWisata)continue;
   const hotels=usingHotel?v4Catalog.hotels.filter(h=>bp.regions.includes(v4HotelRegion(h))).map(h=>({hotel:h,roomInfo:v4PriceHotel(h)})).filter(x=>x.roomInfo).sort((a,b)=>a.roomInfo.price-b.roomInfo.price):[];
@@ -131,7 +129,7 @@ async function v4SelectCandidate(p,toPlan){
   if(typeof jtTimelineRefresh==='function')jtTimelineRefresh();page('journey');if(v4El('scopeTransport')?.checked&&typeof integratedOpenTransport==='function')integratedOpenTransport({fromHome:true,startDate:start,endDate:v4AddDays(start,p.nights),people:p.travelers});toast('Draft itinerary siap diedit dan disimpan. Belum membuat reservasi.');
  }
 }
-for(const id of ['v4Budget','v4Duration','scopeHotel','scopeWisata'])v4El(id).addEventListener('change',v4RenderFeatured);
+for(const id of ['scopeHotel','scopeWisata','jtPrefBudget'])v4El(id).addEventListener('change',v4RenderFeatured);
 for(const id of ['region','jtPrefStart','jtPrefPeople'])v4El(id).addEventListener('change',()=>{setTimeout(v4RenderFeatured,10);v4El('v4FeaturedDetail').hidden=true});
 v4El('v4AllPackages').onclick=()=>page('packages');
 // Render after each successful catalog load, without replacing provider API logic.
@@ -148,5 +146,3 @@ const v4OldRenderCatalog=renderCatalog;
 renderCatalog=function(){v4OldRenderCatalog();v4RenderFeatured()};
 v4LoadAllCatalogs();
 
-// Tema dan budget hanya menyaring kandidat katalog, bukan mengarang harga.
-document.querySelectorAll('[data-v4-theme]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-v4-theme]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b))});v4Theme=b.dataset.v4Theme;v4RenderFeatured()}));

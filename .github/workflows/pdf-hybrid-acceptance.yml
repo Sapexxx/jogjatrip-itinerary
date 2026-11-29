@@ -60,7 +60,7 @@ jobs:
             cloudflare/web/pdf-demo.js
             cloudflare/web/pdf-demo.css
             cloudflare/web/tokens.css
-            cloudflare/web/hybrid-prompt2-rules.js
+            cloudflare/web/checkout-rules.js
             cloudflare/tools/pdf-ui-browser.mjs
           retention-days: 7
 
