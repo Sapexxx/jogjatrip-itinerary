@@ -10,10 +10,14 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const tool=path.join(root,'tools/check-i6-release-evidence.mjs');
 const evidence=path.join(root,'docs/i6-release-evidence.json');
 const run=file=>spawnSync(process.execPath,[tool,...(file?[file]:[])],{encoding:'utf8',timeout:10000});
-test('I6 release: source-pinned current snapshot is NO-GO while Wisata W2 remains unverified',()=>{
+test('I6 release: source-pinned snapshot stays NO-GO after W2 remote database evidence',()=>{
  const data=JSON.parse(readFileSync(evidence,'utf8'));
  assert.equal(data.contract,'0.2.0');assert.equal(data.status,'BLOCKED');
- assert.equal(data.providerEvidence.wisata.transactionAtomicityProven,false);
+ assert.equal(data.providerEvidence.wisata.transactionAtomicityProven,true);
+ assert.equal(data.providerEvidence.wisata.remoteFallbackSafetyProven,true);
+ assert.equal(data.required.wisataRemoteTransactionalW2,true);
+ assert.equal(data.providerEvidence.wisata.liveReadOnlyValidatedByThisPR,false);
+ assert.equal(data.required.authenticatedStagingAllThree,false);
  assert.equal(data.required.e8AndE9RealStagingPassed,false);
  const result=run();assert.equal(result.status,1);
  assert.match(result.stderr,/I6 NO-GO: wisata/);
