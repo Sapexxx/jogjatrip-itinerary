@@ -16,7 +16,7 @@ test('contract 1: missing/short token is rejected locally; invalid long token re
 test('contract 2: canonical offers for all providers, nullable coordinates and exact dates',async()=>{
  for(const provider of ['hotel','wisata','transport']){
   const m=mockProvider(provider),c=make(m,{provider}),cap=await c.capabilities(),o=await c.offers({...query,regionId:'diy:kabupaten-sleman',limit:1});
-  assert.equal(cap.provider,provider);assert.equal(cap.contract,'0.2.0');assert.equal(o.offers.length,1);assert.deepEqual(o.offers[0].location,{lat:null,lng:null});assert.equal(o.offers[0].period.startDate,query.startDate);assert.equal(o.offers[0].period.endDate,provider==='wisata'?query.startDate:query.endDate);assert.equal(o.offers[0].currency,'IDR');assert.equal(m.calls[1].headers.get('Authorization'),'Bearer '+TOKEN);assert.equal(m.calls[1].redirect,'error');assert.equal(new URLSearchParams(m.calls[1].search).get('limit'),'1');
+  assert.equal(cap.provider,provider);assert.equal(cap.contract,'0.2.0');assert.equal(o.offers.length,1);assert.deepEqual(o.offers[0].location,{lat:null,lng:null});assert.equal(o.offers[0].period.startDate,query.startDate);assert.equal(o.offers[0].period.endDate,provider==='wisata'?query.startDate:query.endDate);assert.equal(o.offers[0].currency,'IDR');assert.equal(m.calls[1].headers.get('Authorization'),'Bearer '+TOKEN);assert.equal(m.calls[1].redirect,'manual');assert.equal(new URLSearchParams(m.calls[1].search).get('limit'),'1');
  }
 });
 test('contract 3: POST holds uses 201, exact body and UTC expiry',async()=>{

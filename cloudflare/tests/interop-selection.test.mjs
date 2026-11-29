@@ -12,7 +12,7 @@ function setup(modify=(k,b)=>b,modifyOffer=(k,b)=>b){
  const mocks=Object.fromEntries(['hotel','wisata','transport'].map(k=>[k,mockProvider(k,5)])),calls=[];
  const fetcher=async(url,init)=>{
   const u=new URL(url),k=u.hostname.split('.')[0];calls.push({k,path:u.pathname,method:init.method,query:u.searchParams});
-  assert.equal(init.method,'GET');assert.equal(new Headers(init.headers).get('authorization'),'Bearer '+TOKEN);assert.equal(init.redirect,'error');
+  assert.equal(init.method,'GET');assert.equal(new Headers(init.headers).get('authorization'),'Bearer '+TOKEN);assert.equal(init.redirect,'manual');
   if(u.pathname.startsWith('/api/v1/interop/')){
    const r=await mocks[k].fetcher(url,init);if(!u.pathname.endsWith('/offers'))return r;
    const b=await r.json();b.offers=b.offers.map(o=>modifyOffer(k,{...o,resourceId:k==='hotel'?'ROOM-01':k==='wisata'?'101':'R-01',attributes:{untrusted:true}}));return json(b);
