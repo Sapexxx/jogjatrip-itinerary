@@ -65,7 +65,7 @@ function jtApplyRoute(route,{focus=true,scroll=true}={}){
  $$('.navlink').forEach(x=>{const active=x.dataset.page===route.name||(x.dataset.page==='explore'&&['journey','hotel','transport'].includes(route.name));x.classList.toggle('active',active);if(active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
  jtSetMenu(false);
  if(route.name==='journey'&&typeof jtRenderLegacyRecovery==='function')jtRenderLegacyRecovery();
- if(route.name==='orders'){renderOrders();window.JTPhase4Orders?.route(route);}else window.JTPhase4Orders?.leave();
+ if(route.name==='orders'){if(typeof renderOrders==='function')renderOrders();window.JTPhase4Orders?.route(route);}else window.JTPhase4Orders?.leave();
  if(route.name==='buildPackage')window.JTPhase3Package?.open();
  if(route.name==='checkout'){window.JTPhase3Checkout?.render(route);window.JTPhase4Orders?.checkout();}
  else if(previous.name==='checkout')window.JTPhase3Checkout?.leave();
@@ -384,9 +384,7 @@ function jtCompleteLegacyMigration(saved){
  if(!state.cart.every(c=>keys.has(jtSelectionKey(c.item)))){TripState.legacyPending=null;jtRenderLegacyRecovery();return}
  state.cart=[];state.quote=null;TripState.legacyPending=null;saveCart();jtRenderLegacyRecovery();
 }
-function renderOrders(){$('#orderList').innerHTML=state.orders.length?state.orders.map(o=>`<div class="ordercard"><h3>${escapeHTML(o.id)}</h3><p>Token disimpan di browser ini. Pilih untuk memeriksa status dan sinkronkan jika ada perubahan provider.</p><button class="dark" data-order="${escapeHTML(o.id)}">Lihat rincian <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#arrow"></use></svg></button></div>`).join(''):'<div class="empty"><strong>Belum ada pesanan di browser ini</strong>Setelah checkout, data pesanan muncul di sini.</div>';$$('[data-order]').forEach(x=>x.onclick=()=>{const o=state.orders.find(n=>n.id===x.dataset.order);$('#lookupId').value=o.id;$('#lookupToken').value=o.token;lookup()})}
-async function lookup(){const id=$('#lookupId').value.trim(),token=$('#lookupToken').value.trim();if(!id||!token){toast('ID dan token akses harus diisi');return}try{const o=await request('/api/orders/'+encodeURIComponent(id),{headers:{'X-Order-Token':token}});$('#lookupResult').innerHTML=`<div class="ordercard"><h3>${escapeHTML(o.id)} <span class="status status-chip ${escapeHTML(o.status)}">${uiIcon(o.status==='CONFIRMED'?'check':'info')}${escapeHTML(o.status)}</span></h3><p>${escapeHTML(o.customer.name)} · ${escapeHTML(o.createdAt)}</p>${o.items.map((x,i)=>`<div class="price-row"><div><strong>${escapeHTML(x.item.type.toUpperCase())}</strong><br><small>${escapeHTML(x.bookingId||x.error||'Belum diproses')}<br><small>${escapeHTML(jtCartScheduleLabel(x.item))}</small>${x.syncError?'<br><em class="sync-error">Gagal verifikasi: '+escapeHTML(x.syncError)+'</em>':''}</small></div><span class="status status-chip ${escapeHTML(x.status)}">${uiIcon(x.status==='CONFIRMED'?'check':'info')}${escapeHTML(x.status)}</span></div>`).join('')}<div class="price-row total">Total terkonfirmasi <strong>${money(o.total)}</strong></div></div>`}catch(e){toast(e.message)}}
-$('#lookupBtn').onclick=lookup;$('#findBtn').onclick=loadCatalog;
+$('#findBtn').onclick=loadCatalog;
 // Return from another provider: refresh only public catalogs, never submit a reservation.
 if(typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('#explore')?.classList.contains('active')&&!$('#detailDialog')?.open&&!state.catalogLoading&&Date.now()-jtCatalogLastAttempt>=60000)void loadCatalog();});
 try{const old=JSON.parse(sessionStorage.getItem('jt_cart')||'[]');state.cart=Array.isArray(old)?old:[]}catch{state.cart=[]}renderCatalog();saveCart();loadCatalog();
