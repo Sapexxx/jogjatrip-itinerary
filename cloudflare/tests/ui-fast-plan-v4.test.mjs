@@ -8,7 +8,7 @@ test('builder quick schedule uses native submit validation with explicit plannin
  assert.match(s,/form\.onsubmit=e=>/);
 });
 test('package bulk-fill and catalog quick-add retain review and cart flows',()=>{
- const p=read('catalog-discovery.js'),c=read('app.js');
+ const p=read('catalog-discovery.js'),c=read('catalog.js');
  assert.match(p,/id="v4QuickFillTimes"/);
  assert.match(p,/v4OpenCandidate\(p,false\)/);
  assert.match(p,/v4El\('v4ToPlan'\)\.onclick=.+v4SelectCandidate/);
