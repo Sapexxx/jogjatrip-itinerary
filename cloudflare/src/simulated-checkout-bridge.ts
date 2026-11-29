@@ -1,7 +1,7 @@
 /** Internal Phase 3 simulated payment coordinator. No HTTP route or real payment.
  * Inject only approved isolated staging/mock clients and server-owned policy.
- * Current Contract 0.2 supports one item per provider; package discount settlement
- * is intentionally blocked until the immutable journal supports allocation.
+ * Current Contract 0.2 supports one item per provider. Discounts are simulated
+ * platform subsidies: provider CONFIRM amounts remain the immutable gross offers.
  */
 import type {D1Binding} from './types.ts';
 import {createInteropJournal,JournalError} from './interop-journal.ts';
@@ -19,7 +19,7 @@ export function createSimulatedCheckoutBridge(db:D1Binding,clients:Clients,optio
  const allowed=async(id:string,op:'hold'|'payment'|'settle')=>options.enabled===true&&await options.authorize(id,op)===true;
  const ledger=createSimulatedPaymentAdapter(db,(id,op)=>allowed(id,op==='settle'?'settle':'payment'),now);
  function eligible(view:View){
-  if(view.checkout.intent.paymentMode!=='simulated'||view.checkout.intent.source.kind==='package'||!view.checkout.offers.length)
+  if(view.checkout.intent.paymentMode!=='simulated'||!view.checkout.offers.length||view.checkout.intent.source.kind==='package'&&!view.checkout.intent.packagePricing)
    throw new JournalError('SIMULATION_SCOPE_UNSUPPORTED',409);
  }
  function paymentTerms(view:View){
@@ -28,9 +28,9 @@ export function createSimulatedCheckoutBridge(db:D1Binding,clients:Clients,optio
   if(status.status!=='AWAITING_CONFIRMATION'||!Number.isFinite(expiry)||expiry<=now()+minimum||
    view.operations.length!==view.checkout.offers.length||view.operations.some(o=>o.operation!=='HOLD'||o.state!=='SUCCEEDED'||!o.result||!('totalPrice' in o.result)||o.result.totalPrice!==view.checkout.offers[o.itemIndex]?.totalPrice))
    throw new JournalError('HOLD_NOT_PAYABLE',409);
-  const amount=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0);
-  if(!Number.isSafeInteger(amount)||amount<0)throw new JournalError('INVALID_PAYMENT_INTENT',409);
-  return {amount,expiresAt:new Date(expiry).toISOString()};
+  const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=view.checkout.intent.packagePricing;
+  if(!Number.isSafeInteger(gross)||gross<0||pricing&&(pricing.gross!==gross||!Number.isSafeInteger(pricing.discount)||pricing.discount<0||pricing.discount>gross||pricing.payable!==gross-pricing.discount))throw new JournalError('INVALID_PAYMENT_INTENT',409);
+  return {amount:pricing?pricing.payable:gross,expiresAt:new Date(expiry).toISOString()};
  }
  const saga=createHoldSaga(journal,clients,{now,minTtlMs:minimum,
   authorizeHold:id=>allowed(id,'hold'),authorizeConfirm:id=>allowed(id,'settle'),
