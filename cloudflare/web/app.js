@@ -327,6 +327,7 @@ function jtJournalLocked(scope){
  try{const raw=localStorage.getItem('jt_i5_draft_'+scope);if(!raw)return false;const record=JSON.parse(raw);return !record||!['DRAFT','BLOCKED','COMPENSATED',...jtLockedStates].includes(record.state)||jtLockedStates.has(record.state)}catch{return true}
 }
 function jtDraftLocked(){return !!TripState.restoring||!!TripState.restoreFailed||!!TripState.saving||jtJournalLocked('cart')||!!(TripState.draft.id&&jtJournalLocked('plan:'+TripState.draft.id))}
+function jtScopeMismatch(){const scope=TripState.preferences().scope;return TripState.draft.activities.some(x=>x.sourceItem&&!x.orderId&&!scope.includes(x.sourceItem.type))}
 function jtSelectionKey(item){
  if(!item||!['hotel','wisata','transport'].includes(item.type))return '';
  const fields=item.type==='hotel'?['hotelId','roomId','checkIn','checkOut','guests']:item.type==='wisata'?['destinationId','visitDate','quantity','tier']:['vehicleId','startDate','endDate','withDriver'];
@@ -381,4 +382,4 @@ window.JTInteropI5Cart=()=>({items:state.cart.map(c=>({...c.item})),quote:state.
 $('#jtMigrateLegacy').onclick=jtMigrateLegacy;
 $('#jtDiscardLegacy').onclick=async()=>{if(jtDraftLocked()||TripState.legacyPending||!state.cart.length)return;if(!await window.JTUXDialog.confirm('Abaikan pilihan draft versi lama? Ini hanya membersihkan pilihan lokal, tidak membatalkan pesanan atau jurnal.'))return;if(jtDraftLocked()||TripState.legacyPending)return;state.cart=[];saveCart();jtRenderLegacyRecovery();window.JTInteropI5Mounted?.refresh('plan')};
 
-window.JTPhase2CheckoutBlocked=()=>jtDraftLocked()||state.cart.length>0;
+window.JTPhase2CheckoutBlocked=()=>jtDraftLocked()||jtScopeMismatch()||!!TripState.quoting||state.cart.length>0;
