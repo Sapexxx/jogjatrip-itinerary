@@ -10,7 +10,8 @@
         "awaiting_payment",
         "paid",
         "partially_fulfilled",
-        "cancelled"
+        "cancelled",
+        "pending_confirmation"
       ]
     },
     "reservationState": {
@@ -29,7 +30,9 @@
         "unpaid",
         "paid",
         "failed",
-        "refunded"
+        "refunded",
+        "partially_refunded",
+        "not_applicable"
       ]
     },
     "settlementState": {
