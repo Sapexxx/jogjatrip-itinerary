@@ -24,6 +24,7 @@
    if(!response.ok){show('Kesiapan checkout belum dapat diverifikasi. Simpan rencana; jangan melakukan booking.');disable();return}
    const health=await response.json();
    window.JTInteropI5Mounted?.setPreparationEnabled(health.interopPreparationEnabled===true,health.simulatedPaymentPreparationEnabled===true);
+   window.JTPhase3SimulationUI?.setEnabled(health.simulationCustomerEnabled===true&&health.bookingEnabled===false);
    if(health.bookingEnabled !== false && health.bookingEnabled===true){
     // Legacy booking routes must not be a second path around the checkout saga.
     disable();
