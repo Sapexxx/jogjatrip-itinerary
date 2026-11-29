@@ -27,7 +27,7 @@
    }else if(c.kind==='wisata'){const d=state.destinations.find(x=>Number(x.id)===Number(c.destinationId));const amount=price(d?.price??d?.priceFrom);if(!d||amount===null){complete=false;continue}visits.push(d);estimate+=amount*(c.qty||guests())}
    else complete=false;
   }
-  const tier=p.id==='jogja-premium'?'Premium':p.id==='jogja-klasik'?'Standar':'';
+  const tier=({hemat:'Hemat',standar:'Standar',premium:'Premium'})[p.tier]||(p.id==='jogja-premium'?'Premium':p.id==='jogja-klasik'?'Standar':'');
   const discounts=price(p.bundleDiscount?.value)>0;
   return {card,region:regionTags(regions),theme:themes(visits),audience:complete&&Number.isFinite(capacity)?audiences(capacity):[],duration:[p.nights+1+' hari'],tier:tier?[tier]:[],vehicle:p.components.some(x=>x.kind==='transport')?[]:['Tanpa kendaraan'],estimate:complete&&Number.isSafeInteger(estimate)?estimate:null,discount:discounts};
  }
