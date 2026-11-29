@@ -20,9 +20,10 @@ jobs:
           set -euo pipefail
           origin=https://68b22e96-jogjatrip-itinerary.azzahraghania110.workers.dev
           mkdir -p release-smoke
-          for route in api/health api/semantic api/packages index.html pdf-demo.html hybrid-prompt2-live.js; do
+          for route in api/health api/semantic api/packages '' pdf-demo.html hybrid-prompt2-live.js; do
             name=${route//\//-}
-            curl --proto '=https' --max-time 20 --fail --silent --show-error "$origin/$route" -o "release-smoke/$name" -w '%{http_code}\n' | tee "release-smoke/$name.status"
+            name=${name:-index.html}
+            curl --proto '=https' --proto-redir '=https' --location --max-redirs 2 --max-time 20 --fail --silent --show-error "$origin/$route" -o "release-smoke/$name" -w '%{http_code}\n' | tee "release-smoke/$name.status"
             test "$(cat "release-smoke/$name.status")" = 200
           done
           node -e 'const fs=require("fs");const h=JSON.parse(fs.readFileSync("release-smoke/api-health"));if(h.service!=="JogjaTrip"||h.status!=="ok"||h.storage!=="cloudflare-d1"||h.bookingEnabled!==false||h.interopPreparationEnabled!==false)throw Error("unsafe or unhealthy preview");const p=JSON.parse(fs.readFileSync("release-smoke/api-packages"));if(!Array.isArray(p.packages)||!p.packages.length)throw Error("missing package templates");'
