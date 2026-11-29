@@ -70,8 +70,8 @@ try {
   const offers = await call('/offers?' + qs);
   if (!schemaOk('03 offers match schema', V.offers, offers.data)) throw new Error('offers unusable');
   const offer = offers.data.offers[0];
-  if (!offer) { rec('03 at least one offer for the chosen dates', null, 'no offer: pick other --start/--region'); throw new Error('no offer'); }
-  const stockBefore = offer.remaining;
+  if (!offer) { rec('03 at least one offer for the chosen dates', args['read-only'] ? null : false, 'no offer: pick other --start/--region'); if(!args['read-only']) throw new Error('no offer'); }
+  const stockBefore = offer?.remaining;
   check('03 bad dates -> 400', (await call('/offers?startDate=not-a-date')).status === 400, 'expected 400');
 
   // Optional event feed: independent reader credential, strict page and cursor semantics.
