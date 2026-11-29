@@ -722,6 +722,7 @@ components:
       additionalProperties: false
     ConfirmRequest:
       type: object
+      required: []
       description: Optional body of confirm. The payment is applied only by the confirm that turns the hold into a reservation. Same key + different
         body = 409 IDEMPOTENCY_CONFLICT.
       properties:
@@ -742,6 +743,7 @@ components:
             amount:
               type: integer
               minimum: 0
+              maximum: 9007199254740991
               description: 'Must equal the hold''s totalPrice, else 400 INVALID_PAYMENT. Simulated: no money moves.'
           additionalProperties: false
       additionalProperties: false
@@ -839,6 +841,7 @@ components:
             paidAt:
               type: string
               format: date-time
+          additionalProperties: true
           description: Present when the confirm carried a payment. paymentState is then `paid`.
         voucher:
           $ref: '#/components/schemas/Voucher'
