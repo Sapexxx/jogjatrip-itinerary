@@ -211,7 +211,12 @@ def boundary_cases(resolved, schemas):
         "hold-response": [(hold,True), ({**hold,"reservationState":"reserved"},False),
                           ({**hold,"reservationState":"reserved","voucher":{"code":"V","note":"fixture"}},True),
                           ({**hold,"reservationState":"cancelled","paymentState":"partially_refunded","expiresAt":None},True)],
-        "cancel-response": [({"reservationState":"cancelled","paymentState":"paid","refundAmount":0},True),
+        "status-vocabulary": [({"orderStatus":"pending_confirmation","paymentState":"partially_refunded"},True),
+                              ({"paymentState":"not_applicable"},True), ({"orderStatus":"UNKNOWN"},False)],
+        "booking-event-page": [({"events":[{**event,"paymentState":"partially_refunded","status":"cancelled"}],"nextCursor":1,"hasMore":False},True)],
+        "interop-log-response": [({"logs":[],"nextCursor":None,"hasMore":False},True),({"logs":[]},False)],
+        "cancel-response": [({"reservationState":"cancelled","paymentState":"partially_refunded","refundAmount":5},True),
+                            ({"reservationState":"cancelled","paymentState":"paid","refundAmount":0},True),
                             ({"reservationState":"cancelled","paymentState":"refunded","refundAmount":-1},False)],
     }
     count = 0
