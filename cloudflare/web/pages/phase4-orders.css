@@ -1,5 +1,5 @@
 /* Phase 4 order views: use existing design tokens and accessible targets. */
-#jtPhase4Detail { display:grid; gap:var(--space-4,16px); min-width:0; }
+#jtPhase4Detail { display:grid; gap:var(--s-4); min-width:0; }
 #jtPhase4Detail[hidden],#jtOrderListPanel[hidden],#jtP4DemoPanel[hidden],#jtDemoHistory[hidden] {display:none!important}
 #jtPhase4Detail .order-actions {display:flex;flex-wrap:wrap;gap:12px}
 #jtPhase4Detail button,#jtPhase4Detail .btn-secondary,#jtP4DemoPanel button,#jtDemoList button {min-height:44px;min-width:44px}
@@ -7,6 +7,6 @@
 #jtPhase4Detail .jd-item {overflow-wrap:anywhere}
 #jtPhase4Detail fieldset {display:grid;gap:12px;min-width:0}
 #jtPhase4Detail fieldset label {display:flex;align-items:center;gap:8px;min-height:44px}
-#jtPhase4Detail .jt-demo-qr {display:block;width:min(220px,100%);height:auto;aspect-ratio:1;background:white;color:black;max-width:100%}
+#jtPhase4Detail .jt-demo-qr {display:block;width:min(220px,100%);height:auto;aspect-ratio:1;background:var(--white);color:var(--ink-900);max-width:100%}
 #jtP4DemoPanel select {min-height:44px}
 #jtPhase4Detail input:focus-visible,#jtPhase4Detail button:focus-visible,#jtPhase4Detail a:focus-visible {outline-offset:3px}
