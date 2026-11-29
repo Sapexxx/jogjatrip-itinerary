@@ -54,3 +54,17 @@ test('live and demo entrypoints stay separate and booking guard remains installe
  assert.doesNotMatch(demo,/src="\/(?:app|integrated|interop-checkout|cloudflare-status)\.js"/);
  assert.doesNotMatch(source('pdf-demo.js'),/\b(?:fetch|XMLHttpRequest|localStorage|sessionStorage)\s*[.(]/);
 });
+
+test('Prompt 2: alternative selection is explicit and undo restores exact amount',()=>{
+ const b=browser();b.go('rencana');b.click('swap','keraton');assert.match(b.html(),/Pilih alternatif/);assert.match(b.html(),/Rp1\.340\.000/);
+ b.click('apply-swap','keraton:0');assert.match(b.html(),/Rp1\.330\.000/);b.click('undo');assert.match(b.html(),/Rp1\.340\.000/);
+ b.click('scope','hotel');assert.match(b.html(),/Pesan Hotel lewat kami/);b.click('enable-scope','hotel');assert.match(b.html(),/Rp1\.340\.000/);
+ for(const p of ['hotel','transport','wisata'])b.click('scope',p);
+ b.click('save-demo');assert.match(b.html(),/Rencana contoh disimpan selama sesi ini/);
+});
+test('Prompt 2: package fee is disclosed once, hold revoked on consent loss, voucher code is sample only',()=>{
+ const b=browser();b.go('paket/heritage');b.click('checkout-package','heritage');b.go('bayar');assert.match(b.html(),/Rp50\.000 \(sudah termasuk paket\)/);assert.match(b.html(),/Rp2\.890\.000/);
+ b.change('consent','',true);b.click('pay-start');assert.match(b.html(),/Konfirmasi pembayaran simulasi/);
+ b.change('consent','',false);assert.doesNotMatch(b.html(),/Konfirmasi pembayaran simulasi/);
+ b.change('consent','',true);b.click('pay-start');b.click('pay-confirm');b.go('voucher');assert.match(b.html(),/HTL-48213/);assert.match(b.html(),/TRX-77310/);assert.match(b.html(),/BUKAN QR RESMI/);b.click('wallet');assert.match(b.html(),/aria-pressed="true">✓ Tambah ke Google Wallet/);
+});
