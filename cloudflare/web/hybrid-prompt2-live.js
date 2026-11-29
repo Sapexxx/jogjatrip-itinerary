@@ -18,8 +18,7 @@
  function apply(v,scope,single=false){
   const pref=preferences();
   input('tripDate').value=v.date;input('nights').value=String(v.nights);
-  // The legacy home selector supports only 1–4 guests; the builder supports 1–20.
-  if(v.people<=4)input('guests').value=String(v.people);
+  input('guests').value=String(v.people);
   input('ibDate').value=v.date;input('ibNights').value=String(v.nights);
   input('ibPeople').value=String(v.people);input('ibBudget').value=String(v.budget);
   for(const [kind,id] of [['hotel','v4UseHotel'],['wisata','v4UseWisata'],['transport','v4UseTransport']]){
@@ -27,7 +26,7 @@
   }
   for(const id of ['guests','nights','ibPeople','ibNights'])window.JTUXControls?.sync(id);
   integrated.quote=null;integratedResetRental(v.date,endDate(v.date,v.nights));
-  if(single){page('explore');if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#explore .section-top')?.scrollIntoView({block:'start'});return;}
+  if(single){page('explore');if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';input('exploreRentCategory').value=pref.vehicle==='motor'?'matic':'all';for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreRentDriver','exploreRentCategory'])window.JTUXControls?.sync(id);invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#explore .section-top')?.scrollIntoView({block:'start'});return;}
   // Draft recommendation uses catalog identifiers only. Existing saved/edited plans are never overwritten.
   if(!planState.id&&!planState.activities.length){
    const acts=[],end=endDate(v.date,v.nights);
