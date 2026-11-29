@@ -96,9 +96,10 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
     // Do not unlock on generic 409, network error, malformed response or unknown result.
     if(approval.paymentMode==='simulated'&&response.status===409){
      let reason;try{reason=(await response.json()).error}catch{}
-     if(['PAYMENT_MODE_NOT_ALLOWED','PAYMENT_CAPABILITY_NOT_READY'].includes(reason)){
+     if(reason==='PAYMENT_CAPABILITY_NOT_READY'){
       transition(scope,'BLOCKED');reset(scope);throw Error(reason);
      }
+     if(reason==='PAYMENT_MODE_NOT_ALLOWED')throw Error(reason);
     }
     throw Error('PREPARATION_NOT_VERIFIED');
    }
@@ -241,7 +242,7 @@ function mount(){
     try{
      const result=await manager.prepareServer(input,{consent:consent.checked,priceAccepted:price.checked,approvedTotal:input.quote.total,planToken:live.planToken,accessToken:prep.token,customer,...(simulatedPaymentEnabled&&prep.payMode.checked?{paymentMode:'simulated'}:{})},root.fetch.bind(root),token=>{tokenInput.value=token;orderInput.value=''});
      orderInput.value=result.orderId;out.textContent='Checkout '+result.orderId+' tersimpan. Belum ada booking. Simpan token akses pada kolom status.';
-    }catch(e){out.textContent=e.message==='PAYMENT_CAPABILITY_NOT_READY'?'Pembayaran simulasi bersama belum didukung seluruh provider terpilih. Tidak ada HOLD atau pembayaran. Periksa pilihan; jangan beralih mode tanpa persetujuan.':e.message==='PAYMENT_MODE_NOT_ALLOWED'?'Mode pembayaran simulasi belum diizinkan server. Tidak ada checkout baru.':'Persiapan belum dapat diverifikasi. Periksa status atau minta bantuan operator; jangan ulangi jika hasil belum pasti.'}
+    }catch(e){out.textContent=e.message==='PAYMENT_CAPABILITY_NOT_READY'?'Pembayaran simulasi bersama belum didukung seluruh provider terpilih. Tidak ada HOLD atau pembayaran. Periksa pilihan; jangan beralih mode tanpa persetujuan.':e.message==='PAYMENT_MODE_NOT_ALLOWED'?'Mode pembayaran simulasi belum diizinkan server. Tidak ada checkout baru dari permintaan ini; periksa status referensi sebelumnya sebelum mengulang.':'Persiapan belum dapat diverifikasi. Periksa status atau minta bantuan operator; jangan ulangi jika hasil belum pasti.'}
     finally{prep.busy=false;prep.token=null;prep.saved.checked=false;consent.checked=false;price.checked=false;refresh('plan')}
    });
   }else el.append(heading,detail,action,note,statusForm);
