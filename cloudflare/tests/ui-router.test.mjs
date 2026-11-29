@@ -45,7 +45,7 @@ test('Phase 3 flexible package expires quotes, blocks stale checkout and protect
   state:{hotels:[{hotelId:'H1',name:'Hotel'}],rooms:[{hotelId:'H1',roomId:'R1',capacity:2,pricePerNight:400000}],destinations:[{id:1,name:'Wisata',price:50000}],cart:[]},
   request:async()=>({packageId:'custom',available:true,items:[],pricing:{total:900000,bundleDiscount:0}}),
   jtDraftLocked:()=>false,TripState:{legacyPending:true},planState:{activities:[]},jtTimelineRefresh:()=>{draftCalls++},page:()=>{draftCalls++}};
- vm.runInNewContext(read('phase3-package.js'),ctx);
+ vm.runInNewContext(read('package-builder.js'),ctx);
  await el('jtBuildGenerate').onclick();await el('jtBuildQuote').onclick();
  assert.equal(el('jtBuildCheckout').disabled,false);
  el('jtBuildCheckout').onclick();assert.equal(checkoutCalls,1);
