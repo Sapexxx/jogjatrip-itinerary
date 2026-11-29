@@ -110,6 +110,28 @@
         }
       },
       "additionalProperties": true
+    },
+    "payment": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "const": "simulated"
+        },
+        "reference": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "paidAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "method",
+        "reference",
+        "paidAt"
+      ],
+      "additionalProperties": true
     }
   },
   "additionalProperties": true,
