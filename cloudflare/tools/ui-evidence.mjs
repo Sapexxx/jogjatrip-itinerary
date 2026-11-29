@@ -209,7 +209,7 @@ try{
   let scopeOK=true;
   for(const mode of ['itinerary','hotel','transport']){
    await demoOpen(mode);
-   const result=await runDemo('confirm-rejected');scopeOK=(result&&await evaluate("document.querySelectorAll('#jtPhase4Detail .jd-item').length===1&&!!document.querySelector('#jtP4Refund')&&!location.hash.includes('token')&&document.querySelector('#jtPhase4Detail').textContent.includes('Sebagian berhasil')");
+   const result=await runDemo('confirm-rejected');scopeOK=(result&&await evaluate("document.querySelectorAll('#jtPhase4Detail .jd-item').length===1&&!!document.querySelector('#jtP4Refund')&&!location.hash.includes('token')&&document.querySelector('#jtPhase4Detail').textContent.includes('Sebagian berhasil')"))&&scopeOK;
   }
   checks.push({viewport:width,check:'A4 demo works in A3, C2, C4 without excluded components or token URL',passed:scopeOK});
   await evaluate("(()=>{page('packages');pkgState.selected={id:'jogja-klasik',components:[{id:'stay',kind:'hotel',dayOffset:0},{id:'visit',kind:'wisata',dayOffset:0}],addOns:[]};pkgState.quote={available:true,items:[{item:{type:'hotel'},componentId:'stay',amount:850000},{item:{type:'wisata'},componentId:'visit',amount:180000}],pricing:{bundleDiscount:51500,total:978500}};pkgState.quoteAt=Date.now();JTPhase3Checkout.openPackage()})()");
