@@ -9,6 +9,7 @@ export interface D1PreparedStatement {
 }
 export interface D1Binding {
   prepare(query: string): D1PreparedStatement;
+  batch?(statements:D1PreparedStatement[]):Promise<unknown[]>;
 }
 export interface WorkerEnv {
   DB: D1Binding;
@@ -27,6 +28,12 @@ export interface WorkerEnv {
   // Candidate, prepare-only: explicit opt-in; never authorizes execution.
   INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED?: string;
   TRANSPORT_PARTNER_TOKEN?: string;
+  BOOKING_EVENT_ENABLED?:string;
+  BOOKING_EVENT_SCOPE?:string;
+  BOOKING_EVENT_HOTEL_TOKEN?:string;
+  BOOKING_EVENT_TRANSPORT_TOKEN?:string;
+  BOOKING_EVENT_WISATA_TOKEN?:string;
+  BOOKING_EVENT_OPERATOR_TOKEN?:string;
 }
 export type ProviderKind = 'hotel' | 'wisata' | 'transport';
 export type ReservationStatus =
