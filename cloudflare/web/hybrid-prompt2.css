@@ -1,0 +1,21 @@
+/* Scoped visual alignment with PDF page 7; existing catalog and routes unchanged. */
+#packageWorkspace[hidden],.jt-package-route-notice[hidden]{display:none!important}
+#packageWorkspace{background:var(--pdf-page);border-radius:var(--r-lg);padding:var(--s-5);gap:var(--s-5)}
+#packageWorkspace .panel{background:var(--pdf-surface);border:1px solid var(--pdf-border);border-radius:var(--r-lg);color:var(--pdf-ink)}
+#packageWorkspace .panelhead{flex-wrap:wrap}
+#packageWorkspace .panelhead h3,#packageWorkspace .summary h3{letter-spacing:-.015em;line-height:var(--lh-tight)}
+#packageWorkspace .fields input{min-height:44px;border-color:var(--pdf-border);border-radius:var(--r-md)}
+#packageWorkspace .summary{box-shadow:var(--shadow-1)}
+#packageWorkspace .summary small,#packageWorkspace .fields label{color:var(--pdf-muted)}
+#packageWorkspace .price-row.total{font-size:var(--fs-md);font-weight:700}
+#packageWorkspace .dark,#packageWorkspace .primary{min-height:48px;background:var(--pdf-primary);color:var(--pdf-surface);border-radius:var(--r-md)}
+#packageWorkspace :focus-visible,.jt-package-back:focus-visible{outline:2px solid var(--pdf-primary);outline-offset:2px}
+.jt-package-back{display:inline-flex;align-items:center;min-height:44px;margin-bottom:var(--s-2);color:var(--pdf-primary);font-size:var(--fs-sm);font-weight:600}
+.jt-package-route-notice{max-width:1200px;margin:var(--s-4) auto;padding:var(--s-4);background:var(--pdf-warn-bg);color:var(--pdf-warn-fg);border-radius:var(--r-md)}
+#packageWorkspace .pkg-addon{background:var(--pdf-primary-soft);border-radius:var(--r-md)}
+@media(max-width:800px){
+ #packageWorkspace{padding:var(--s-3);margin-inline:var(--s-3);gap:var(--s-3)}
+ #packageWorkspace .panel{padding:var(--s-4)}
+ #packageWorkspace .summary{position:static}
+ .jt-package-route-notice{margin-inline:var(--s-3)}
+}
