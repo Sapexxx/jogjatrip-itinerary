@@ -229,6 +229,18 @@ try{
   await evaluate("document.querySelector('[data-p4-action=undo-schedule]').click()");
   const undone=await accept()&&await until("!!document.querySelector('[data-p4-action=accept-schedule]')");
   checks.push({viewport:width,check:'A6 schedule proposal, consent and undo retain history',passed:schedule&&applied&&undone&&await evaluate("document.querySelector('#jtPhase4Detail').textContent.includes('undo-schedule')")});
+
+  const openPackageDemo=()=>evaluate("(()=>{page('packages');pkgState.selected={id:'jogja-klasik',components:[{id:'stay',kind:'hotel',dayOffset:0},{id:'visit',kind:'wisata',dayOffset:0}],addOns:[]};pkgState.quote={available:true,items:[{item:{type:'hotel'},componentId:'stay',amount:850000},{item:{type:'wisata'},componentId:'visit',amount:180000}],pricing:{bundleDiscount:51500,total:978500}};pkgState.quoteAt=Date.now();JTPhase3Checkout.openPackage()})()");
+  await openPackageDemo();const replacementDemo=await runDemo('confirm-rejected');
+  if(!replacementDemo)throw Error('Phase 4 replacement scenario failed');
+  await evaluate("(()=>{const r=document.querySelector('[name=p4Alt][value=near]');r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#jtP4Replace').click()})()");
+  const replaced=await accept()&&await until("!document.querySelector('#jtP4Replace')&&document.querySelector('#jtPhase4Detail').textContent.includes('Diganti')");
+  checks.push({viewport:width,check:'A4 replacement requires choice and consent; sibling retained',passed:replaced&&await evaluate("document.querySelector('#jtPhase4Detail').textContent.includes('Terkonfirmasi')")});
+  await evaluate("page('orders','bukti',jtActiveRoute.packageId)");
+  const both=await until("document.querySelector('#jtP4Ticket')?.options.length===2");
+  checks.push({viewport:width,check:'A5 ticket selection changes deterministic QR pattern and retains 44px targets',passed:both&&await evaluate("(()=>{const s=document.querySelector('#jtP4Ticket'),p=document.querySelector('#jtP4Voucher'),first=p.innerHTML;s.value='1';s.dispatchEvent(new Event('change',{bubbles:true}));const second=p.innerHTML;s.value='0';s.dispatchEvent(new Event('change',{bubbles:true}));return first!==second&&first===p.innerHTML&&document.querySelector('#jtP4CopyVoucher').getBoundingClientRect().height>=44})()")});
+  await demoOpen('hotel');const uncertain=await runDemo('unknown');
+  checks.push({viewport:width,check:'A4 UNKNOWN has no refund, replace, or pay retry action',passed:uncertain&&await evaluate("!document.querySelector('#jtP4Refund,#jtP4Replace')&&document.querySelector('#jtPhase4Detail').textContent.includes('Jangan membayar atau memesan ulang')")});
   await evaluate("JTPhase4Orders.setEnabled(false);page('orders')");
 
 
