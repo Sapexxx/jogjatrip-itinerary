@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';
-const js=readFileSync(new URL('../web/integrated.js',import.meta.url),'utf8');
+const js=readFileSync(new URL('../web/itinerary.js',import.meta.url),'utf8');
 const ctx=vm.createContext({endDate:(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10),jtValidTimes:(s,e)=>!!s&&!!e&&s<e,state:{hotels:[],rooms:[{roomId:'R',hotelId:'H',pricePerNight:100}],destinations:[{id:1,price:20}],vehicles:[{id:'V',dailyPrice:50,driverDailyPrice:10}]},integrated:{vehicles:[],rec:[]},photoURL:()=>''});
 vm.runInContext(js.slice(js.indexOf('function jtPlanDays('),js.indexOf('function jtInvalidateQuote(')),ctx);
 const evaluate=s=>JSON.parse(JSON.stringify(vm.runInContext(s,ctx)));
