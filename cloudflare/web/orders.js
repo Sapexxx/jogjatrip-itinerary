@@ -25,6 +25,7 @@ function jdAddonContext(x,kind){
  if(kind==='transport'){
   $('#exploreRentStart').value=start;$('#exploreRentEnd').value=end;$('#exploreRentEnd').min=start;
   window.JTUXControls?.sync('exploreRentStart');window.JTUXControls?.sync('exploreRentEnd');
+  invalidateExploreRental();
  }
  selectCatalogTab(kind);document.getElementById('catalog')?.scrollIntoView({block:'start'});
  toast('Add-on opsional: pilih layanan dari katalog. Tidak ada layanan yang otomatis ditambahkan atau dipesan.');
