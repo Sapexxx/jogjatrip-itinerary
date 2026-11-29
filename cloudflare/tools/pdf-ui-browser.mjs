@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-const root=fileURLToPath(new URL('../web/',import.meta.url));
+const root=path.resolve(fileURLToPath(new URL('../web/',import.meta.url)));
 const out=process.env.PDF_UI_REPORT_DIR||'pdf-ui-report';await fs.mkdir(out,{recursive:true});
 const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript'};
 let apiCalls=0;
@@ -43,7 +43,7 @@ try{
  await call('Page.enable');await call('Runtime.enable');
  for(const width of [375,768,1440]){
   await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
-  await call('Page.navigate',{url:base+'/pdf-demo.html#/susun'});
+  const nav=await call('Page.navigate',{url:base+'/pdf-demo.html#/susun'});if(nav.errorText)throw Error('Navigation failed: '+nav.errorText);
   await until('document.readyState==="complete"&&!!document.querySelector("#demoMain h1")');await capture(width,1,'Susun liburan Jogja');
   await click('go','rencana');await capture(width,2,'Rencana perjalanan');
   await check(width,'default total','document.body.innerText.includes("Rp1.340.000")');
