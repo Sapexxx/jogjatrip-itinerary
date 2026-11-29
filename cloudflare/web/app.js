@@ -340,7 +340,7 @@ function jtAppendService(item,name){
  if(jtDraftLocked()){toast('Rencana terkunci atau sedang dipulihkan. Periksa status pesanan dahulu.');return false}
  if(TripState.draft.activities.some(a=>jtSelectionKey(a.sourceItem)===jtSelectionKey(item))){toast('Layanan ini sudah ada pada itinerary.');return false}
  if(TripState.draft.activities.length>=30||TripState.draft.activities.filter(a=>a.sourceItem&&!a.orderId).length>=12){toast('Batas aktivitas atau layanan tercapai.');return false}
- try{TripState.draft.activities.push(jtActivityFromSelection(item,name));jtTimelineRefresh();return true}catch(e){toast(e.message);return false}
+ try{TripState.draft.activities.push(jtActivityFromSelection(item,name));window.JTPhase2IncludeScope?.(item.type);jtTimelineRefresh();return true}catch(e){toast(e.message);return false}
 }
 function jtRenderLegacyRecovery(){
  const box=$('#jtLegacyRecovery');if(!box)return;
@@ -350,6 +350,7 @@ function jtRenderLegacyRecovery(){
  $('#jtLegacyItems').replaceChildren(...state.cart.map(c=>{const li=document.createElement('li');li.textContent=String(c.name||'Layanan')+' · '+jtCartScheduleLabel(c.item||{});return li}));
  $('#jtLegacyNotice').textContent=locked?'Referensi lama terkunci. Periksa status melalui jurnal di bawah; jangan membuat checkout ulang.':pending?'Pilihan sudah masuk agenda. Simpan itinerary agar salinan lama dapat dibersihkan.':'Pilihan lama belum dipindahkan. Tidak ada reservasi otomatis.';
  $('#jtMigrateLegacy').disabled=locked||jtDraftLocked()||pending||!state.cart.length;
+ $('#jtDiscardLegacy').disabled=locked||jtDraftLocked()||pending||!state.cart.length;
 }
 async function jtMigrateLegacy(){
  if(jtDraftLocked()||TripState.legacyPending||!state.cart.length)return;
@@ -359,13 +360,13 @@ async function jtMigrateLegacy(){
   const draft=TripState.draft.activities,keys=new Set(draft.map(a=>jtSelectionKey(a.sourceItem))),next=[];
   for(const c of state.cart){const a=jtActivityFromSelection(c.item,c.name),key=jtSelectionKey(a.sourceItem);if(keys.has(key))continue;keys.add(key);next.push(a)}
   if(draft.length+next.length>30||draft.filter(a=>a.sourceItem&&!a.orderId).length+next.length>12)throw Error('Batas agenda terlampaui. Kurangi pilihan pada itinerary dahulu.');
-  draft.push(...next);TripState.legacyPending=JSON.stringify(state.cart);jtTimelineRefresh();jtRenderLegacyRecovery();
+  draft.push(...next);TripState.legacyPending=JSON.stringify(state.cart);for(const entry of next)window.JTPhase2IncludeScope?.(entry.type);jtTimelineRefresh();jtRenderLegacyRecovery();
  }catch(e){toast(e.message)}
 }
 function jtCompleteLegacyMigration(saved){
  if(!TripState.legacyPending||jtJournalLocked('cart')||JSON.stringify(state.cart)!==TripState.legacyPending)return;
  const keys=new Set((saved.activities||[]).map(a=>jtSelectionKey(a.sourceItem)));
- if(!state.cart.every(c=>keys.has(jtSelectionKey(c.item))))return;
+ if(!state.cart.every(c=>keys.has(jtSelectionKey(c.item)))){TripState.legacyPending=null;jtRenderLegacyRecovery();return}
  state.cart=[];state.quote=null;TripState.legacyPending=null;saveCart();jtRenderLegacyRecovery();
 }
 function renderOrders(){$('#orderList').innerHTML=state.orders.length?state.orders.map(o=>`<div class="ordercard"><h3>${escapeHTML(o.id)}</h3><p>Token disimpan di browser ini. Pilih untuk memeriksa status dan sinkronkan jika ada perubahan provider.</p><button class="dark" data-order="${escapeHTML(o.id)}">Lihat rincian <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#arrow"></use></svg></button></div>`).join(''):'<div class="empty"><strong>Belum ada pesanan di browser ini</strong>Setelah checkout, data pesanan muncul di sini.</div>';$$('[data-order]').forEach(x=>x.onclick=()=>{const o=state.orders.find(n=>n.id===x.dataset.order);$('#lookupId').value=o.id;$('#lookupToken').value=o.token;lookup()})}
@@ -378,5 +379,6 @@ try{const old=JSON.parse(sessionStorage.getItem('jt_cart')||'[]');state.cart=Arr
 // I5: expose selection-only data to isolated, non-mutating Contract 0.2 preview.
 window.JTInteropI5Cart=()=>({items:state.cart.map(c=>({...c.item})),quote:state.quote?{total:state.quote.total,items:state.quote.items,available:state.quote.available}:null});
 $('#jtMigrateLegacy').onclick=jtMigrateLegacy;
+$('#jtDiscardLegacy').onclick=async()=>{if(jtDraftLocked()||TripState.legacyPending||!state.cart.length)return;if(!await window.JTUXDialog.confirm('Abaikan pilihan draft versi lama? Ini hanya membersihkan pilihan lokal, tidak membatalkan pesanan atau jurnal.'))return;if(jtDraftLocked()||TripState.legacyPending)return;state.cart=[];saveCart();jtRenderLegacyRecovery();window.JTInteropI5Mounted?.refresh('plan')};
 
 window.JTPhase2CheckoutBlocked=()=>jtDraftLocked()||state.cart.length>0;

@@ -24,7 +24,7 @@ const v4Region=str=>{
 function v4DestinationRegion(d){return v4Region([d.region,d.city,d.area].filter(Boolean).join(' '))}
 function v4HotelRegion(h){return v4Region([h.city,h.region,h.area].filter(Boolean).join(' '))}
 function v4PriceHotel(h){const id=String(h.hotelId||h.id);const room=v4Catalog.rooms.filter(r=>String(r.hotelId||r.hotel_id)===id&&Number(r.pricePerNight||r.price_per_night)>0).sort((a,b)=>Number(a.pricePerNight||a.price_per_night)-Number(b.pricePerNight||b.price_per_night))[0];return room?{room,price:Number(room.pricePerNight||room.price_per_night)}:null}
-function v4AddDays(date,n){const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+n);return dateStr(d)}
+function v4AddDays(date,n){return endDate(date,n)}
 function v4BuildCandidates(){
  const usingHotel=v4El('scopeHotel').checked,usingWisata=v4El('scopeWisata').checked;
  const budget=Number(v4El('v4Budget').value)||Infinity,duration=v4El('v4Duration').value;
@@ -115,13 +115,14 @@ async function v4SelectCandidate(p,toPlan){
  if(!items.length){toast('Tidak ada layanan dari provider yang bisa dipilih');return}
  if(toPlan){
   // Itinerary draft may contain more items than the legacy cart checkout limit.
-  if(jtDraftLocked()){toast('Rencana terkunci. Periksa status dahulu.');return}
+  if(jtDraftLocked()||TripState.legacyPending||planState.activities.some(a=>a.orderId)){toast('Rencana terkunci atau memiliki pesanan. Periksa status dahulu.');return}
   if((planState.id||planState.activities.length)&&!(await window.JTUXDialog.confirm('Buat draft agenda baru? Simpan agenda lama jika dibutuhkan.')))return;
-  planState.id=null;planState.accessToken=null;planState.activities=[];
+  if(jtDraftLocked()||TripState.legacyPending||planState.activities.some(a=>a.orderId))return;
+  planState.id=null;planState.accessToken=null;planState.activities=[];localStorage.removeItem('jt_plan_auth');
   planState.title=p.name;planState.startDate=start;planState.endDate=v4AddDays(start,p.nights);
   if(p.hotel)planState.activities.push({type:'hotel',title:'Check-in '+p.hotel.hotel.name,date:p.hotelSlot.date,startTime:p.hotelSlot.startTime,endTime:p.hotelSlot.endTime,region:v4HotelRegion(p.hotel.hotel),notes:'Rencana; belum merupakan reservasi',sourceItem:{type:'hotel',hotelId:String(p.hotel.hotel.hotelId||p.hotel.hotel.id),roomId:String(p.hotel.roomInfo.room.roomId||p.hotel.roomInfo.room.id),checkIn:p.hotelSlot.date,checkOut:v4AddDays(p.hotelSlot.date,p.nights),guests:p.travelers,plannedStartTime:p.hotelSlot.startTime,plannedEndTime:p.hotelSlot.endTime}});
   p.visits.forEach((d,i)=>planState.activities.push({type:'wisata',title:d.name,date:p.visitSlots[i].date,startTime:p.visitSlots[i].startTime,endTime:p.visitSlots[i].endTime,region:v4DestinationRegion(d),notes:'Jam dipilih pengguna; pastikan jam buka dan ketentuan tiket penyedia',sourceItem:{type:'wisata',destinationId:Number(d.id),visitDate:p.visitSlots[i].date,quantity:p.travelers,tier:'base',plannedStartTime:p.visitSlots[i].startTime,plannedEndTime:p.visitSlots[i].endTime}}));
-  if(typeof integratedRender==='function')integratedRender();page('journey');if(v4El('scopeTransport')?.checked&&typeof integratedOpenTransport==='function')integratedOpenTransport({fromHome:true,startDate:start,endDate:v4AddDays(start,p.nights),people:p.travelers});toast('Draft itinerary siap diedit dan disimpan. Belum membuat reservasi.');
+  if(typeof jtTimelineRefresh==='function')jtTimelineRefresh();page('journey');if(v4El('scopeTransport')?.checked&&typeof integratedOpenTransport==='function')integratedOpenTransport({fromHome:true,startDate:start,endDate:v4AddDays(start,p.nights),people:p.travelers});toast('Draft itinerary siap diedit dan disimpan. Belum membuat reservasi.');
  }
 }
 for(const id of ['v4Budget','v4Duration','scopeHotel','scopeWisata'])v4El(id).addEventListener('change',v4RenderFeatured);

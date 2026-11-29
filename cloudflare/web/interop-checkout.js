@@ -235,7 +235,7 @@ function mount(){
    payMode.addEventListener('change',()=>{price.checked=false;refresh('plan')});consent.addEventListener('change',()=>refresh('plan'));price.addEventListener('change',()=>refresh('plan'));
    submit.addEventListener('click',async()=>{
     const input=view.get(),live=root.JTInteropI5Plan?.();
-    if(!preparationEnabled||prep.busy||!input||!live||!consent.checked||!price.checked||!prep.saved.checked||!prep.token)return;
+    if(!preparationEnabled||prep.busy||root.JTPhase2CheckoutBlocked?.()===true||!input||!live||!consent.checked||!price.checked||!prep.saved.checked||!prep.token)return;
     if(prep.signature!==canonical({scope:input.scope,items:input.items,quote:input.quote,revision:live.quoteRevision??0})){reset();return}
     const customer={name:doc.getElementById('ibName')?.value,phone:doc.getElementById('ibPhone')?.value,email:doc.getElementById('ibEmail')?.value};
     prep.busy=true;submit.disabled=true;
@@ -248,7 +248,7 @@ function mount(){
   }else el.append(heading,detail,action,note,statusForm);
   anchor.parentNode.insertBefore(el,anchor);panels.set(view.id,{view,detail,action,prep});
   action.addEventListener('click',async()=>{
-   if(view.readOnly)return;
+   if(view.readOnly||root.JTPhase2CheckoutBlocked?.()===true)return;
    const input=view.get();if(!input)return;
    action.disabled=true;
    try{

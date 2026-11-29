@@ -14,13 +14,18 @@
  function selected(){return TripState.preferences().scope}
  function preferences(){const p=TripState.preferences();return {...p,ownHotel:p.ownHotel.trim(),arrival:p.arrival.trim()}}
  function syncPrefs(){const scope=selected();input('jtPrefOwnHotelWrap').hidden=scope.includes('hotel');input('jtPrefVehicleHeading').textContent=scope.includes('transport')?'Kendaraan yang dipesan':'Moda perjalanan sendiri';input('jtPrefBudgetNote').textContent='Anggaran '+money(Number(input('jtPrefBudget').value)||0)+' hanya untuk layanan yang dipesan.';}
- form.addEventListener('change',syncPrefs);input('jtPrefBudget').addEventListener('input',syncPrefs);syncPrefs();
- function apply(v,scope,single=false){
+ form.addEventListener('change',()=>{syncPrefs();jtInvalidateQuote();window.JTInteropI5Mounted?.refresh('plan')});input('jtPrefBudget').addEventListener('input',()=>{syncPrefs();jtInvalidateQuote();window.JTInteropI5Mounted?.refresh('plan')});syncPrefs();
+ window.JTPhase2IncludeScope=kind=>{const node=form.querySelector('input[name=scope][value="'+kind+'"]');if(node&&!node.checked){node.checked=true;syncPrefs()}};
+ async function apply(v,scope,single=false){
   if(!single&&jtDraftLocked()){toast('Rencana terkunci atau sedang dipulihkan. Periksa status pesanan dahulu.');return}
   const pref=preferences();
   // Shared A1 fields already hold these preferences; do not copy or change scope for single-service browsing.
   jtInvalidateQuote();integratedResetRental(v.date,endDate(v.date,v.nights));
   if(single){page(scope[0]);if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';input('exploreRentCategory').value=pref.vehicle==='motor'?'matic':'all';for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreRentDriver','exploreRentCategory'])window.JTUXControls?.sync(id);invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#services .section-top')?.scrollIntoView({block:'start'});return;}
+  // Change scope explicitly; never remove a booked item or mutate provider data.
+  if(TripState.legacyPending){toast('Simpan pemulihan pilihan lama terlebih dahulu.');page('journey');return}
+  const exclusions=planState.activities.filter(a=>a.sourceItem&&!a.orderId&&!scope.includes(a.sourceItem.type));
+  if(exclusions.length){if(!await jtConfirmDialog('Jadikan '+exclusions.length+' pilihan yang tidak dicakup sebagai pengingat? Jadwal tetap ada dan tidak ada pembatalan reservasi.'))return;if(jtDraftLocked()||exclusions.some(a=>!planState.activities.includes(a)||a.orderId||!a.sourceItem))return;for(const a of exclusions)exclude(a)}
   // Draft recommendation uses catalog identifiers only. Existing saved/edited plans are never overwritten.
   if(!planState.id&&!planState.activities.length&&!state.cart.length){
    const acts=[],end=endDate(v.date,v.nights);
@@ -49,9 +54,10 @@
  // The existing API already treats activities without sourceItem as personal agenda.
  // Undo is intentionally in-memory, only before save; no booking IDs/tokens are copied.
  const undo=new WeakMap();
+ function exclude(a){undo.set(a,{sourceItem:{...a.sourceItem},date:a.date,startTime:a.startTime,endTime:a.endTime,notes:a.notes});delete a.sourceItem;a.notes=[a.notes,'Hanya pengingat; tidak termasuk quote atau pemesanan.'].filter(Boolean).join(' ')}
  const section=document.createElement('section');section.className='jt-partial-scope';
  section.setAttribute('aria-label','Cakupan pesanan itinerary');
- input('ibSelected').before(section);
+ input('jtScopeAnchor').replaceChildren(section);
  const lock=()=>{
   if(jtDraftLocked())return true;
   if(!planState.id)return false;
@@ -72,19 +78,18 @@
   for(const a of [...draft,...reminders]){
    const row=document.createElement('div');row.className='jt-scope-row';
    const label=document.createElement('span');label.textContent=a.title+' · '+(a.sourceItem?'Masuk quote':'Hanya rencana');
-   const b=document.createElement('button');b.type='button';b.className='outlinewide';b.disabled=blocked||input('ibQuote').disabled;
+   const b=document.createElement('button');b.type='button';b.className='outlinewide';b.disabled=blocked||!!TripState.quoting||!!TripState.legacyPending;
    b.textContent=a.sourceItem?'Jadikan pengingat':'Urungkan';
    b.addEventListener('click',async()=>{
-    if(lock()||input('ibQuote').disabled||!planState.activities.includes(a)||a.orderId)return;
+    if(lock()||TripState.quoting||TripState.legacyPending||!planState.activities.includes(a)||a.orderId)return;
     if(a.sourceItem){
      if(!await jtConfirmDialog('Keluarkan '+a.title+' dari quote? Jadwal tetap tersimpan sebagai pengingat, tanpa reservasi.'))return;
-     if(lock()||input('ibQuote').disabled||!planState.activities.includes(a)||a.orderId||!a.sourceItem)return;
-     undo.set(a,{sourceItem:{...a.sourceItem},date:a.date,startTime:a.startTime,endTime:a.endTime,notes:a.notes});
-     delete a.sourceItem;a.notes=[a.notes,'Hanya pengingat; tidak termasuk quote atau pemesanan.'].filter(Boolean).join(' ');
+     if(lock()||TripState.quoting||TripState.legacyPending||!planState.activities.includes(a)||a.orderId||!a.sourceItem)return;
+     const kind=a.sourceItem.type;exclude(a);if(!planState.activities.some(x=>x.sourceItem?.type===kind&&!x.orderId)){const node=form.querySelector('input[name=scope][value="'+kind+'"]');if(node)node.checked=false;syncPrefs()}
     }else{
      const saved=undo.get(a);if(!saved)return;
      if(saved.date!==a.date||saved.startTime!==a.startTime||saved.endTime!==a.endTime){toast('Jadwal berubah. Pilih ulang layanan dari katalog agar tanggal sesuai.');return}
-     a.sourceItem=saved.sourceItem;a.notes=saved.notes;undo.delete(a);
+     a.sourceItem=saved.sourceItem;a.notes=saved.notes;undo.delete(a);window.JTPhase2IncludeScope(a.sourceItem.type);
     }
     jtTimelineRefresh();refreshScope();
    });
