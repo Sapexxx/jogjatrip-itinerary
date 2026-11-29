@@ -11,7 +11,7 @@
       "anyOf": [
         {
           "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          "pattern": "^(STY|TRN|WIS|TRP)-[A-Za-z0-9-]{4,52}$"
         },
         {
           "type": "null"
@@ -175,7 +175,8 @@
                 "awaiting_payment",
                 "paid",
                 "partially_fulfilled",
-                "cancelled"
+                "cancelled",
+                "pending_confirmation"
               ]
             },
             "reservationState": {
@@ -194,7 +195,9 @@
                 "unpaid",
                 "paid",
                 "failed",
-                "refunded"
+                "refunded",
+                "partially_refunded",
+                "not_applicable"
               ]
             },
             "settlementState": {
@@ -270,7 +273,8 @@
                 "awaiting_payment",
                 "paid",
                 "partially_fulfilled",
-                "cancelled"
+                "cancelled",
+                "pending_confirmation"
               ]
             },
             "reservationState": {
@@ -289,7 +293,9 @@
                 "unpaid",
                 "paid",
                 "failed",
-                "refunded"
+                "refunded",
+                "partially_refunded",
+                "not_applicable"
               ]
             },
             "settlementState": {
