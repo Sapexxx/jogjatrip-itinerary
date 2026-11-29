@@ -15,7 +15,10 @@
   "properties": {
     "contract": {
       "type": "string",
-      "const": "0.2.0"
+      "enum": [
+        "0.2.0",
+        "0.3.0"
+      ]
     },
     "provider": {
       "type": "string",
@@ -92,6 +95,12 @@
         "none",
         "simulated"
       ]
+    },
+    "bookingEvents": {
+      "type": "boolean"
+    },
+    "cancelSupported": {
+      "type": "boolean"
     }
   },
   "additionalProperties": true
