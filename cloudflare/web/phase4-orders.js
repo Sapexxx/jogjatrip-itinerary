@@ -35,8 +35,9 @@
    if(!await root.JTUXDialog.confirm('Jalankan contoh simulasi terisolasi? Tidak ada reservasi provider atau transfer uang.'))return;
    if(jtActiveRoute.name!=='checkout'||!enabled||busy)return;
    busy=true;el('jtP4RunDemo').disabled=true;
-   const token=random(),scenario=el('jtP4Scenario').value;
-   try{const d=await requestDemo('/api/phase4/demo-orders',token,{source,scenario});if(!validId(d.id)||d.demo!==true)throw Error('Contoh tidak terverifikasi');secrets.set(d.id,token);known.set(d.id,d);remember(d.id);nav(d.id)}
+   const token=random(),scenario=el('jtP4Scenario').value,quote=root.JTPhase3Checkout?.simulationContext()?.quote;
+   const scope=[...new Set((quote?.items||[]).map(x=>x.item?.type||x.type).filter(k=>['hotel','wisata','transport'].includes(k)))];
+   try{if(!scope.length)throw Error('Cakupan layanan belum tersedia');const d=await requestDemo('/api/phase4/demo-orders',token,{source,scenario,scope});if(!validId(d.id)||d.demo!==true)throw Error('Contoh tidak terverifikasi');secrets.set(d.id,token);known.set(d.id,d);remember(d.id);nav(d.id)}
    catch(e){el('jtP4DemoStatus').textContent=e.message+'; jangan menganggap pesanan dibuat.'}finally{busy=false;el('jtP4RunDemo').disabled=false}
   };
  }
