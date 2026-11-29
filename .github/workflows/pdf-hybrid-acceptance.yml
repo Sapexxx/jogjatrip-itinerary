@@ -41,3 +41,25 @@ jobs:
             cloudflare/web/hybrid-prompt2-rules.js
             cloudflare/tools/pdf-ui-browser.mjs
           retention-days: 7
+
+  production-readonly-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read current production health (no deployment, no mutations)
+        shell: bash
+        run: |
+          mkdir -p production-smoke
+          curl --proto '=https' --max-time 20 --fail-with-body --silent --show-error \
+            -H 'Accept: application/json' \
+            -o production-smoke/health.json \
+            -w '%{http_code}\n' \
+            https://jogjatrip-itinerary.azzahraghania110.workers.dev/api/health \
+            | tee production-smoke/http-status.txt
+          node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("production-smoke/health.json"));const status=fs.readFileSync("production-smoke/http-status.txt","utf8").trim();if(status!=="200"||j.service!=="JogjaTrip"||j.status!=="ok"||j.bookingEnabled!==false)process.exit(1);console.log(JSON.stringify({httpStatus:status,service:j.service,status:j.status,storage:j.storage,bookingEnabled:j.bookingEnabled}))'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-readonly-health
+          path: production-smoke/
+          retention-days: 7
