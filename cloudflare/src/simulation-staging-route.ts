@@ -141,8 +141,8 @@ export async function handleLineCancellation(req:Request,env:Config,id:string,fe
  if(record.orderId!==id)fail(404,'Checkout tidak ditemukan');
  const body=await readJSON(req);
  if(!body||Object.keys(body).length!==2||body.consent!==true||!Number.isInteger(body.index)||body.index<0||body.index>=record.offers.length)fail(400,'Pilih satu layanan dan setujui pembatalan');
- const result=await createLineCancellation(env.DB,stagingClients(env,auth.credentials,fetcher),(order,index)=>order===id&&index===body.index,Date.now,env.INTEROP_LOG_ENABLED==='true').cancel(id,auth.token,body.index);
- return Response.json(result,{status:result.state==='PENDING'||result.state==='VERIFIED'?202:200,headers:noStore});
+ try{const result=await createLineCancellation(env.DB,stagingClients(env,auth.credentials,fetcher),(order,index)=>order===id&&index===body.index,Date.now,env.INTEROP_LOG_ENABLED==='true').cancel(id,auth.token,body.index);
+ return Response.json(result,{status:result.state==='PENDING'||result.state==='VERIFIED'?202:200,headers:noStore});}catch(e){if(e instanceof JournalError&&e.code==='CANCEL_UNSUPPORTED')return Response.json({error:'CANCEL_UNSUPPORTED'},{status:409,headers:noStore});throw e}
 }
 // Operator-only GET reconciliation through the existing fenced saga. No retry of CONFIRM.
 export async function handleConfirmReconciliation(req:Request,env:Config,id:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){

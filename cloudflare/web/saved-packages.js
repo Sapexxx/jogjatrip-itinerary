@@ -8,7 +8,7 @@
  const buttons=['jtSaveTemplatePackage','jtSaveCustomPackage'];
  const el=id=>document.getElementById(id);
  let enabled=false,busy=false,refreshing=false,generation=0;
- const states=new Map();
+ const states=new Map(),reviews=new Map();let reviewing=false;
  function read(){try{const refs=JSON.parse(localStorage.getItem(storageKey)||'[]');return Array.isArray(refs)?refs.filter(x=>x&&typeof x.id==='string'&&/^PL-[A-Za-z0-9_-]+$/.test(x.id)&&typeof x.token==='string'&&x.token.length>=16&&typeof x.title==='string').slice(0,max):[]}catch{return []}}
  function write(refs){localStorage.setItem(storageKey,JSON.stringify(refs));}
  function draftFromQuote(q,title){
@@ -30,9 +30,9 @@
    for(const ref of refs){
     const row=document.createElement('article'),name=document.createElement('strong'),status=document.createElement('p'),remove=document.createElement('button');
     name.textContent=ref.title;status.textContent=states.get(ref.id)||'Belum diperiksa; cek harga dan stok sebelum checkout.';
-    status.setAttribute('role','status');remove.type='button';remove.className='btn-secondary';remove.textContent='Hapus dari daftar';
-    remove.onclick=()=>{try{write(read().filter(r=>r.id!==ref.id));states.delete(ref.id);generation++;render()}catch{toast('Daftar lokal tidak dapat diperbarui.')}};
-    row.append(name,status,remove);nodes.push(row);
+    status.setAttribute('role','status');const review=document.createElement('button');review.type='button';review.className='btn-secondary';review.textContent='Buka dan cek harga terbaru';review.disabled=busy||reviewing;review.onclick=()=>void reviewSaved(ref);remove.type='button';remove.className='btn-secondary';remove.textContent='Hapus dari daftar';
+    remove.onclick=()=>{try{write(read().filter(r=>r.id!==ref.id));states.delete(ref.id);reviews.delete(ref.id);generation++;render()}catch{toast('Daftar lokal tidak dapat diperbarui.')}};
+    row.append(name,status,review,remove);const reviewed=reviews.get(ref.id);if(reviewed){const title=document.createElement('h4');title.textContent='Rincian harga pemeriksaan terakhir (bukan HOLD)';row.append(title);for(const line of reviewed.quote.items){const a=reviewed.itinerary.activities.find(a=>a.id===line.activityId),p=document.createElement('p');p.textContent=(a?.date||'')+' · '+line.title+' · '+(line.available&&Number.isSafeInteger(line.amount)?money(line.amount):'Belum tersedia / belum terverifikasi');row.append(p)}const total=document.createElement('p');total.textContent=reviewed.quote.available?'Total pemeriksaan '+money(reviewed.quote.total):'Total belum terverifikasi karena ada layanan yang tidak tersedia.';row.append(total);const reopen=document.createElement('button');reopen.type='button';reopen.className='btn-secondary';reopen.textContent='Buka di Itinerary';reopen.disabled=busy||reviewing;reopen.onclick=()=>void reopenSaved(ref,reviewed);row.append(reopen)}nodes.push(row);
    }
    const foot=document.createElement('small');foot.textContent='Rencana saja, bukan reservasi. Periksa ulang harga dan stok di penyedia; menghapus daftar tidak membatalkan pesanan.';nodes.push(foot);panel.replaceChildren(...nodes);
   }
@@ -48,8 +48,21 @@
     if(!/^[a-f0-9]{64}$/.test(hint.fingerprint)||typeof hint.needsRecheck!=='boolean')throw Error('invalid');
     message=hint.needsRecheck?'Perlu cek ulang: ada perubahan provider sejak paket disimpan.':'Tidak ada perubahan relevan sejak disimpan; stok tetap harus diperiksa.';
    }catch{}
-   if(enabled&&ticket===generation)states.set(ref.id,message);
+   if(enabled&&ticket===generation){states.set(ref.id,message);if(message.startsWith('Perlu cek ulang'))reviews.delete(ref.id);}
   }));}finally{refreshing=false;if(enabled)render()}
+ }
+ async function reviewSaved(ref){
+  if(!enabled||busy||reviewing)return;reviewing=true;const ticket=generation;reviews.delete(ref.id);states.set(ref.id,'Memeriksa ulang harga dan stok…');render();
+  try{const r=await fetch('/api/itineraries/'+encodeURIComponent(ref.id)+'/saved-review',{method:'POST',headers:{'X-Plan-Token':ref.token,'Content-Type':'application/json'},body:'{}',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(120000)});
+   if(!r.ok)throw Error('review unavailable');const data=await r.json(),p=data.itinerary,q=data.quote;
+   if(p?.id!==ref.id||!Array.isArray(p.activities)||p.activities.some(a=>a.orderId)||q?.itineraryId!==ref.id||!Array.isArray(q.items)||typeof q.available!=='boolean'||!Number.isSafeInteger(q.total)||q.total<0||q.items.some(x=>!p.activities.some(a=>a.id===x.activityId)||x.available===true&&(!Number.isSafeInteger(x.amount)||x.amount<0)))throw Error('invalid review');
+   if(enabled&&ticket===generation&&read().some(x=>x.id===ref.id&&x.token===ref.token)){reviews.set(ref.id,data);states.set(ref.id,q.available?'Harga terbaru diperiksa. Stok belum ditahan.':'Ada layanan yang tidak tersedia atau belum dapat diverifikasi.')}
+  }catch{if(ticket===generation)states.set(ref.id,'Rencana atau harga belum dapat diperiksa. Jika ada pesanan, buka Pesanan Saya.')}
+  finally{reviewing=false;render()}
+ }
+ async function reopenSaved(ref,data){
+  if(!enabled||busy||reviewing||reviews.get(ref.id)!==data||!read().some(x=>x.id===ref.id&&x.token===ref.token))return;
+  reviewing=true;render();try{if(!await jtOpenReviewedSavedPlan(data.itinerary,ref.token))toast('Rencana tidak diganti; periksa status rencana aktif.')}catch{toast('Rencana belum dapat dibuka.')}finally{reviewing=false;render()}
  }
  async function save(kind){
   if(!enabled||busy||read().length>=max)return;
@@ -68,5 +81,5 @@
  el(buttons[1])?.addEventListener('click',()=>void save('custom'));
  root.setInterval(()=>void refresh(),60000);
  document.addEventListener('visibilitychange',()=>void refresh());
- root.JTSavedPackages=Object.freeze({setEnabled(value){enabled=value===true;generation++;render();if(enabled)void refresh()}});
+ root.JTSavedPackages=Object.freeze({setEnabled(value){enabled=value===true;generation++;if(!enabled)reviews.clear();render();if(enabled)void refresh()}});
 })(window);

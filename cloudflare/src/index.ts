@@ -15,7 +15,7 @@ import {createInteropPlanPreparation,PreparationError} from './interop-plan-prep
 import {ApiError,fail,json,readJSON,noSecret,semanticVocabulary} from './core.ts';
 import {catalog,recommendations} from './provider.ts';
 import {quote,book,getOrder,syncOrder,details} from './orders.ts';
-import {createPlan,getPlan,updatePlan,analyze,quotePlan,bookPlan,syncPlan} from './plans.ts';
+import {createPlan,getPlan,updatePlan,analyze,quotePlan,bookPlan,syncPlan,reviewSavedPlan} from './plans.ts';
 import {authorizedPlan,authorizedOrder} from './db.ts';
 import {templates,getPackage,expand,bookPackage,planFromOrder} from './packages.ts';
 import {quoteCustomPackage} from './custom-package.ts';
@@ -106,6 +106,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   if(p.length===2&&method==='POST')return json(await createPlan(env,await readJSON(req)),201);
   if(p.length===3&&method==='GET')return json(await getPlan(env,p[2],req));
   if(p.length===3&&method==='PUT')return json(await updatePlan(env,p[2],req,await readJSON(req)));
+  if(p.length===4&&p[3]==='saved-review'&&method==='POST'){if(!eventScope(env))fail(404,'Endpoint tidak tersedia');return Response.json(await reviewSavedPlan(env,p[2],req),{headers:{'Cache-Control':'no-store'}})}
   if(p.length===4&&p[3]==='analyze'&&method==='POST'){let pl=await authorizedPlan(env,p[2],req);return json(analyze(pl))}
   if(p.length===4&&p[3]==='quote'&&method==='POST'){let pl=await authorizedPlan(env,p[2],req);const eventFingerprint=await planEventFingerprint(env,pl.activities);const quoted=await quotePlan(env,pl);return json({...quoted,...(eventFingerprint?{eventFingerprint}:{})})}
   if(p.length===4&&p[3]==='book'&&method==='POST'){if(!bookingReleaseAllowed(env,u.origin)||env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');let pl=await authorizedPlan(env,p[2],req);return json(await bookPlan(env,pl,await readJSON(req)))}

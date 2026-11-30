@@ -40,7 +40,7 @@ export function createLineCancellation(db:D1Binding,clients:Partial<Record<Provi
    if(row?.state==='DONE'||row?.state==='REJECTED')return publicRow(row);
    let created=false;
    if(!row){
-    const cap=await client.capabilities();assert(cap.cancelSupported===true&&cap.paymentSupported===true&&cap.paymentMode==='simulated'&&cap.durableStorage===true,'CANCEL_CAPABILITY_NOT_READY');
+    const cap=await client.capabilities();if(cap.cancelSupported===false)throw new JournalError('CANCEL_UNSUPPORTED',409);assert(cap.cancelSupported===true&&cap.paymentSupported===true&&cap.paymentMode==='simulated'&&cap.durableStorage===true,'CANCEL_CAPABILITY_NOT_READY');
     const prior=await client.getHold(evidence.holdId);
     assert(prior.holdId===evidence.holdId&&prior.offerId===evidence.offerId&&prior.externalRef===evidence.externalRef&&prior.currency==='IDR'&&prior.totalPrice===evidence.totalPrice&&prior.reservationState==='reserved'&&prior.paymentState==='paid'&&prior.payment?.reference===evidence.payment.reference&&prior.payment?.paidAt===evidence.payment.paidAt,'CANCEL_PRECONDITION_FAILED');
     const insert=await db.prepare("INSERT INTO jt_line_cancellations(order_id,item_index,cancel_key,evidence_json,state,updated_at) VALUES(?,?,?,?,'PENDING',?) ON CONFLICT(order_id,item_index) DO NOTHING").bind(id,index,key,JSON.stringify(evidence),at()).run();

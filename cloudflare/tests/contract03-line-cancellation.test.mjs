@@ -150,3 +150,9 @@ test('maintenance never steals uncertain confirmation lock or refunds active hol
  assert.equal((await maintainCheckout(active.db,{transport:active.client},now)).deferred,1);
  assert.equal(await unknown.refundSum(),0);assert.equal(await active.refundSum(),0);
 });
+
+test('explicit unsupported cancellation never sends CANCEL or authorizes refund',async t=>{
+ const f=await fixture(t);f.client.capabilities=async()=>({cancelSupported:false,paymentSupported:true,paymentMode:'simulated',durableStorage:true});
+ await assert.rejects(f.service().cancel(f.c.orderId,token,0),e=>e.code==='CANCEL_UNSUPPORTED');
+ assert.equal(f.posts(),0);assert.equal(await f.refundSum(),0);assert.equal((await createInteropReadGateway(f.db).lookup(f.c.orderId,token)).items[0].state,'CONFIRMED');
+});

@@ -50,7 +50,7 @@
  function open(c){clear();ctx=c;if(c?.mode==='package'){const m=marker();if(m?.id===c.id)el('jtStageKey').value=m.key}else{const p=prior();if(p?.orderId)el('jtStageKey').value=p.key}refresh()}
  async function call(path,cred,body={}){
   const response=await root.fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',headers:{'Content-Type':'application/json','Accept':'application/json','X-Checkout-Key':cred.key,'X-Interop-Token':cred.token,'X-Simulation-Approval':cred.approval},body:JSON.stringify(body)});
-  if(!response.ok){if(root.JTContract03PricingEnabled===true&&response.status===409&&path.endsWith('/customer-prepare')){let d;try{d=await response.json()}catch{}if(d?.error==='PRICE_APPROVAL_CHANGED'&&Array.isArray(d.changes)){const e=Error(d.error);e.changes=d.changes;throw e}}throw Error('STATUS_NOT_VERIFIED')}
+  if(!response.ok){if(response.status===409&&path.endsWith('/cancel-line')){let d;try{d=await response.json()}catch{}if(d?.error==='CANCEL_UNSUPPORTED')throw Error(d.error);throw Error('STATUS_NOT_VERIFIED')}if(root.JTContract03PricingEnabled===true&&response.status===409&&path.endsWith('/customer-prepare')){let d;try{d=await response.json()}catch{}if(d?.error==='PRICE_APPROVAL_CHANGED'&&Array.isArray(d.changes)){const e=Error(d.error);e.changes=d.changes;throw e}}throw Error('STATUS_NOT_VERIFIED')}
   return response.json()
  }
  function show(data){
@@ -78,7 +78,7 @@
     button.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||!current()||snapshot?.orderId!==data.orderId)return;
      if(item.cancellationState!=='requested'&&!await root.JTUXDialog.confirm('Batalkan '+item.provider+' '+item.lineId+'? '+(item.refundPolicy?.text||'Refund mengikuti kebijakan provider dan belum terverifikasi.')+' Layanan lain tidak dibatalkan.'))return;
      if(at!==generation||busy||snapshot?.orderId!==data.orderId)return;
-     busy=true;button.disabled=true;refresh();try{await call('/api/interop/checkouts/'+data.orderId+'/cancel-line',cred,{index:item.index,consent:true});await read(cred,at)}catch{if(at===generation)el('jtStageResult').textContent='Pembatalan belum terverifikasi. Periksa status; jangan membuat pesanan baru.'}finally{busy=false;button.disabled=false;refresh()}
+     busy=true;button.disabled=true;refresh();try{await call('/api/interop/checkouts/'+data.orderId+'/cancel-line',cred,{index:item.index,consent:true});await read(cred,at)}catch(e){if(at===generation)el('jtStageResult').textContent=(e?.message==='CANCEL_UNSUPPORTED'?'Provider tidak mendukung pembatalan melalui API. Hubungi penyedia menggunakan referensi layanan; tidak ada refund otomatis.':'Pembatalan belum terverifikasi. Periksa status; jangan membuat pesanan baru.')}finally{busy=false;button.disabled=false;refresh()}
     };rows.append(button);
    }
   }
