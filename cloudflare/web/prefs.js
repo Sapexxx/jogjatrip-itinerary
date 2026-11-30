@@ -17,17 +17,10 @@
  form.addEventListener('change',()=>{syncPrefs();jtInvalidateQuote();window.JTInteropI5Mounted?.refresh('plan')});input('jtPrefBudget').addEventListener('input',()=>{syncPrefs();jtInvalidateQuote();window.JTInteropI5Mounted?.refresh('plan')});syncPrefs();
  window.JTPhase2IncludeScope=kind=>{const node=form.querySelector('input[name=scope][value="'+kind+'"]');if(node&&!node.checked){node.checked=true;syncPrefs()}};
  async function apply(v,scope,single=false){
-  if(single&&window.JTSingleServiceBuilderEnabled===true){
-   if(!['hotel','transport','wisata'].includes(scope[0]))return;
-   if(jtDraftLocked()||TripState.legacyPending||TripState.quoting){toast('Periksa status rencana sebelumnya dahulu.');page('journey');return}
-   if(scope[0]==='transport'){integratedResetRental(v.date,endDate(v.date,v.nights));integrated.rental.type=v.vehicle;integrated.rental.category=v.vehicle==='motor'?'matic':'all';integrated.rental.withDriver=false;}
-   jtInvalidateQuote();integratedRender();page('journey');document.querySelector('[data-ib-tab="'+scope[0]+'"]')?.click();
-   input('ibHint').textContent='Pilih layanan di builder yang sama. Agenda lama tetap ada; periksa harga dan stok sebelum checkout itinerary.';
-   input('integratedBuilder')?.scrollIntoView({block:'start'});return;
-  }
-  if(single&&scope[0]==='wisata')return;
   if(!single&&jtDraftLocked()){toast('Rencana terkunci atau sedang dipulihkan. Periksa status pesanan dahulu.');return}
   const pref=preferences();
+  if(single&&window.JTSingleServiceBuilderEnabled===true){await window.JTPhase3Package?.openSingle(scope[0],v,pref);return}
+  if(single&&scope[0]==='wisata')return;
   // Shared A1 fields already hold these preferences; do not copy or change scope for single-service browsing.
   jtInvalidateQuote();integratedResetRental(v.date,endDate(v.date,v.nights));
   if(single){page(scope[0]);if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';input('exploreRentCategory').value=pref.vehicle==='motor'?'matic':'all';for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreRentDriver','exploreRentCategory'])window.JTUXControls?.sync(id);invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#services .section-top')?.scrollIntoView({block:'start'});return;}

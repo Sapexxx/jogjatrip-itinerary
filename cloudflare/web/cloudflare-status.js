@@ -23,12 +23,12 @@
    const response=await fetch('/api/health',{cache:'no-store'});
    if(!response.ok){show('Kesiapan checkout belum dapat diverifikasi. Simpan rencana; jangan melakukan booking.');disable();return}
    const health=await response.json();
-   window.JTSingleServiceBuilderEnabled=health.singleServiceBuilderEnabled===true;
-   document.querySelectorAll('[data-jt-single="wisata"]').forEach(b=>b.hidden=!window.JTSingleServiceBuilderEnabled);
-   window.JTPhase3Checkout?.refreshActions();
    window.JTContract03PricingEnabled=health.contract03PricingEnabled===true;
    window.JTContract03CheckoutEnabled=health.contract03CheckoutEnabled===true&&window.JTContract03PricingEnabled;
    window.JTContract03CancelEnabled=health.contract03CancelEnabled===true&&window.JTContract03CheckoutEnabled;
+   window.JTSingleServiceBuilderEnabled=health.singleServiceBuilderEnabled===true&&window.JTContract03CheckoutEnabled;
+   document.querySelectorAll('[data-jt-single="wisata"]').forEach(b=>b.hidden=!window.JTSingleServiceBuilderEnabled);
+   window.JTPhase3Checkout?.refreshActions();
    window.JTContract03PriceChangeText=changes=>{
     if(!Array.isArray(changes)||!changes.length||changes.length>9||changes.some(x=>!Number.isInteger(x.line)||x.line<1||!Number.isSafeInteger(x.previous)||x.previous<0||!Number.isSafeInteger(x.current)||x.current<0))return 'Harga belum dapat diverifikasi. Periksa harga dan status referensi sebelumnya.';
     const idr=n=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
