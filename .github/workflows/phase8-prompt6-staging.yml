@@ -1,0 +1,74 @@
+name: Phase 8 Prompt 6 isolated staging (owner-approved label)
+on:
+  pull_request:
+    branches: [feat/contract-03-rollout]
+    types: [labeled]
+permissions:
+  contents: read
+concurrency:
+  group: jogjatrip-phase3-staging
+  cancel-in-progress: false
+jobs:
+  deploy-ui-only-staging:
+    if: github.event.label.name == 'phase8-prompt6-staging-approved' && github.event.sender.login == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase8-prompt6-ux-alignment' && github.event.pull_request.base.ref == 'feat/contract-03-rollout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify isolated staging and disabled runtime flags
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';
+          const p=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8')),s=JSON.parse(fs.readFileSync('wrangler.phase3-staging.jsonc','utf8')),m=JSON.parse(fs.readFileSync('docs/contract03-release-evidence.json','utf8'));
+          assert.equal(p.name,'jogjatrip-itinerary');assert.equal(s.name,'jogjatrip-phase3-staging');
+          assert.equal(s.preview_urls,false);assert.ok(!s.route&&!s.routes&&!s.env);
+          assert.equal(s.vars.PAYMENT_MODE,'simulated');
+          assert.equal(s.vars.INTEROP_STAGING_WORKER_ORIGIN,'https://jogjatrip-phase3-staging.azzahraghania110.workers.dev');
+          assert.equal(s.d1_databases.length,1);assert.equal(s.d1_databases[0].database_id,'80b97a6c-12d6-4906-940f-09af6b9aa9a8');
+          assert.equal(p.d1_databases[0].database_id,'7fa5e947-232d-4cb1-b856-4b194fe16a5b');
+          for(const [name,vars] of [['production',p.vars],['production-preview',p.previews.vars],['staging',s.vars]]){
+            const gated=Object.entries(vars).filter(([k])=>/ENABLED$|APPROVED$/.test(k)||k==='INTEROP_HOLDS');
+            assert.equal(gated.length,18,name);
+            assert.ok(gated.every(([,v])=>v==='false'),name);
+          }
+          assert.equal(m.status,'BLOCKED');assert.equal(m.developmentDecision,'ACCEPTANCE_DEFERRED_NOT_PASS');
+          assert.equal(m.e2e.length,24);assert.ok(m.e2e.every(x=>x.status==='DEFERRED'));
+          assert.equal(fs.readdirSync('migrations').filter(x=>x.endsWith('.sql')).length,13,'No D1 migrations in Phase 8');
+          assert.match(fs.readFileSync('web/checkout-simulation.js','utf8'),/1\. Tahan pilihan/);
+          console.log('PASS: isolated staging and all 18 runtime flags OFF');
+          JS
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: node --test tests/phase8-prompt6-alignment.test.mjs tests/prompt6-ux.test.mjs tests/prompt6-checkout-e2e.test.mjs
+      - run: npx --no-install wrangler deploy --dry-run --config wrangler.phase3-staging.jsonc
+      - name: Deploy isolated staging Worker (no migrations or provider calls)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 50c5789f4e6e123745c2fbf3004e1c44
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          npx --no-install wrangler deploy --config wrangler.phase3-staging.jsonc
+      - name: GET-only health and Prompt 6 asset smoke
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin='https://jogjatrip-phase3-staging.azzahraghania110.workers.dev';
+          async function get(path){const r=await fetch(origin+path,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});assert.equal(r.status,200,path);return r}
+          const h=await(await get('/api/health')).json();
+          assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
+          for(const k of ['bookingEnabled','contract03PricingEnabled','contract03CheckoutEnabled','simulationCustomerEnabled','singleServiceBuilderEnabled','productionReleaseReady'])assert.equal(h[k],false,k);
+          const sim=await(await get('/checkout-simulation.js')).text();assert.match(sim,/1\. Tahan pilihan/);assert.match(sim,/jt-stage-proof/);
+          const builder=await(await get('/package-builder.js')).text();assert.match(builder,/Habis untuk tanggal ini/);
+          const css=await(await get('/pages/trip-flow.css')).text();assert.match(css,/jt-stage-proof/);
+          const html=await(await get('/')).text();assert.match(html,/Lengkapi perjalanan dengan layanan tambahan/);
+          console.log('PASS: staging assets updated and 18 flags remain OFF');
+          JS
