@@ -105,8 +105,42 @@ jobs:
           const h=await r.json();
           assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
           for(const k of ['bookingEnabled','bookingEventFeedEnabled','simulationCustomerEnabled','interopPreparationEnabled','simulatedPaymentPreparationEnabled','phase4DemoEnabled','contract03PricingEnabled','contract03CheckoutEnabled','contract03CancelEnabled','productionReleaseReady','productionPrerequisitesConfigured','interopMonitorEnabled','singleServiceBuilderEnabled'])assert.equal(h[k],false,k);
-          const page=await fetch(origin+'/',{redirect:'error',signal:AbortSignal.timeout(10000)});assert.equal(page.status,200);
-          for(const path of ['/interop-monitor.html','/package-builder.js','/saved-packages.js','/checkout-simulation.js']){const res=await fetch(origin+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});assert.equal(res.status,200,path);await res.body?.cancel();}
+          // Cloudflare Assets can canonicalize HTML paths; permit only same-origin, path-equivalent redirects.
+          async function asset(path,type,marker){
+            let u=new URL(path,origin);
+            for(let hop=0;hop<3;hop++){
+              const r=await fetch(u,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
+              if([301,302,307,308].includes(r.status)){
+                const loc=r.headers.get('location');assert.ok(loc,'Redirect without Location');
+                const next=new URL(loc,u);
+                assert.equal(next.origin,origin,'Cross-origin asset redirect forbidden');
+                assert.ok(!next.search&&!next.hash,'Unexpected redirect query/fragment');
+                assert.ok([path,path.replace(/\.html$/,''),path.replace(/\.html$/,'/')].includes(next.pathname),'Unexpected redirect path: '+next.pathname);
+                await r.body?.cancel();u=next;continue;
+              }
+              assert.equal(r.status,200,path);
+              assert.ok((r.headers.get('content-type')||'').includes(type),path+' content type');
+              if(marker){const body=await r.text();assert.ok(body.includes(marker),path+' Prompt 6 marker missing');}
+              else await r.body?.cancel();
+              return;
+            }
+            assert.fail('Too many redirects '+path);
+          }
+          // A freshly deployed asset bundle can take a few seconds to propagate.
+          for(let attempt=1;attempt<=10;attempt++){
+            try{
+              await asset('/','text/html','id="uxJourneyNotice" hidden');
+              await asset('/order-status.js','javascript','Belum dibayar (simulasi)');
+              await asset('/pages/trip-flow.css','text/css','color:var(--text);background:var(--bg-muted)');
+              break;
+            }catch(e){
+              if(attempt===10)throw e;
+              console.log('Prompt 6 asset propagation attempt',attempt,e.message);
+              await new Promise(resolve=>setTimeout(resolve,4000));
+            }
+          }
+          await asset('/interop-monitor.html','text/html');
+          for(const path of ['/package-builder.js','/saved-packages.js','/checkout-simulation.js'])await asset(path,'javascript');
           const fixture='JT-'+'0'.repeat(32);
           for(const route of ['accept-selection','cancel-line','reconcile-confirm','refund-unfulfilled','confirm-observations','customer-simulation/fail-payment','simulation/fail-payment']){
             const res=await fetch(origin+'/api/interop/checkouts/'+fixture+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',redirect:'error',signal:AbortSignal.timeout(10000)});
