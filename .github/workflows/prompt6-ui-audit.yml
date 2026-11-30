@@ -1,0 +1,57 @@
+name: Prompt 6 UI/UX fixture audit (read-only)
+on:
+  pull_request:
+    branches: [feat/contract-03-final-internal-audit]
+    paths:
+      - '.github/workflows/prompt6-ui-audit.yml'
+      - 'cloudflare/web/**'
+      - 'cloudflare/tools/ui-*.mjs'
+      - 'scripts/check-contrast.py'
+permissions:
+  contents: read
+jobs:
+  responsive-accessibility:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/contract-03-integration-candidate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Contrast audit (fail on violations)
+        run: python3 scripts/check-contrast.py
+      - name: Semantic token audit
+        run: node cloudflare/tools/check-tokens.mjs
+      - name: Browser screenshot, mobile layout, keyboard and ARIA fixture checks
+        if: always()
+        run: node --experimental-strip-types cloudflare/tools/ui-evidence.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prompt6-responsive-fixture
+          path: ui-report/
+          retention-days: 14
+  read-only-user-journeys:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/contract-03-integration-candidate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Three scripted itinerary flows against synthetic catalog and denied mutation endpoints
+        run: node cloudflare/tools/ui-interaction-audit.mjs cloudflare/web ui-interaction-report/prompt6.json prompt6-integration
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prompt6-journey-fixture
+          path: ui-interaction-report/
+          retention-days: 14
