@@ -18,14 +18,28 @@ for file in files:
     without_comments = re.sub(r"(?m)^\s*--.*$", "", sql)
     assert not re.search(r"\b(DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM)\b", without_comments, re.I), file.name
 
-# Re-create schema in memory, preserve a baseline legacy row across all additive migrations.
+# Start with EXACT production legacy-table DDL observed via Cloudflare D1
+# sqlite_master read-only on 2026-12-01. Re-run 0001 against preexisting tables
+# to model an empty d1_migrations ledger without creating a second legacy table.
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
-db.executescript(files[0].read_text(encoding="utf-8"))
+db.executescript("""
+CREATE TABLE jt_orders (
+ id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL, secret_hash TEXT NOT NULL,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE jt_plans (
+ id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL, secret_hash TEXT NOT NULL,
+ order_lock TEXT, updated_at TEXT NOT NULL
+);
+CREATE TABLE jt_packages (
+ id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+""")
 db.execute("INSERT INTO jt_orders(id,payload,secret_hash,created_at,updated_at) VALUES(?,?,?,?,?)",
            ("BASELINE-ROW", "{}", "fixture-only-hash", "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z"))
 db.commit()
-for file in files[1:]:
+for file in files:
     try:
         db.executescript(file.read_text(encoding="utf-8"))
     except sqlite3.DatabaseError as exc:
@@ -81,7 +95,7 @@ for file in workflows.glob("*.yml"):
         unsafe.append((file.name, deploy_commands))
 assert not unsafe, f"Workflow can deploy on push/main: {unsafe}"
 print(json.dumps({
-    "offlineMigrationsApplied": len(files), "baselineRowPreserved": True,
+    "offlineMigrationsApplied": len(files), "existingProductionLegacySchemaModeled": True, "baselineRowPreserved": True,
     "schemaTablesPresent": len(expected), "foreignKeyCheck": "PASS",
     "featureFlags": "18/18 OFF in production, preview and staging",
     "mainPushDeploymentWorkflowCandidates": 0,
