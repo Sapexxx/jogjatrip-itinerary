@@ -200,7 +200,7 @@ test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFI
  };
  let heldSnapshot=null;
  const window={document:doc,localStorage,fetch:fetcher,crypto:globalThis.crypto,navigator:{clipboard:{writeText:async()=>{}}},setInterval(){},JTUXStatus:{reservation:v=>v,payment:v=>v},JTUXDialog:{confirm:async()=>true},JTPhase3Checkout:{simulationContext:()=>context,showVerifiedHold:v=>{heldSnapshot=v}}};
- vm.runInNewContext(src,{window,Date,Response,JSON});
+ vm.runInNewContext(src,{window,Date,Response,JSON,money:n=>String(n)});
  window.JTPhase3SimulationUI.open(context);
  window.JTPhase3SimulationUI.setEnabled(true);
  get('jtStageKey').value=key;get('jtStageToken').value=token;get('jtStageApproval').value=approval;
