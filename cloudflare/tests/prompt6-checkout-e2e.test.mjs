@@ -206,7 +206,7 @@ test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFI
  get('jtStageKey').value=key;get('jtStageToken').value=token;get('jtStageApproval').value=approval;
  window.JTPhase3SimulationUI.setEnabled(true);
  await get('jtStageStatus').onclick();
- assert.equal(get('jtStageHold').disabled,false);assert.equal(get('jtStageHold').hidden,false);
+ assert.equal(get('jtStageHold').disabled,false,JSON.stringify({stageStatus:get('jtStageResult').textContent,guide:get('jtStageGuide').textContent,statusButton:get('jtStageStatus').disabled,panelHidden:get('jtPlanCheckoutPanel').children[0]?.hidden,key:get('jtStageKey').value,tokenLength:get('jtStageToken').value.length,approval:get('jtStageApproval').value,fetchPhase:phase}));assert.equal(get('jtStageHold').hidden,false);
  await get('jtStageHold').onclick();
  assert.equal(storage.get('jt_phase3_stage_uncertain_'+key),'1');
  assert.equal(get('jtStagePayment').hidden,true);
