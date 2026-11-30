@@ -14,3 +14,7 @@ main{min-height:74vh}.page{display:none}.page.active{display:block}
 /* Match the initial URL before deferred application scripts run. */
 html[data-initial-page] .page{display:none}
 html[data-initial-page="explore"] #explore,html[data-initial-page="packages"] #packages,html[data-initial-page="buildPackage"] #buildPackage,html[data-initial-page="services"] #services,html[data-initial-page="journey"] #journey,html[data-initial-page="orders"] #orders{display:block}
+
+/* Reserve the service-panel height while async catalog/filters settle on mobile.
+   This prevents the footer jumping through the viewport before the first results render. */
+@media(max-width:600px){#services.page{min-height:max(1250px,100svh)}}
