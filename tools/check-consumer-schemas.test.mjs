@@ -1,4 +1,4 @@
-/** Official schemas, unmodified. This suite tests synthetic HTTP only. */
+/** Canonical schemas, backward compatibility for existing 0.2 fixtures. This suite tests synthetic HTTP only. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -45,7 +45,8 @@ test('all seven official schemas reject invalid values, required field omissions
  const caps=await c.capabilities(),offers=await c.offers(query),o=offers.offers[0];
  const request={offerId:o.offerId,customer:{name:'Synthetic QA',phone:'081234567890'},externalRef:'JT-SCHEMA-03',consent:true};
  const h=await c.hold({...request,quantity:1},KEY);
- for(const p of [{contract:'0.3.0'},{holds:'true'},{holdTtlMinutes:0},{maxQuantity:0},{requiredCustomerFields:['address']}])invalid('capabilities',{...caps,...p});
+ valid('capabilities',{...caps,contract:'0.3.0'});
+ for(const p of [{contract:'0.4.0'},{holds:'true'},{holdTtlMinutes:0},{maxQuantity:0},{requiredCustomerFields:['address']}])invalid('capabilities',{...caps,...p});
  for(const p of [{imageUrl:'/relative.png'},{description:undefined},{price:null},{currency:'USD'},{offerId:'x'.repeat(401)},{period:{startDate:'2026-02-30'}},{simulation:false}])invalid('offer',{...o,...p});
  invalid('offers-response',{...offers,generatedAt:undefined});invalid('offers-response',{...offers,offers:[{...o,imageUrl:'/relative.png'}]});
  for(const p of [{consent:false},{quantity:0},{externalRef:'x'.repeat(65)},{customer:{name:'A',phone:'123'}},{customer:{name:'Synthetic QA',secret:'no'}}])invalid('hold-request',{...request,...p});

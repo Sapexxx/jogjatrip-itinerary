@@ -1,10 +1,8 @@
-openapi: 3.0.3
+openapi: 3.1.0
 info:
   title: JogjaTrip Interoperability Contract
-  version: 0.2.0
-  description: 'Contract 0.2: how JogjaStay, JogjaTrans, Wisata Jogja and JogjaTrip hold, confirm and release one another''s inventory. Every
-    provider implements these six operations on its own origin; every consumer talks to the owner of the data directly. No money moves (all prices
-    are SIMULATED). See docs/integration-guide.md.'
+  version: 0.3.0
+  description: 'Additive candidate Contract 0.3.0. Six legacy 0.2 operations remain compatible; payment, event feed and cancellation are optional capabilities. Systems are autonomous; no real money moves. See docs/CONTRACT_0.3.0.md.'
 servers:
 - url: '{origin}/api/v1'
   variables:
@@ -248,10 +246,16 @@ paths:
       tags:
       - interop
       operationId: confirmHold
-      summary: Turn a live hold into the provider's reservation. Repeating it returns the same answer.
+      summary: 'Turn a live hold into the provider''s reservation. Repeating it returns the same answer. Optional body: one simulated payment.'
       parameters:
       - *id001
       - *id002
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmRequest'
       responses:
         '200':
           description: reserved (with voucher)
@@ -265,6 +269,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '400':
+          description: INVALID_PAYMENT | PAYMENT_NOT_SUPPORTED | BAD_JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: NOT_FOUND
           content:
@@ -272,7 +282,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: HOLD_EXPIRED | HOLD_RELEASED | HOLD_NOT_ACTIVE
+          description: HOLD_EXPIRED | HOLD_RELEASED | HOLD_NOT_ACTIVE | IDEMPOTENCY_CONFLICT
           content:
             application/json:
               schema:
@@ -311,12 +321,141 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /interop/booking-events:
+    get:
+      tags: [interop]
+      operationId: getBookingEvents
+      summary: Optional read-only event feed; distinct reader credentials, no customer data.
+      security:
+      - eventReaderToken: []
+      parameters:
+      - name: after
+        in: query
+        schema: {type: integer, minimum: 0, default: 0}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Page ordered by strictly increasing provider sequence; nextCursor is last sequence or after if empty.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookingEventPage'}
+        '400':
+          description: Invalid cursor or limit
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: Feed disabled or unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /interop/holds/{holdId}/cancel:
+    post:
+      tags: [interop]
+      operationId: cancelReservation
+      summary: Optional cancellation of a reserved hold, applying provider policy; never RELEASE a confirmed reservation.
+      parameters:
+      - *id001
+      - *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CancelRequest'}
+      responses:
+        '200':
+          description: Cancelled or identical idempotent replay; refund follows provider policy and recorded payment. Legacy unpaid or not_applicable reservations retain paymentState and refundAmount 0.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CancelResponse'}
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: NOT_FOUND (including another partner's reservation)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: CANCEL_NOT_ALLOWED | IDEMPOTENCY_CONFLICT
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /interop/log:
+    get:
+      tags: [interop]
+      operationId: getInteropLog
+      summary: Staff-only sanitized transaction log by correlation ID; read-only.
+      security:
+      - staffToken: []
+      parameters:
+      - name: correlationId
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: '^(STY|TRN|WIS|TRP)-[A-Za-z0-9-]{4,52}$'
+      - name: after
+        in: query
+        required: false
+        description: Exclusive cursor (last log_id from previous page).
+        schema:
+          type: string
+          pattern: '^[A-Za-z0-9_.:-]{1,100}$'
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 1000, default: 1000}
+      responses:
+        '200':
+          description: JSON page or CSV with identical sanitized rows and pagination; see docs/INTEROP_LOG.md.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InteropLogResponse'}
+            text/csv:
+              schema: {type: string}
+        '400':
+          description: Invalid correlation ID, cursor or limit
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: Staff permission required
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
 components:
   securitySchemes:
     partnerToken:
       type: http
       scheme: bearer
       description: One secret per partner and provider, at least 24 characters, set as an environment secret. Never in the repository.
+    eventReaderToken:
+      type: http
+      scheme: bearer
+      description: Separate secret per reader and provider; not a transaction token.
+    staffToken:
+      type: http
+      scheme: bearer
+      description: Separate staff read-only authorization; never a transaction or event credential.
   schemas:
     Error:
       type: object
@@ -344,7 +483,7 @@ components:
       properties:
         contract:
           type: string
-          const: 0.2.0
+          enum: ['0.2.0', '0.3.0']
         provider:
           type: string
           enum:
@@ -401,6 +540,10 @@ components:
           enum:
           - none
           - simulated
+        bookingEvents:
+          type: boolean
+        cancelSupported:
+          type: boolean
       additionalProperties: true
     Offer:
       type: object
@@ -587,6 +730,33 @@ components:
           type: string
           maxLength: 500
       additionalProperties: false
+    ConfirmRequest:
+      type: object
+      required: []
+      description: Optional body of confirm. The payment is applied only by the confirm that turns the hold into a reservation. Same key + different
+        body = 409 IDEMPOTENCY_CONFLICT.
+      properties:
+        payment:
+          type: object
+          required:
+          - method
+          - reference
+          - amount
+          properties:
+            method:
+              type: string
+              const: simulated
+            reference:
+              type: string
+              pattern: ^[A-Za-z0-9_-]{1,64}$
+              description: Opaque id of the one simulated payment that covers the whole basket, chosen by the consumer.
+            amount:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+              description: 'Must equal the hold''s totalPrice, else 400 INVALID_PAYMENT. Simulated: no money moves.'
+          additionalProperties: false
+      additionalProperties: false
     Voucher:
       type: object
       required:
@@ -665,6 +835,29 @@ components:
           - 'null'
           format: date-time
           description: Hold deadline. May be null once the hold is reserved or cancelled.
+        refundAmount:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: Persisted CANCEL refund in IDR, including zero. Required on GET after supported CANCEL; optional for legacy wire without cancellation journal.
+        payment:
+          type: object
+          required:
+          - method
+          - reference
+          - paidAt
+          properties:
+            method:
+              type: string
+              const: simulated
+            reference:
+              type: string
+              pattern: ^[A-Za-z0-9_-]{1,64}$
+            paidAt:
+              type: string
+              format: date-time
+          additionalProperties: true
+          description: Present when confirm carried a payment; historical receipt remains available after CANCEL, including refunded states.
         voucher:
           $ref: '#/components/schemas/Voucher'
       additionalProperties: true
@@ -678,6 +871,66 @@ components:
         then:
           required:
           - voucher
+      - if:
+          properties:
+            reservationState:
+              const: cancelled
+          required:
+          - reservationState
+          - payment
+        then:
+          required:
+          - refundAmount
+      - if:
+          properties:
+            paymentState:
+              const: partially_refunded
+          required:
+          - paymentState
+        then:
+          required:
+          - payment
+          - refundAmount
+          properties:
+            reservationState:
+              const: cancelled
+      - if:
+          required:
+          - refundAmount
+        then:
+          properties:
+            reservationState:
+              const: cancelled
+      - if:
+          properties:
+            paymentState:
+              enum: [unpaid, not_applicable, paid]
+          required:
+          - paymentState
+        then:
+          properties:
+            refundAmount:
+              const: 0
+      - if:
+          properties:
+            paymentState:
+              const: partially_refunded
+          required:
+          - paymentState
+        then:
+          properties:
+            refundAmount:
+              minimum: 1
+    BookingEventPage:
+      $ref: './json-schema/booking-event-page.schema.json'
+    CancelRequest:
+      $ref: './json-schema/cancel-request.schema.json'
+    CancelResponse:
+      $ref: './json-schema/cancel-response.schema.json'
+    InteropLogResponse:
+      $ref: './json-schema/interop-log-response.schema.json'
+    StatusVocabulary:
+      $ref: './json-schema/status-vocabulary.schema.json'
     Handoff:
       type: object
       required:

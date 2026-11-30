@@ -110,6 +110,35 @@
         }
       },
       "additionalProperties": true
+    },
+    "payment": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "const": "simulated",
+          "type": "string"
+        },
+        "reference": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "paidAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "method",
+        "reference",
+        "paidAt"
+      ],
+      "additionalProperties": true
+    },
+    "refundAmount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Persisted CANCEL refund in IDR, including zero. Required on GET after supported CANCEL; optional for legacy wire without cancellation journal."
     }
   },
   "additionalProperties": true,
@@ -129,6 +158,103 @@
         "required": [
           "voucher"
         ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reservationState": {
+            "const": "cancelled"
+          }
+        },
+        "required": [
+          "reservationState",
+          "payment"
+        ]
+      },
+      "then": {
+        "required": [
+          "refundAmount"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "paymentState": {
+            "const": "partially_refunded"
+          }
+        },
+        "required": [
+          "paymentState"
+        ]
+      },
+      "then": {
+        "required": [
+          "payment",
+          "refundAmount"
+        ],
+        "properties": {
+          "reservationState": {
+            "const": "cancelled"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "refundAmount"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reservationState": {
+            "const": "cancelled"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "paymentState": {
+            "enum": [
+              "unpaid",
+              "not_applicable",
+              "paid"
+            ]
+          }
+        },
+        "required": [
+          "paymentState"
+        ]
+      },
+      "then": {
+        "properties": {
+          "refundAmount": {
+            "const": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "paymentState": {
+            "const": "partially_refunded"
+          }
+        },
+        "required": [
+          "paymentState"
+        ]
+      },
+      "then": {
+        "properties": {
+          "refundAmount": {
+            "minimum": 1
+          }
+        }
       }
     }
   ]
