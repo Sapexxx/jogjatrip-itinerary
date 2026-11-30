@@ -1,0 +1,87 @@
+name: PDF hybrid browser acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/web/**'
+      - 'cloudflare/src/**'
+      - 'cloudflare/tests/**'
+      - 'tools/**'
+      - 'json-schema/**'
+      - 'interop-contract.yaml'
+      - 'docs/interop-source-manifest.json'
+      - 'cloudflare/tools/pdf-ui-browser.mjs'
+      - 'cloudflare/tests/pdf-demo-flow.test.mjs'
+      - '.github/workflows/pdf-hybrid-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact canonical ZIP file hashes
+        run: node tools/check-source-manifest.mjs
+      - name: Verify consumer against official schemas
+        working-directory: tools
+        run: |
+          npm ci
+          node --experimental-strip-types --test check-consumer-schemas.test.mjs
+
+  pdf-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run PDF demo unit checks
+        run: node --test cloudflare/tests/pdf-demo-flow.test.mjs cloudflare/tests/hybrid-prompt2-rules.test.mjs
+      - name: Capture all 13 PDF page variants in Chromium
+        run: node cloudflare/tools/pdf-ui-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-hybrid-browser-evidence
+          path: pdf-ui-report/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-hybrid-source-snapshot
+          path: |
+            cloudflare/web/pdf-demo.html
+            cloudflare/web/pdf-demo.js
+            cloudflare/web/pdf-demo.css
+            cloudflare/web/tokens.css
+            cloudflare/web/checkout-rules.js
+            cloudflare/tools/pdf-ui-browser.mjs
+          retention-days: 7
+
+  production-readonly-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read current production health (no deployment, no mutations)
+        shell: bash
+        run: |
+          mkdir -p production-smoke
+          curl --proto '=https' --max-time 20 --fail-with-body --silent --show-error \
+            -H 'Accept: application/json' \
+            -o production-smoke/health.json \
+            -w '%{http_code}\n' \
+            https://jogjatrip-itinerary.azzahraghania110.workers.dev/api/health \
+            | tee production-smoke/http-status.txt
+          node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("production-smoke/health.json"));const status=fs.readFileSync("production-smoke/http-status.txt","utf8").trim();if(status!=="200"||j.service!=="JogjaTrip"||j.status!=="ok"||j.bookingEnabled!==false)process.exit(1);console.log(JSON.stringify({httpStatus:status,service:j.service,status:j.status,storage:j.storage,bookingEnabled:j.bookingEnabled}))'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-readonly-health
+          path: production-smoke/
+          retention-days: 7

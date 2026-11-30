@@ -15,37 +15,36 @@ test('calendar dates use UTC and reject invalid dates',()=>{
 test('progressive control scripts preserve classic loading order and native values',()=>{
  const html=readFileSync(new URL('index.html',root),'utf8');
  const source=readFileSync(new URL('controls.js',root),'utf8');
- assert.ok(html.indexOf('src="/controls.js"')<html.indexOf('src="/integrated.js"'));
- assert.match(html,/id="ibNights"><option value="1">/);
+ assert.ok(html.indexOf('src="/controls.js"')<html.indexOf('src="/itinerary.js"'));
+ assert.match(html,/id="jtPrefNights"><option value="1">/);
  assert.match(html,/value="2" selected>3 hari/);
  assert.match(source,/el\.dispatchEvent\(new Event\('change'/);
- assert.match(source,/stepper\('ibPeople'/);
- assert.match(source,/['"]ibNights['"]/);
+ assert.match(source,/stepper\('jtPrefPeople'/);
+ assert.match(source,/['"]jtPrefNights['"]/);
  assert.match(source,/chips\(id\)/);
  assert.doesNotMatch(source,/import\s+/);
  assert.doesNotMatch(source,/fetch\(|localStorage|sessionStorage|bookingEnabled\s*=/);
 });
 
 test('legacy prefill calls explicit display sync for enhanced controls',()=>{
- const integrated=readFileSync(new URL('integrated.js',root),'utf8'),app=readFileSync(new URL('app.js',root),'utf8');
- assert.match(integrated,/JTUXControls\?\.sync\('ibPeople'\)/);
- assert.match(integrated,/JTUXControls\?\.sync\('ibNights'\)/);
+ const integrated=readFileSync(new URL('itinerary.js',root),'utf8'),app=readFileSync(new URL('app.js',root),'utf8');
+ assert.match(integrated,/JTUXControls\?\.sync\('jtPrefPeople'\)/);
+ assert.match(integrated,/JTUXControls\?\.sync\('jtPrefNights'\)/);
  assert.match(app,/JTUXControls\?\.sync\('exploreRentDriver'\)/);
 });
 
 test('guest counts use a consistent editable stepper, unlike sparse hotel nights',()=>{
  const s=readFileSync(new URL('controls.js',root),'utf8');
- assert.match(s,/stepper\('guests',\{min:1,max:20\}\)/);
- assert.match(s,/stepper\('ibPeople',\{min:1,max:20\}\)/);
+ assert.match(s,/stepper\('jtPrefPeople',\{min:1,max:20\}\)/);
  assert.match(s,/value\.addEventListener\('change',\(\)=>put\(Number\(value\.value\)\)\)/);
  const html=readFileSync(new URL('index.html',root),'utf8');
- const guestOptions=html.match(/<select id="guests">([\s\S]*?)<\/select>/)?.[1]||'';
- assert.deepEqual(Array.from(guestOptions.matchAll(/<option value="(\d+)"/g),m=>Number(m[1])),Array.from({length:20},(_,i)=>i+1));
- assert.doesNotMatch(s,/stepper\('ibNights'/);
+ assert.match(html,/id="jtPrefPeople" type="number" min="1" max="20"/);
+ assert.doesNotMatch(html,/id="(?:guests|ibPeople)"/);
+ assert.doesNotMatch(s,/stepper\('jtPrefNights'/);
 });
 
 test('rental dependency switches keep displayed controls synchronized',()=>{
- const source=readFileSync(new URL('app.js',root),'utf8');
+ const source=readFileSync(new URL('catalog.js',root),'utf8');
  assert.match(source,/JTUXControls\?\.sync\('exploreRentType'\)/);
  assert.match(source,/JTUXControls\?\.sync\('exploreRentDriver'\)/);
  const controls=readFileSync(new URL('controls.js',root),'utf8');

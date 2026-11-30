@@ -94,15 +94,37 @@ try{
  ['wait','#ibWisataOptions [data-ib-wisata]'],['click','#ibWisataOptions [data-ib-wisata]'],['wait','.jt-schedule-dialog[open]'],['schedule','wisata'],
  ['click','[data-ib-tab="transport"]'],['wait','#ibTransportOptions [data-ib-vehicle]:not([disabled])'],['click','#ibTransportOptions [data-ib-vehicle]:not([disabled])'],['wait','.jt-schedule-dialog[open]'],['schedule','transport']
  ],'(()=>({passed:document.querySelector("#journey.page.active")!==null&&["hotel","wisata","transport"].every(t=>planState.activities.some(a=>a.sourceItem?.type===t))&&planState.activities.every(a=>{const t=a.sourceItem?.type;const times=t==="hotel"?["14:00","15:00"]:t==="transport"?["10:00","11:00"]:["09:00","10:00"];return a.startTime===times[0]&&a.endTime===times[1]}),items:planState.activities.map(a=>({type:a.sourceItem?.type,start:a.startTime,end:a.endTime,id:a.sourceItem?.hotelId||a.sourceItem?.destinationId||a.sourceItem?.vehicleId}))}))()');
+ // Candidate must reach the same draft via the new package builder; baseline uses its historical preview.
+ await reset();const phase3=await evaluate("!!document.getElementById('jtBuildGenerate')&&!!window.JTPhase3Facets");
+ if(phase3){
+ await run('S-B',[
+ ['click','[data-page="packages"]'],['wait','#allSmartPackages [data-v4-package]'],['wait','!!document.querySelector("#jtFacet-region option[value=Sleman]")'],
+ ['field','#jtFacet-region','Sleman'],['wait','#allSmartPackages article:not([hidden]) [data-v4-package]'],
+ ['click','#allSmartPackages article:not([hidden]) [data-v4-package]'],['wait','document.querySelector("#buildPackage.page.active")!==null&&document.querySelectorAll("#jtBuildSlots article").length===2&&planState.activities.length===0&&state.orders.length===0'],
+ ['click','#jtBuildDraft']
+ ],'(()=>({passed:document.querySelector("#journey.page.active")!==null&&planState.activities.length===2&&planState.activities.some(a=>a.sourceItem?.type==="hotel"&&a.startTime==="14:00"&&a.endTime==="15:00")&&planState.activities.some(a=>a.sourceItem?.type==="wisata"&&a.startTime==="09:00"&&a.endTime==="10:00"),items:planState.activities.map(a=>({type:a.sourceItem?.type,start:a.startTime,end:a.endTime,id:a.sourceItem?.hotelId||a.sourceItem?.destinationId}))}))()');
+ }else{
  await run('S-B',[
  ['click','[data-page="packages"]'],['wait','#allSmartPackages [data-v4-package]'],['click','[data-v4-theme="Alam"]'],['wait','#allSmartPackages [data-v4-package]'],
  ['click','#allSmartPackages [data-v4-package]'],['wait','#v4FeaturedDetail:not([hidden]) [data-v4-start]'],
  ['packageTimes'],['click','#v4ToPlan']
  ],'(()=>({passed:document.querySelector("#journey.page.active")!==null&&planState.activities.length===2&&planState.activities.some(a=>a.sourceItem?.type==="hotel"&&a.startTime==="14:00"&&a.endTime==="15:00")&&planState.activities.some(a=>a.sourceItem?.type==="wisata"&&a.startTime==="09:00"&&a.endTime==="10:00"),items:planState.activities.map(a=>({type:a.sourceItem?.type,start:a.startTime,end:a.endTime,id:a.sourceItem?.hotelId||a.sourceItem?.destinationId}))}))()');
+
+ }
+ // Baseline retains its original cart path; candidate reaches the same provider items via A2.
+ await reset();const consolidated=await evaluate("!document.getElementById('planner')");
+ if(consolidated){
+ await run('S-C',[
+ ['click','[data-jt-single="hotel"]'],['wait','#catalog [data-view]'],['click','#catalog [data-view]'],['wait','#detailDialog[open]'],['detail','hotel'],['wait','#journey.page.active'],
+ ['click','[data-page="explore"]'],['click','[data-jt-single="hotel"]'],['click','[data-tab="wisata"]'],['wait','#catalog [data-view]'],['click','#catalog [data-view]'],['wait','#detailDialog[open]'],['detail','wisata']
+ ],'(()=>({passed:document.querySelector("#journey.page.active")!==null&&planState.activities.length===2&&planState.activities.some(a=>a.sourceItem?.type==="hotel"&&a.startTime==="14:00"&&a.endTime==="15:00")&&planState.activities.some(a=>a.sourceItem?.type==="wisata"&&a.startTime==="09:00"&&a.endTime==="10:00"),items:planState.activities.map(a=>({type:a.sourceItem?.type,start:a.startTime,end:a.endTime,id:a.sourceItem?.hotelId||a.sourceItem?.destinationId}))}))()');
+ }else{
  await run('S-C',[
  ['click','[data-tab="hotel"]'],['wait','#catalog [data-view]'],['click','#catalog [data-view]'],['wait','#detailDialog[open]'],['detail','hotel'],['wait','#planner.page.active'],
  ['click','[data-page="explore"]'],['click','[data-tab="wisata"]'],['wait','#catalog [data-view]'],['click','#catalog [data-view]'],['wait','#detailDialog[open]'],['detail','wisata']
  ],'(()=>({passed:document.querySelector("#planner.page.active")!==null&&state.cart.length===2&&state.cart.some(c=>c.item.type==="hotel"&&c.item.plannedStartTime==="14:00"&&c.item.plannedEndTime==="15:00")&&state.cart.some(c=>c.item.type==="wisata"&&c.item.plannedStartTime==="09:00"&&c.item.plannedEndTime==="10:00"),items:state.cart.map(c=>({type:c.item.type,start:c.item.plannedStartTime,end:c.item.plannedEndTime,id:c.item.hotelId||c.item.destinationId}))}))()');
+ }
+
  report.mutations=mutations;report.errors=errors;
 }finally{ws?.close();chrome.kill();server.close();await new Promise(resolve=>{if(chrome.exitCode!==null||chrome.signalCode!==null)return resolve();chrome.once('exit',resolve);setTimeout(resolve,1500)});await fs.rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:300}).catch(e=>console.error('Chrome profile cleanup warning:',e.message))}
 await fs.mkdir(path.dirname(out),{recursive:true});await fs.writeFile(out,JSON.stringify(report,null,2));

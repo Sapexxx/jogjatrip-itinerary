@@ -32,7 +32,7 @@ const base='http://127.0.0.1:'+server.address().port;
 function run(args){return new Promise((resolve,reject)=>{const child=spawn(bin,args,{stdio:'inherit',env:{...process.env,CHROME_PATH:process.env.CHROME_PATH||'google-chrome'}});child.on('error',reject);child.on('close',code=>code===0?resolve():reject(Error('Lighthouse exited '+code)))})}
 const results=[];
 try{
- for(const route of ['beranda','paket','pilihan','itinerary','pesanan']){
+ for(const route of ['beranda','paket','hotel','kendaraan','itinerary','pesanan']){
   const dest=path.resolve(out,route+'.json');
   try{
    await run([base+'/#/'+route,'--only-categories=accessibility,best-practices,performance','--form-factor=mobile','--output=json','--output-path='+dest,'--chrome-flags=--headless --no-sandbox --disable-dev-shm-usage','--quiet']);
@@ -47,5 +47,5 @@ try{
   }catch(e){results.push({route,passed:false,error:String(e)});console.error('LIGHTHOUSE ERROR '+route+' '+e.message)}
  }
  await fs.writeFile(path.join(out,'summary.json'),JSON.stringify(results,null,2));
- if(results.length!==5||results.some(x=>!x.passed))process.exitCode=1;
+ if(results.length!==6||results.some(x=>!x.passed))process.exitCode=1;
 }finally{server.close()}

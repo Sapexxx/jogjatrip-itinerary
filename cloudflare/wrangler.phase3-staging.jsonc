@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jogjatrip-phase3-staging",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./web",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jogjatrip-phase3-staging-db",
+      "database_id": "80b97a6c-12d6-4906-940f-09af6b9aa9a8",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "HOTEL_API_URL": "https://jogjastay-interop-02.jogjawisata.workers.dev",
+    "WISATA_API_URL": "https://jogjawisata-interop-staging.vercel.app",
+    "TRANSPORT_API_URL": "https://jogjatrans-interop-02.jogjawisata.workers.dev",
+    "BOOKING_ENABLED": "false",
+    "PAYMENT_MODE": "simulated",
+    "INTEROP_STAGING_WORKER_ORIGIN": "https://jogjatrip-phase3-staging.azzahraghania110.workers.dev",
+    "INTEROP_STAGING_APPROVED": "false",
+    "INTEROP_HOLDS": "false",
+    "INTEROP_PREPARE_ENABLED": "false",
+    "INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED": "false",
+    "INTEROP_SIMULATION_EXECUTION_ENABLED": "false",
+    "INTEROP_SIMULATION_CUSTOMER_ENABLED": "false",
+    "PHASE4_DEMO_ENABLED": "false"
+  }
+}

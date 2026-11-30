@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import '../web/hybrid-prompt2-rules.js';
+import '../web/checkout-rules.js';
 const rules=globalThis.JTHybridPrompt2;
 
 test('custom example matches PDF and Prompt 2 with one service fee',()=>{
@@ -55,8 +55,8 @@ test('late quotes cannot replace a newer package selection or a changed schedule
  assert.equal(guard.current(second),false);assert.equal(guard.current(third),true);
 });
 test('actual SPA router preserves package id, legacy hashes and day routes',()=>{
- const app=readFileSync(new URL('../web/app.js',import.meta.url),'utf8');
- const begin=app.indexOf('const jtRoutes='),end=app.indexOf('let jtActiveRoute=',begin);
+ const app=readFileSync(new URL('../web/route-bootstrap.js',import.meta.url),'utf8');
+ const begin=app.indexOf('const jtRoutes='),end=app.indexOf('\n(()=>{',begin);
  assert.ok(begin>=0&&end>begin,'route definitions must exist');
  const router=runInNewContext(app.slice(begin,end)+';({jtParseRoute,jtRouteHash})');
  for(const id of ['jogja-klasik','jogja-premium']){

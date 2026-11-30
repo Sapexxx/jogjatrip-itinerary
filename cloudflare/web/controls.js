@@ -83,11 +83,11 @@ function messageForDates(config){
  one.addEventListener('change',refresh);two?.addEventListener('change',refresh);refresh();return true;
 }
 function init(){
- stepper('ibPeople',{min:1,max:20});stepper('packageGuests',{min:1,max:20});stepper('guests',{min:1,max:20});
- for(const id of ['ibNights','nights','v4Duration','v4Budget','exploreRentType','exploreRentDriver'])chips(id);
- for(const id of ['customerPhone','packagePhone','ibPhone'])contact(id);
+ stepper('jtPrefPeople',{min:1,max:20});
+ for(const id of ['jtPrefNights','exploreRentType','exploreRentDriver'])chips(id);
+ for(const id of ['ibPhone'])contact(id);
  messageForDates({start:'exploreRentStart',end:'exploreRentEnd',mode:'rental'});
- messageForDates({start:'tripDate',mode:'trip'});
+ messageForDates({start:'jtPrefStart',mode:'trip'});
 }
 function sync(id){const el=root.document?.getElementById(id);const record=el&&instances.get(el);if(!record)return false;record.sync();return true}
 const api=Object.freeze({stepper,chips,contact,messageForDates,sync,init});

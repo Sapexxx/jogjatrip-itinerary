@@ -16,27 +16,17 @@ BASELINE = [
     ("white on old amber", "#ffffff", "#e39c56"),
 ]
 PAIRS = [
-    ("body", "ink", "paper"),
-    ("body on white", "ink", "white"),
-    ("muted paper", "muted", "paper"),
-    ("muted white", "muted", "white"),
-    ("muted cream", "muted", "cream"),
-    ("section tag", "amber-text", "paper"),
-    ("section tag white", "amber-text", "white"),
-    ("section tag cream", "amber-text", "cream"),
-    ("primary button", "white", "green-700"),
-    ("amber button", "ink", "amber-500"),
-    ("hero", "white", "green-900"),
-    ("hero dark", "white", "green-950"),
-    ("hero accent", "amber-500", "green-950"),
-    ("hero muted dark", "green-100", "green-950"),
-    ("day tab", "white", "green-700"),
-    ("navigation active", "green-700", "green-100"),
-    ("dark focus", "green-500", "white"),
-    ("hero muted", "green-100", "green-900"),
-    ("success", "ok-fg", "ok-bg"),
-    ("warning", "warn-fg", "warn-bg"),
-    ("error", "err-fg", "err-bg"),
+    ("body", "text", "bg-page"), ("body on white", "text", "bg-surface"),
+    ("muted paper", "text-muted", "bg-page"), ("muted white", "text-muted", "bg-surface"),
+    ("muted cream", "text-muted", "bg-muted"), ("accent page", "accent", "bg-page"),
+    ("accent surface", "accent", "bg-surface"), ("primary button", "btn-primary-fg", "btn-primary-bg"),
+    ("primary hover", "btn-primary-fg", "btn-primary-hover"), ("secondary", "btn-secondary-fg", "btn-secondary-bg"),
+    ("active chip", "chip-active-fg", "chip-active-bg"), ("hero", "text-on-accent", "hero-bg"),
+    ("hero muted", "hero-on-muted", "hero-bg"), ("hero highlight", "hero-highlight", "hero-bg"),
+    ("hotel", "provider-hotel-fg", "provider-hotel-bg"), ("wisata", "provider-wisata-fg", "provider-wisata-bg"),
+    ("transport", "provider-trans-fg", "provider-trans-bg"), ("success", "ok-fg", "ok-bg"),
+    ("warning", "warn-fg", "warn-bg"), ("error", "err-fg", "err-bg"),
+    ("focus", "accent", "bg-surface"), ("banner", "text", "accent-bg")
 ]
 def luminance(hex_color):
     s = hex_color.lstrip("#")
@@ -54,8 +44,14 @@ def main():
     args = parser.parse_args()
     pairs = BASELINE
     if not args.baseline:
-        tokens = dict(re.findall(r"--([\w-]+)\s*:\s*(#[0-9a-fA-F]{3,6})\s*;", (ROOT/"cloudflare/web/tokens.css").read_text()))
-        pairs = [(label,tokens[a],tokens[b]) for label,a,b in PAIRS]
+        tokens = dict(re.findall(r"--([\w-]+)\s*:\s*([^;{}]+);", (ROOT/"cloudflare/web/tokens.css").read_text()))
+        def resolve(name, seen=()):
+            if name in seen:
+                raise ValueError("Token cycle: " + name)
+            value = tokens[name].strip()
+            alias = re.fullmatch(r"var\(--([\w-]+)\)", value)
+            return resolve(alias[1], (*seen, name)) if alias else value
+        pairs = [(label,resolve(a),resolve(b)) for label,a,b in PAIRS]
     failures = 0
     for label,a,b in pairs:
         r = ratio(a,b)

@@ -1,0 +1,35 @@
+name: Phase 3 provider read-only acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/**'
+      - '.github/workflows/phase3-provider-readonly.yml'
+permissions:
+  contents: read
+jobs:
+  provider-readonly:
+    if: github.event.pull_request.number == 40 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/prompt-v2-phase3-checkout-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Probe staging and verify authenticated capabilities and offers
+        working-directory: cloudflare
+        env:
+          INTEROP_STAGING_HOTEL_TOKEN: ${{ secrets.INTEROP_STAGING_HOTEL_TOKEN }}
+          INTEROP_STAGING_WISATA_TOKEN: ${{ secrets.INTEROP_STAGING_WISATA_TOKEN }}
+          INTEROP_STAGING_TRANSPORT_TOKEN: ${{ secrets.INTEROP_STAGING_TRANSPORT_TOKEN }}
+        run: node --experimental-strip-types tools/check-phase3-provider-readonly.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase3-provider-readonly-report
+          path: cloudflare/phase3-provider-readonly-report.json
+          if-no-files-found: error
