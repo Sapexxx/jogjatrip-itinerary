@@ -86,7 +86,7 @@ test('E2E 3 providers: HOLD -> simulated payment -> CONFIRM -> 3 verified provid
  s=await f.status();assert.equal(s.status,'CONFIRMED');assert.equal(s.ledgerState,'paid');assert.equal(s.paymentVerified,true);
  assert.equal(s.pricing.payable,30000);assert.equal(s.pricing.discount,0);
  assert.ok(s.items.every(i=>i.state==='CONFIRMED'&&i.reservationState==='reserved'&&i.paymentState==='paid'&&i.paymentVerified&&i.voucher?.code));
- assert.equal(new Set(s.items.map(i=>i.voucher.code)).size,3);
+ assert.equal(new Set(s.items.map(i=>i.provider+':'+i.voucher.code)).size,3); // Provider-local voucher codes may coincide across providers.
  assert.equal((await f.send('confirm')).status,'BLOCKED');
  assert.equal(f.sent('HOLD').length,3);assert.equal(f.sent('CONFIRM').length,3);assert.equal(f.sent('RELEASE').length,0);
  assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[2,2,2]);
