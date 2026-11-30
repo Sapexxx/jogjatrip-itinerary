@@ -104,3 +104,20 @@ test('saved itinerary hint flags relevant events received after save without ass
  assert.equal((await planEventHint(env,activities,'2026-11-30T06:00:02.000Z')).needsRecheck,false);
  assert.equal((await DB.prepare('SELECT COUNT(*) n FROM jt_plans').first()).n,0);
 });
+
+test('independent saved package owner hint changes without changing existing itinerary or creating reservation',async t=>{
+ const {env,DB}=await fixture(t);
+ const activity={type:'wisata',title:'Tiket',date:'2026-12-12',startTime:'09:00',endTime:'10:00',sourceItem:{type:'wisata',destinationId:101,visitDate:'2026-12-12',quantity:1,tier:'base'}};
+ const draft={title:'Paket tersimpan',startDate:'2026-12-12',endDate:'2026-12-12',activities:[activity]};
+ const a=await createPlan(env,structuredClone(draft)),b=await createPlan(env,{...structuredClone(draft),title:'Itinerary aktif',activities:[{...activity,sourceItem:{...activity.sourceItem,destinationId:102}}]});
+ const read=(p,token=p.accessToken)=>worker.fetch(new Request('https://fixture.invalid/api/interop/itineraries/'+p.itinerary.id+'/event-hint',{headers:{'X-Plan-Token':token}}),env);
+ assert.equal((await (await read(a)).json()).needsRecheck,false);
+ assert.equal((await read(a,b.accessToken)).status,403);
+ await syncProviderEvents(env,'wisata',async()=>response(page([event('wisata',1)])),()=>Date.parse(a.itinerary.updatedAt)+1000);
+ assert.equal((await (await read(a)).json()).needsRecheck,true);
+ assert.equal((await (await read(b)).json()).needsRecheck,false);
+ assert.equal((await DB.prepare('SELECT COUNT(*) n FROM jt_plans').first()).n,2);
+ assert.equal((await DB.prepare('SELECT COUNT(*) n FROM jt_orders').first()).n,0);
+ const ui=readFileSync(new URL('../web/saved-packages.js',import.meta.url),'utf8');
+ assert.match(ui,/jt_saved_package_refs_v1/);assert.match(ui,/X-Plan-Token/);assert.doesNotMatch(ui,/jt_plan_auth|\/confirm|\/cancel|\/holds/);
+});

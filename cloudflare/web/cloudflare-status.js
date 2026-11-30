@@ -24,6 +24,7 @@
    if(!response.ok){show('Kesiapan checkout belum dapat diverifikasi. Simpan rencana; jangan melakukan booking.');disable();return}
    const health=await response.json();
    window.JTBookingEventHintsEnabled=health.bookingEventFeedEnabled===true;
+   window.JTSavedPackages?.setEnabled(window.JTBookingEventHintsEnabled);
    window.JTInteropI5Mounted?.setPreparationEnabled(health.interopPreparationEnabled===true,health.simulatedPaymentPreparationEnabled===true);
    window.JTPhase4Orders?.setEnabled(health.phase4DemoEnabled===true&&health.bookingEnabled===false);
    window.JTPhase3SimulationUI?.setEnabled(health.simulationCustomerEnabled===true&&health.bookingEnabled===false);
