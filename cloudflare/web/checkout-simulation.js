@@ -11,6 +11,22 @@
   return {hold:fresh&&snapshot.status==='NOT_STARTED'&&snapshot.ledgerState==='not_created',payment:liveHold&&snapshot.ledgerState==='not_created',confirm:liveHold&&snapshot.ledgerState==='unpaid'};
  }
  root.JTPhase3StageActions=actionsFor;
+ // Recovered D1 journal status may unlock a checkout after a lost HTTP response.
+ // UNKNOWN/IN_FLIGHT/PARTIAL must never authorize another mutation.
+ function recoveryVerified(data,now=Date.now()){
+  if(data?.verifiedBy!=='D1_JOURNAL'||data.paymentMode!=='simulated'||!Array.isArray(data.items)||!data.items.length)return false;
+  const active=data.items.filter(x=>!x.excludedFromPayment);
+  if(!active.length||active.some(x=>!x||typeof x!=='object'||['UNKNOWN','IN_FLIGHT'].includes(x.state)))return false;
+  if(data.status==='NOT_STARTED')return data.ledgerState==='not_created'&&active.every(x=>x.state==='NOT_STARTED');
+  if(data.status==='AWAITING_CONFIRMATION'){
+   const expiry=Date.parse(data.holdExpiresAt);
+   return ['not_created','unpaid'].includes(data.ledgerState)&&Number.isFinite(expiry)&&expiry>now+120000&&
+    active.every(x=>x.state==='HELD'&&x.reservationState==='awaiting_payment'&&x.paymentState==='unpaid');
+  }
+  return data.status==='CONFIRMED'&&data.ledgerState==='paid'&&data.paymentVerified===true&&
+   active.every(x=>x.state==='CONFIRMED'&&x.reservationState==='reserved'&&x.paymentState==='paid'&&x.paymentVerified===true);
+ }
+ root.JTPhase3StageRecoveryVerified=recoveryVerified;
  if(!root.document)return;
  const doc=root.document,el=id=>doc.getElementById(id),anchor=el('jtPlanCheckoutPanel');
  if(!anchor)return;
@@ -56,6 +72,7 @@
  function show(data){
   const c=current();
   if(!c||data?.verifiedBy!=='D1_JOURNAL'||data.paymentMode!=='simulated'||data.source?.kind!==c.mode||data.source.id!==c.id||!statuses.has(data.status)||!/^JT-[a-f0-9]{32}$/.test(data.orderId)||!['not_created','unpaid','paid','expired','refunded','partially_refunded'].includes(data.ledgerState)||!Number.isSafeInteger(data.pricing?.payable)||!Array.isArray(data.items))throw Error('STATUS_NOT_VERIFIED');
+  if(recoveryVerified(data)){const key=el('jtStageKey').value;if(keyOk(key))root.localStorage.removeItem(uncertainSlot(key));uncertain=false}
   snapshot=data;el('jtStageResult').textContent='Referensi '+(data.correlationId||data.orderId)+' · '+(data.orderStatus==='pending_confirmation'?'Sedang dipastikan':data.orderStatus==='partially_fulfilled'?'Sebagian terkonfirmasi':data.status)+' · Pembayaran: '+root.JTUXStatus.payment(data.ledgerState)+' · Total (simulasi) '+money(data.pricing.payable)+(data.pricing.discount?' · Diskon '+money(data.pricing.discount):'')+(data.paymentVerified?' · Semua pembayaran provider terverifikasi':' · Konfirmasi pembayaran seluruh provider belum terverifikasi');
   const rows=el('jtStageItems');rows.replaceChildren();const detail=doc.createElement('button');detail.type='button';detail.className='btn-secondary';detail.textContent='Lihat status pesanan';detail.onclick=()=>root.JTPhase4Orders?.openJournal(data.orderId,el('jtStageToken').value.trim());rows.append(detail);
   if(root.JTContract03CheckoutEnabled===true&&data.correlationId){
