@@ -3,6 +3,7 @@
  * A provider response is not proof of payment or atomic cross-provider reservation.
  */
 import type { ProviderKind } from './types.ts';
+import type {AuditHook,CallContext} from './interop-log.ts';
 import vocabulary from '../crs-vocabulary.json' with { type: 'json' };
 
 export type InteropEntity = 'lodging' | 'tourist_attraction' | 'vehicle_rental';
@@ -51,7 +52,7 @@ export interface HoldSnapshot {
 type Fetcher = (url:string, init:RequestInit)=>Promise<Response>;
 export interface InteropConfig {
  provider:ProviderKind; baseUrl:string; token:string; fetcher:Fetcher;
- timeoutMs?:number; capabilitiesTimeoutMs?:number;
+ timeoutMs?:number; capabilitiesTimeoutMs?:number; audit?:AuditHook;
 }
 export type Operation = 'capabilities'|'offers'|'hold'|'confirm'|'release'|'cancel'|'getHold';
 const entityByProvider:Record<ProviderKind,InteropEntity>={hotel:'lodging',wisata:'tourist_attraction',transport:'vehicle_rental'};
@@ -230,7 +231,7 @@ function errorCode(x:unknown):string{
 }
 /** Explicit fetch injection is required: I1 tests use fixture HTTP only. No retry or legacy fallback here. */
 export function createInteropClient(config:InteropConfig){
- const provider=config.provider,token=config.token,fetcher=config.fetcher;
+ const provider=config.provider,token=config.token,fetcher=config.fetcher;let version:'0.2.0'|'0.3.0'='0.2.0';
  if(!Object.hasOwn(entityByProvider,provider))throw Error('Invalid provider configuration');
  let origin:string;try{const u=new URL(config.baseUrl);requireShape(u.protocol==='https:'&&!u.username&&!u.password&&u.pathname==='/'&&!u.search&&!u.hash);origin=u.origin}catch{throw Error('Invalid HTTPS provider origin')}
  const timeout=config.timeoutMs??12000,capTimeout=config.capabilitiesTimeoutMs??3000;
@@ -241,6 +242,8 @@ export function createInteropClient(config:InteropConfig){
   const mut=isMutation(op),headers:Record<string,string>={Accept:'application/json',Authorization:'Bearer '+token};
   if(body!==undefined)headers['Content-Type']='application/json';
   if(key!==undefined)headers['Idempotency-Key']=key;
+  let audit:CallContext|undefined,actualStatus:number|null=null,parsed:unknown=null,auditError:string|null=null;const started=Date.now();
+  if(config.audit)try{const match=/^\/holds\/([^/]+)(?:\/|$)/.exec(path);audit=await config.audit.start(op,key,match?decodeURIComponent(match[1]):undefined);headers.traceparent=audit.traceparent;}catch{}
   const ctrl=new AbortController();
   let timer:ReturnType<typeof setTimeout>;
   const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{ctrl.abort();reject(new InteropError(provider,op,504,'UPSTREAM_TIMEOUT',mut))},op==='capabilities'?capTimeout:timeout)});
@@ -248,6 +251,7 @@ export function createInteropClient(config:InteropConfig){
    let response:Response;
    try{response=await fetcher(origin+'/api/v1/interop'+path,{method,headers,redirect:'manual',signal:ctrl.signal,...(body===undefined?{}:{body:JSON.stringify(body)})})}
    catch{throw new InteropError(provider,op,ctrl.signal.aborted?504:502,ctrl.signal.aborted?'UPSTREAM_TIMEOUT':'UPSTREAM_UNREACHABLE',mut)}
+   actualStatus=response.status;
    if(response.status>=300&&response.status<400)throw new InteropError(provider,op,502,'UPSTREAM_HTTP_ERROR',mut);
    if(!response.ok){
     let code='UPSTREAM_HTTP_ERROR';try{code=errorCode(await boundedJson(response))}catch{}
@@ -255,10 +259,10 @@ export function createInteropClient(config:InteropConfig){
     const definite=response.status===401||(response.status===400&&['CONSENT_REQUIRED','VALIDATION_ERROR','INVALID_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_EXTERNAL_REF','INVALID_HOLD','INVALID_CUSTOMER','INVALID_QUANTITY','BAD_JSON','IDEMPOTENCY_REQUIRED'].includes(code))||(response.status===409&&['NOT_AVAILABLE','HOLD_EXPIRED','HOLD_RELEASED','ALREADY_CONFIRMED','HOLD_NOT_ACTIVE'].includes(code)||response.status===409&&op==='cancel'&&code==='CANCEL_NOT_ALLOWED')||(response.status===415&&code==='UNSUPPORTED_MEDIA_TYPE')||(response.status===503&&code==='INTEROP_NOT_CONFIGURED')||(response.status===422&&code==='INVALID_OFFER');
     throw new InteropError(provider,op,response.status,code,mut&&!definite);
    }
-   try{requireShape(allowed.includes(response.status));return parse(await boundedJson(response))}
+   try{requireShape(allowed.includes(response.status));const value=parse(await boundedJson(response));parsed=value;if(op==='capabilities')version=(value as Capabilities).contract;return value}
    catch{throw new InteropError(provider,op,502,'INVALID_PROVIDER_RESPONSE',mut)}
   };
-  try{return await Promise.race([work(),deadline])}finally{clearTimeout(timer!);ctrl.abort()}
+  try{return await Promise.race([work(),deadline])}catch(e){auditError=e instanceof InteropError?e.code:'UPSTREAM_HTTP_ERROR';throw e}finally{clearTimeout(timer!);ctrl.abort();if(audit&&config.audit)try{await config.audit.finish(audit,op,actualStatus,parsed,auditError,Date.now()-started,version)}catch{}}
  }
  function pathFor(op:Operation,id:string,suffix=''){return local(op,()=>{const s=holdIdentifier(id);return '/holds/'+encodeURIComponent(s)+suffix})}
  function optionalKey(op:Operation,key?:string){if(key!==undefined)local(op,()=>requireShape(typeof key==='string'&&idemPattern.test(key)));return key}

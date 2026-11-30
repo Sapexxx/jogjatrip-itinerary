@@ -7,7 +7,7 @@ import {createHoldSaga} from './interop-saga.ts';
 import {createFailureRefundService} from './contract03-failure-refunds.ts';
 type Clients=Parameters<typeof createHoldSaga>[1];
 type Candidate={order_id:string;item_index:number;mode:'cleanup'|'refund'};
-export async function maintainCheckout(db:D1Binding,clients:Clients,now=Date.now){
+export async function maintainCheckout(db:D1Binding,clients:Clients,now=Date.now,auditEnabled=false){
  const tick=now(),stmt=db.prepare(`SELECT c.order_id,h.item_index,CASE WHEN p.state='paid' THEN 'refund' ELSE 'cleanup' END AS mode
  FROM jt_checkout_requests c JOIN jt_interop_operations h ON h.order_id=c.order_id AND h.operation='HOLD' AND h.state='SUCCEEDED'
  LEFT JOIN jt_order_locks l ON l.order_id=c.order_id
@@ -39,7 +39,7 @@ export async function maintainCheckout(db:D1Binding,clients:Clients,now=Date.now
     const outcome=await saga.cleanupExpiredUnpaid(row.order_id);
     if(outcome.status==='COMPENSATED')stats.cleaned++;else stats.deferred++;
    }else{
-    const service=createFailureRefundService(db,clients,(id,i)=>permitted(id)&&(i===-1||i===row.item_index),now,true);
+    const service=createFailureRefundService(db,clients,(id,i)=>permitted(id)&&(i===-1||i===row.item_index),now,true,auditEnabled);
     const outcome=await service.refund(row.order_id,null,row.item_index);
     if(outcome.state==='DONE')stats.refunded++;else stats.deferred++;
    }

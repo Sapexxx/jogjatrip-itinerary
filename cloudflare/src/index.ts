@@ -1,4 +1,5 @@
 import type { WorkerEnv } from './types.ts';
+import {handleLog,purgeInteropLog} from './interop-log.ts';
 import {PriceApprovalError} from './contract03-pricing.ts';
 import {checkoutItinerary} from './contract03-itinerary.ts';
 import {createInteropJournal} from './interop-journal.ts';
@@ -22,6 +23,7 @@ import {quotePackageWithSwap,packageHotelAlternatives,calendarPackageDay} from '
 function parts(path: string){return path.split('/').filter(Boolean)}
 async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB)fail(503,'Binding Cloudflare D1 belum dikonfigurasi');let u=new URL(req.url),p=parts(u.pathname),method=req.method;
  if(p[0]!=='api')return env.ASSETS.fetch(req);
+ if(u.pathname==='/api/v1/interop/log')return handleLog(env,req);
  if(p[1]==='phase4'&&p[2]==='demo-orders'&&(p.length===3||p.length===4))return handlePhase4Demo(req,env,p[3]);
  // Candidate event feed: separate opt-in and operator authentication.
  if(p.length===4&&p[1]==='interop'&&p[2]==='events'&&(p[3]==='monitor'||p[3]==='sync')){
@@ -125,4 +127,4 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  }
  fail(404,'Endpoint tidak tersedia')
 }
-export default {async scheduled(_controller:unknown,env:WorkerEnv){await Promise.all([eventScope(env)?syncBookingEvents(env):Promise.resolve(),observeConfirmStaging(env),maintainCheckoutStaging(env)])},async fetch(request: Request,env: WorkerEnv): Promise<Response>{try{return await handle(request,env)}catch(err){if(err instanceof PriceApprovalError)return json({error:err.message,changes:err.changes},409);if(err instanceof ApiError)return json({error:err.message},err.code);if(err instanceof PreparationError){return new Response(JSON.stringify({error:err.code}),{status:err.status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}if(err instanceof JournalError){return new Response(JSON.stringify({error:err.status===404?'Checkout tidak ditemukan atau token tidak valid':'Status checkout belum dapat diverifikasi'}),{status:err.status===404?404:409,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}console.error('Worker error',err?.stack||err);return json({error:'Kesalahan server. Periksa Workers Logs dan konfigurasi D1.'},503)}}};
+export default {async scheduled(_controller:unknown,env:WorkerEnv){await Promise.all([eventScope(env)?syncBookingEvents(env):Promise.resolve(),observeConfirmStaging(env),maintainCheckoutStaging(env),purgeInteropLog(env)])},async fetch(request: Request,env: WorkerEnv): Promise<Response>{try{return await handle(request,env)}catch(err){if(err instanceof PriceApprovalError)return json({error:err.message,changes:err.changes},409);if(err instanceof ApiError)return json({error:err.message},err.code);if(err instanceof PreparationError){return new Response(JSON.stringify({error:err.code}),{status:err.status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}if(err instanceof JournalError){return new Response(JSON.stringify({error:err.status===404?'Checkout tidak ditemukan atau token tidak valid':'Status checkout belum dapat diverifikasi'}),{status:err.status===404?404:409,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}console.error('Worker error',err?.stack||err);return json({error:'Kesalahan server. Periksa Workers Logs dan konfigurasi D1.'},503)}}};

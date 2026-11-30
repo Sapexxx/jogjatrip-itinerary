@@ -18,7 +18,7 @@ export async function readFailureRefunds(db:D1Binding,id:string,count:number){
  for(let i=0;i<count;i++){const r=await db.prepare('SELECT * FROM jt_line_failure_refunds WHERE order_id=? AND item_index=?').bind(id,i).first<Row>();if(r)rows.push(project(r))}
  return rows;
 }
-export function createFailureRefundService(db:D1Binding,clients:Partial<Record<ProviderKind,Client>>,authorize:(id:string,index:number)=>boolean|Promise<boolean>,now=Date.now,maintenance=false){
+export function createFailureRefundService(db:D1Binding,clients:Partial<Record<ProviderKind,Client>>,authorize:(id:string,index:number)=>boolean|Promise<boolean>,now=Date.now,maintenance=false,auditEnabled=false){
  const journal=createInteropJournal(db,{now,authorizeMaintenance:maintenance?(id=>authorize(id,-1)):undefined});
  const read=(id:string,i:number)=>db.prepare('SELECT * FROM jt_line_failure_refunds WHERE order_id=? AND item_index=?').bind(id,i).first<Row>();
  return Object.freeze({
@@ -48,7 +48,7 @@ export function createFailureRefundService(db:D1Binding,clients:Partial<Record<P
     assert(row&&row.refund_key===key&&row.refund_amount===o.totalPrice,'REFUND_JOURNAL_CONFLICT');
     if(row!.state==='VERIFIED'){
      if(o.totalPrice>0){
-      const ledger=createSimulatedPaymentAdapter(db,(owner,op)=>owner===id&&op==='refund',now,(owner,amount,reason)=>owner===id&&amount===o.totalPrice&&reason==='terminal_unfulfilled'?{refundKey:key}:null);
+      const ledger=createSimulatedPaymentAdapter(db,(owner,op)=>owner===id&&op==='refund',now,(owner,amount,reason)=>owner===id&&amount===o.totalPrice&&reason==='terminal_unfulfilled'?{refundKey:key}:null,auditEnabled);
       await ledger.refund('PAY-'+id,o.totalPrice,'terminal_unfulfilled');
      }
      await db.prepare("UPDATE jt_line_failure_refunds SET state='DONE',updated_at=? WHERE order_id=? AND item_index=? AND state='VERIFIED'").bind(new Date(now()).toISOString(),id,index).run();

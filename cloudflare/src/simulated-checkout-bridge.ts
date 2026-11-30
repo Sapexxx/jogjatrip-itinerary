@@ -14,11 +14,11 @@ type Journal=ReturnType<typeof createInteropJournal>;
 type View=Awaited<ReturnType<Journal['readJournal']>>;
 type Clients=Parameters<typeof createHoldSaga>[1];
 type Policy=(orderId:string,operation:'hold'|'payment'|'settle')=>boolean|Promise<boolean>;
-export function createSimulatedCheckoutBridge(db:D1Binding,clients:Clients,options:{enabled:boolean;authorize:Policy;now?:()=>number;minTtlMs?:number}){
+export function createSimulatedCheckoutBridge(db:D1Binding,clients:Clients,options:{enabled:boolean;authorize:Policy;now?:()=>number;minTtlMs?:number;auditEnabled?:boolean}){
  const now=options.now??Date.now,minimum=options.minTtlMs??120000;
  const journal=createInteropJournal(db,{now});
  const allowed=async(id:string,op:'hold'|'payment'|'settle')=>options.enabled===true&&await options.authorize(id,op)===true;
- const ledger=createSimulatedPaymentAdapter(db,(id,op)=>allowed(id,op==='settle'?'settle':'payment'),now);
+ const ledger=createSimulatedPaymentAdapter(db,(id,op)=>allowed(id,op==='settle'?'settle':'payment'),now,undefined,options.auditEnabled===true);
  function eligible(view:View){
   if(view.checkout.intent.paymentMode!=='simulated'||!view.checkout.offers.length||view.checkout.intent.source.kind==='package'&&!view.checkout.intent.packagePricing)
    throw new JournalError('SIMULATION_SCOPE_UNSUPPORTED',409);

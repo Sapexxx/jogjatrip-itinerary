@@ -17,7 +17,7 @@ export async function readLineCancellations(db:D1Binding,id:string,count:number)
  for(let i=0;i<count;i++){const r=await db.prepare('SELECT * FROM jt_line_cancellations WHERE order_id=? AND item_index=?').bind(id,i).first<Row>();if(r)rows.push(publicRow(r))}
  return rows;
 }
-export function createLineCancellation(db:D1Binding,clients:Partial<Record<ProviderKind,Client>>,authorize:(id:string,index:number)=>boolean|Promise<boolean>,now=Date.now){
+export function createLineCancellation(db:D1Binding,clients:Partial<Record<ProviderKind,Client>>,authorize:(id:string,index:number)=>boolean|Promise<boolean>,now=Date.now,auditEnabled=false){
  const journal=createInteropJournal(db);
  const read=(id:string,index:number)=>db.prepare('SELECT * FROM jt_line_cancellations WHERE order_id=? AND item_index=?').bind(id,index).first<Row>();
  const at=()=>new Date(now()).toISOString();
@@ -76,7 +76,7 @@ export function createLineCancellation(db:D1Binding,clients:Partial<Record<Provi
     const amount=row.refund_amount!;
     if(amount>0){
      // Stable key + atomic balance guard in existing payment adapter. Safe after lost D1 acknowledgement.
-     const ledger=createSimulatedPaymentAdapter(db,(owner,op)=>owner===id&&op==='refund',now,async(owner,requested,reason)=>owner===id&&requested===amount&&reason==='provider_cancel'?{refundKey:key}:null);
+     const ledger=createSimulatedPaymentAdapter(db,(owner,op)=>owner===id&&op==='refund',now,async(owner,requested,reason)=>owner===id&&requested===amount&&reason==='provider_cancel'?{refundKey:key}:null,auditEnabled);
      await ledger.refund('PAY-'+id,amount,'provider_cancel');
     }
     await db.prepare("UPDATE jt_line_cancellations SET state='DONE',updated_at=? WHERE order_id=? AND item_index=? AND state='VERIFIED'").bind(at(),id,index).run();

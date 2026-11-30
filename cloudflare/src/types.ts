@@ -29,6 +29,8 @@ export interface WorkerEnv {
   INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED?:string;
   INTEROP_CONTRACT03_MAINTENANCE_ENABLED?:string;
   SINGLE_SERVICE_BUILDER_ENABLED?:string;
+  INTEROP_LOG_ENABLED?:string;
+  INTEROP_LOG_READ_TOKEN?:string;
   CUSTOM_BUNDLE_DISCOUNT_PERCENT_2?:string;
   CUSTOM_BUNDLE_DISCOUNT_PERCENT_3?:string;
   // I2: opt-in only; absent is false. Not wired to production routes yet.

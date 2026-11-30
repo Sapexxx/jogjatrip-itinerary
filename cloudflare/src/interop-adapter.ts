@@ -3,13 +3,14 @@ import {wisataToken} from './provider-credentials.ts';
  * Not connected to HTTP routes, legacy booking or D1. Never performs POST.
  */
 import {createInteropClient,InteropError} from './interop.ts';
+import {providerAudit} from './interop-log.ts';
 import type {Capabilities,CanonicalOffer,InteropEntity,OfferQuery} from './interop.ts';
 import type {ProviderKind,ServiceItem,WorkerEnv} from './types.ts';
 import {validateItem} from './core.ts';
 import {checkout03Enabled,validLineLimits} from './contract03-checkout.ts';
 
 type Fetcher=(url:string,init:RequestInit)=>Promise<Response>;
-type Config=Pick<WorkerEnv,'HOTEL_API_URL'|'WISATA_API_URL'|'TRANSPORT_API_URL'|'HOTEL_PARTNER_TOKEN'|'WISATA_PARTNER_TOKEN'|'WISATA_NEW_PARTNER_TOKEN'|'TRANSPORT_PARTNER_TOKEN'|'BOOKING_ENABLED'|'INTEROP_HOLDS'|'INTEROP_CONTRACT03_CHECKOUT_ENABLED'|'INTEROP_CONTRACT03_PRICING_ENABLED'>;
+type Config=Partial<Pick<WorkerEnv,'DB'|'INTEROP_LOG_ENABLED'>>&Pick<WorkerEnv,'HOTEL_API_URL'|'WISATA_API_URL'|'TRANSPORT_API_URL'|'HOTEL_PARTNER_TOKEN'|'WISATA_PARTNER_TOKEN'|'WISATA_NEW_PARTNER_TOKEN'|'TRANSPORT_PARTNER_TOKEN'|'BOOKING_ENABLED'|'INTEROP_HOLDS'|'INTEROP_CONTRACT03_CHECKOUT_ENABLED'|'INTEROP_CONTRACT03_PRICING_ENABLED'>;
 const bindings={
  hotel:{url:'HOTEL_API_URL',token:'HOTEL_PARTNER_TOKEN',entity:'lodging'},
  wisata:{url:'WISATA_API_URL',token:'WISATA_PARTNER_TOKEN',entity:'tourist_attraction'},
@@ -94,7 +95,7 @@ export function createProviderAdapter(env:Config,fetcher:Fetcher,policy:AdapterP
  const enabled=config.INTEROP_HOLDS==='true',bookingEnabled=config.BOOKING_ENABLED==='true';
  const client=(kind:ProviderKind)=>createInteropClient({
   provider:kind,baseUrl:config[bindings[kind].url]!,token:(kind==='wisata'?wisataToken(config):config[bindings[kind].token])!,
-  fetcher,capabilitiesTimeoutMs:opts.capabilitiesTimeoutMs
+  fetcher,capabilitiesTimeoutMs:opts.capabilitiesTimeoutMs,audit:config.DB?providerAudit({DB:config.DB,INTEROP_LOG_ENABLED:config.INTEROP_LOG_ENABLED},kind):undefined
  });
  async function detect(kind:ProviderKind):Promise<CapabilityResult>{
   if(!validKind(kind))throw Error('Invalid provider kind');

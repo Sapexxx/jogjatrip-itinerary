@@ -4,6 +4,7 @@
  */
 import type {WorkerEnv,ProviderKind,ServiceItem} from './types.ts';
 import {sha256} from './core.ts';
+import {bestEffortLog,traceContext} from './interop-log.ts';
 const kinds=['hotel','transport','wisata'] as const;
 const origins={staging:{hotel:'https://jogjastay-interop-02.jogjawisata.workers.dev',transport:'https://jogjatrans-interop-02.jogjawisata.workers.dev',wisata:'https://jogjawisata-interop-staging.vercel.app'},production:{hotel:'https://jogjastay-hotel-service.jogjawisata.workers.dev',transport:'https://jogjatrans-service.jogjawisata.workers.dev',wisata:'https://jogjawisata-service.vercel.app'}} as const;
 type Scope=keyof typeof origins;
@@ -49,10 +50,10 @@ export async function eventOperatorAuthorized(env:WorkerEnv,request:Request){
  if(!tokenOk(expected)||!tokenOk(actual)||[env.HOTEL_PARTNER_TOKEN,env.TRANSPORT_PARTNER_TOKEN,env.WISATA_PARTNER_TOKEN,env.WISATA_NEW_PARTNER_TOKEN,...kinds.map(k=>tokenFor(env,k))].includes(expected))return false;
  const [a,b]=await Promise.all([sha256(expected),sha256(actual)]);let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;
 }
-async function readPage(url:string,token:string,fetcher:Fetcher){
+async function readPage(url:string,token:string,fetcher:Fetcher,traceparent?:string){
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),10000);
  try{
-  const r=await fetcher(url,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'manual',signal:ctrl.signal});
+  const r=await fetcher(url,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json',...(traceparent?{traceparent}:{})},redirect:'manual',signal:ctrl.signal});
   if(r.status!==200||!r.body||Number(r.headers.get('content-length')||0)>128000)reject();
   const reader=r.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let text='',size=0;
   try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>128000)reject();text+=decoder.decode(value,{stream:true});}text+=decoder.decode();return JSON.parse(text);}
@@ -72,16 +73,20 @@ export async function syncProviderEvents(env:WorkerEnv,provider:ProviderKind,fet
  const scope=eventScope(env);if(!scope||!kinds.includes(provider))return {status:'disabled' as const};
  const stamp=new Date(now()).toISOString(),token=configuredToken(env,provider),origin=configuredOrigin(env,scope,provider);
  if(!token||!origin||!env.DB.batch){await mark(env,scope,provider,'disabled',stamp);return {status:'disabled' as const};}
- const prior=await syncRow(env,scope,provider);
+ const prior=await syncRow(env,scope,provider),trace=traceContext(null),started=now();
  if(prior?.next_attempt_at&&prior.next_attempt_at>stamp)return {status:'unavailable' as const,retryAt:prior.next_attempt_at,backoff:true};
  try{
   const after=(await cursor(env,scope,provider)).cursor;
   const url=origin+'/api/v1/interop/booking-events?limit=50&after='+after;
-  const page=cleanEventPage(await readPage(url,token,fetcher),provider,after);
-  if(page.events.length)await env.DB.batch(page.events.map(e=>env.DB.prepare('INSERT INTO jt_booking_event_feed(scope,provider,sequence,resource_id,event_type,visit_date,end_date,payload,received_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(scope,provider,sequence) DO NOTHING').bind(scope,provider,e.sequence,e.resourceId,e.type,e.visitDate,e.endDate??e.visitDate,JSON.stringify(e),stamp)));
+  const page=cleanEventPage(await readPage(url,token,fetcher,env.INTEROP_LOG_ENABLED==='true'?trace.traceparent:undefined),provider,after);
+  const stored=page.events.length?await env.DB.batch(page.events.map(e=>env.DB.prepare('INSERT INTO jt_booking_event_feed(scope,provider,sequence,resource_id,event_type,visit_date,end_date,payload,received_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(scope,provider,sequence) DO NOTHING').bind(scope,provider,e.sequence,e.resourceId,e.type,e.visitDate,e.endDate??e.visitDate,JSON.stringify(e),stamp))):[];
   await mark(env,scope,provider,'ok',stamp,page.hasMore);
+  if(env.INTEROP_LOG_ENABLED==='true'){
+   await bestEffortLog(env,{trace_id:trace.traceId,source:'itinerary',target:provider,direction:'outbound',operation:'BOOKING_EVENTS',contract_version:'0.3.0',http_status:200,business_status:'ok',latency_ms:Math.max(0,now()-started),retry_count:prior?.failure_count??0});
+   for(let n=0;n<page.events.length;n++){const e=page.events[n],meta=(stored[n] as {meta?:{changes?:number}}|undefined)?.meta;await bestEffortLog(env,{trace_id:trace.traceId,event_id:e.eventId,source:provider,target:'itinerary',direction:'inbound',operation:'EVENT_PROCESS',contract_version:'0.3.0',after_json:{reservationState:e.status,paymentState:e.paymentState,quantity:e.quantity},receiver_action:meta?.changes===1?'stored':meta?.changes===0?'duplicate_ignored':null});}
+  }
   return {status:'ok' as const,received:page.events.length,nextCursor:(await cursor(env,scope,provider)).cursor,hasMore:page.hasMore};
- }catch{const retryAt=await mark(env,scope,provider,'unavailable',stamp,false,prior?.failure_count??0);return {status:'unavailable' as const,retryAt};}
+ }catch{const retryAt=await mark(env,scope,provider,'unavailable',stamp,false,prior?.failure_count??0);await bestEffortLog(env,{trace_id:trace.traceId,source:'itinerary',target:provider,direction:'outbound',operation:'BOOKING_EVENTS',contract_version:'0.3.0',business_status:'unavailable',latency_ms:Math.max(0,now()-started),retry_count:prior?.failure_count??0,error_code:'INVALID_EVENT_PAGE',receiver_action:'retry_scheduled'});return {status:'unavailable' as const,retryAt};}
 }
 export async function syncBookingEvents(env:WorkerEnv,fetcher:Fetcher=fetch){const peers=await Promise.all(kinds.map(async k=>{try{return [k,await syncProviderEvents(env,k,fetcher)] as const;}catch{return [k,{status:'unavailable'}] as const;}}));return {peers:Object.fromEntries(peers)};}
 export async function eventMonitor(env:WorkerEnv){

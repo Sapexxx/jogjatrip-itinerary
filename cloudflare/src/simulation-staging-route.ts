@@ -4,6 +4,7 @@
  */
 import type {WorkerEnv,ProviderKind} from './types.ts';
 import {createInteropClient} from './interop.ts';
+import {providerAudit} from './interop-log.ts';
 import {createSimulatedCheckoutBridge} from './simulated-checkout-bridge.ts';
 import {createInteropJournal,JournalError} from './interop-journal.ts';
 import {projectCheckout} from './interop-gateway.ts';
@@ -63,10 +64,10 @@ export async function handleSimulationStaging(req:Request,env:Config,orderId:str
  const raw=await req.text();if(raw.trim()&&raw.trim()!=='{}')fail(400,'Body simulasi harus kosong');
  return runStagingAction(env,credentials,orderId,token,action,fetcher);
 }
-function stagingClients(credentials:ReturnType<typeof stageCredentials>,fetcher:(url:string,init:RequestInit)=>Promise<Response>){return Object.fromEntries((Object.keys(staging) as ProviderKind[]).map(provider=>[provider,createInteropClient({provider,baseUrl:staging[provider],token:credentials[provider]!,fetcher})]));}
+function stagingClients(env:Config,credentials:ReturnType<typeof stageCredentials>,fetcher:(url:string,init:RequestInit)=>Promise<Response>){return Object.fromEntries((Object.keys(staging) as ProviderKind[]).map(provider=>[provider,createInteropClient({provider,baseUrl:staging[provider],token:credentials[provider]!,fetcher,audit:providerAudit(env,provider)})]));}
 async function runStagingAction(env:Config,credentials:ReturnType<typeof stageCredentials>,orderId:string,token:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>){
- const clients=stagingClients(credentials,fetcher);
- const bridge=createSimulatedCheckoutBridge(env.DB,clients,{enabled:true,authorize:id=>id===orderId});
+ const clients=stagingClients(env,credentials,fetcher);
+ const bridge=createSimulatedCheckoutBridge(env.DB,clients,{enabled:true,authorize:id=>id===orderId,auditEnabled:env.INTEROP_LOG_ENABLED==='true'});
  const result=await (action==='hold'?bridge.hold(orderId,token):action==='payment'?bridge.createPayment(orderId,token):action==='fail-payment'?bridge.failPayment(orderId,token):bridge.confirm(orderId,token));
  return Response.json(result,{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 }
@@ -140,7 +141,7 @@ export async function handleLineCancellation(req:Request,env:Config,id:string,fe
  if(record.orderId!==id)fail(404,'Checkout tidak ditemukan');
  const body=await readJSON(req);
  if(!body||Object.keys(body).length!==2||body.consent!==true||!Number.isInteger(body.index)||body.index<0||body.index>=record.offers.length)fail(400,'Pilih satu layanan dan setujui pembatalan');
- const result=await createLineCancellation(env.DB,stagingClients(auth.credentials,fetcher),(order,index)=>order===id&&index===body.index).cancel(id,auth.token,body.index);
+ const result=await createLineCancellation(env.DB,stagingClients(env,auth.credentials,fetcher),(order,index)=>order===id&&index===body.index,Date.now,env.INTEROP_LOG_ENABLED==='true').cancel(id,auth.token,body.index);
  return Response.json(result,{status:result.state==='PENDING'||result.state==='VERIFIED'?202:200,headers:noStore});
 }
 // Operator-only GET reconciliation through the existing fenced saga. No retry of CONFIRM.
@@ -151,7 +152,7 @@ export async function handleConfirmReconciliation(req:Request,env:Config,id:stri
  if(!input||Object.keys(input).length!==2||input.quiescenceConfirmed!==true||!Number.isSafeInteger(input.expectedFence)||input.expectedFence<1)fail(400,'Bukti quiescence dan fence operator diperlukan');
  const journal=createInteropJournal(env.DB),checkout=await journal.loadCheckout(id,token);
  if(checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan 0.3');
- const saga=createHoldSaga(journal,stagingClients(credentials,fetcher),{authorizeRecovery:order=>order===id});
+ const saga=createHoldSaga(journal,stagingClients(env,credentials,fetcher),{authorizeRecovery:order=>order===id});
  return Response.json(await saga.reconcile(id,token,input.expectedFence,true),{headers:noStore});
 }
 
@@ -161,14 +162,14 @@ export async function handleUnfulfilledRefund(req:Request,env:Config,id:string,f
  const credentials=await requireOperator(req,env),token=req.headers.get('X-Interop-Token')||'';
  const body=await readJSON(req);
  if(!body||Object.keys(body).length!==1||!Number.isInteger(body.index)||body.index<0||body.index>8)fail(400,'Pilih indeks layanan');
- const result=await createFailureRefundService(env.DB,stagingClients(credentials,fetcher),(order,index)=>order===id&&index===body.index).refund(id,token,body.index);
+ const result=await createFailureRefundService(env.DB,stagingClients(env,credentials,fetcher),(order,index)=>order===id&&index===body.index,Date.now,false,env.INTEROP_LOG_ENABLED==='true').refund(id,token,body.index);
  return Response.json(result,{headers:noStore});
 }
 
 /** Cron polls only known, expired-lock CONFIRM records. No new POST or financial mutation. */
 export async function observeConfirmStaging(env:Config,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
  if(env.INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED!=='true'||!cancellationStagingEnabled(env,env.INTEROP_STAGING_WORKER_ORIGIN||''))return;
- return observePendingConfirms(env.DB,stagingClients(stageCredentials(env),fetcher));
+ return observePendingConfirms(env.DB,stagingClients(env,stageCredentials(env),fetcher));
 }
 /** Operator can inspect current fence and sanitized observations, not credentials. */
 export async function handleConfirmObservations(req:Request,env:Config,id:string){
@@ -194,5 +195,5 @@ export async function handleSelectionConsent(req:Request,env:Config,id:string){
 /** Only the configured, approved staging Worker may run maintenance. */
 export async function maintainCheckoutStaging(env:Config,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
  if(env.INTEROP_CONTRACT03_MAINTENANCE_ENABLED!=='true'||!cancellationStagingEnabled(env,env.INTEROP_STAGING_WORKER_ORIGIN||''))return;
- return maintainCheckout(env.DB,stagingClients(stageCredentials(env),fetcher));
+ return maintainCheckout(env.DB,stagingClients(env,stageCredentials(env),fetcher),Date.now,env.INTEROP_LOG_ENABLED==='true');
 }
