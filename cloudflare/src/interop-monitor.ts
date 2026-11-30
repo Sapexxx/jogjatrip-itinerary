@@ -52,6 +52,23 @@ async function fetchPage(origin:string,token:string,q:URLSearchParams,fetcher:Fe
   finally{void reader.cancel().catch(()=>{});reader.releaseLock()}
  }finally{clearTimeout(timeout);ctrl.abort()}
 }
+/** Correlation evidence coverage is not a business outcome or interoperability acceptance. */
+type PeerEvidence={status:string;logs:LogRow[];hasMore:boolean};
+export function summarizeMonitorEvidence(peers:Record<string,PeerEvidence>){
+ const checked=systems.filter(k=>peers[k]?.status==='ok');
+ const unavailable=systems.filter(k=>peers[k]?.status==='unavailable');
+ const notConfigured=systems.filter(k=>peers[k]?.status==='not_configured');
+ const notChecked=systems.filter(k=>!peers[k]);
+ const pagesPending=checked.filter(k=>peers[k].hasMore===true);
+ const noMatchingLogs=checked.filter(k=>peers[k].logs.length===0);
+ const logs=checked.flatMap(k=>peers[k].logs);
+ const traces=new Set(logs.map(x=>x.trace_id).filter((x):x is string=>typeof x==='string'));
+ const coverage=unavailable.length||notConfigured.length||notChecked.length||pagesPending.length?'partial':logs.length?'all_pages_read':'no_matching_logs';
+ return {coverage,systemsRead:checked.length,systemsWithLogs:checked.filter(k=>peers[k].logs.length>0).length,rowsRead:logs.length,
+  noMatchingLogs,unavailable,notConfigured,notChecked,pagesPending,
+  observedErrors:logs.filter(x=>x.error_code!==null||(x.http_status!==null&&x.http_status>=400)).length,
+  traceContinuity:traces.size===0?'unobserved':traces.size===1?'one_trace':'multiple_traces',acceptanceVerified:false};
+}
 /** Derived local receipt health, not provider inventory or end-to-end proof. */
 export function receiptSyncState(peer:{configured?:boolean;status?:string;lastSuccess?:string|null;hasMore?:boolean},now=Date.now()){
  if(!peer.configured)return 'not_configured';
@@ -86,5 +103,5 @@ export async function handleInteropMonitor(env:WorkerEnv,req:Request,fetcher:Fet
   }catch{return [k,{status:'unavailable',logs:[],nextCursor:null,hasMore:false}]}
  })));
  let sync:unknown=null;if(system==='all')try{sync=await eventHistory(env,scope)}catch{sync={enabled:false,peers:{},events:[],error:'SYNC_READ_UNAVAILABLE'}}
- return Response.json({scope,correlationId:c,peers,sync},{headers});
+ return Response.json({scope,correlationId:c,peers,sync,...(system==='all'?{evidence:summarizeMonitorEvidence(peers as Record<string,PeerEvidence>)}:{})},{headers});
 }
