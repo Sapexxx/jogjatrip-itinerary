@@ -218,10 +218,11 @@ test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFI
  assert.equal(holdPosts,1,'Do not repeat uncertain HOLD after D1 recovery');
  await get('jtStagePayment').onclick();
  assert.equal(get('jtStagePay').hidden,false);assert.equal(get('jtStagePay').disabled,false);
- assert.equal(get('jtStageItems').children.filter(x=>x.textContent.startsWith('Voucher dari')).length,0);
+ const voucherNodes=()=>get('jtStageItems').children.flatMap(row=>row.children||[]).filter(x=>x.textContent.startsWith('Voucher dari'));
+  assert.equal(voucherNodes().length,0);
  await get('jtStagePay').onclick();
  assert.equal(heldSnapshot.status,'CONFIRMED');assert.equal(heldSnapshot.paymentVerified,true);
- assert.equal(get('jtStageItems').children.filter(x=>x.textContent.startsWith('Voucher dari')).length,3);
+ assert.equal(voucherNodes().length,3);
  assert.equal(holdPosts,1);assert.equal(paymentPosts,1);assert.equal(confirmPosts,1);
  assert.equal(get('jtStagePay').hidden,true,'No second CONFIRM button after payment verified');
 });
