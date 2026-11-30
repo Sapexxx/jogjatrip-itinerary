@@ -27,7 +27,7 @@
  function current(){const c=root.JTPhase3Checkout?.simulationContext();return c&&ctx&&c.mode===ctx.mode&&c.id===ctx.id?c:null}
  function credentials(){const key=el('jtStageKey').value,token=el('jtStageToken').value.trim(),approval=el('jtStageApproval').value.trim();return keyOk(key)&&tokenOk(token)&&approval.length>0&&approval.length<=500?{key,token,approval}:null}
  function setUnknown(key){uncertain=true;snapshot=null;if(keyOk(key))root.localStorage.setItem(uncertainSlot(key),'1');root.JTPhase3Checkout?.showVerifiedHold(null)}
- function eligible(c){const q=c?.quote,multi=root.JTContract03CheckoutEnabled===true;return c?.mode==='package'&&c.valid&&q?.available===true&&Array.isArray(q.items)&&q.items.length>=2&&q.items.length<=(multi?9:3)&&q.items.every(x=>['hotel','wisata','transport'].includes(x.item?.type))&&(multi?new Set(q.items.map(x=>x.item.type)).size>=2&&['hotel','transport'].every(k=>q.items.filter(x=>x.item.type===k).length<=3):new Set(q.items.map(x=>x.item?.type)).size===q.items.length)}
+ function eligible(c){const q=c?.quote,multi=root.JTContract03CheckoutEnabled===true,single=multi&&root.JTSingleServiceBuilderEnabled===true&&c?.id==='custom'&&['hotel','transport','wisata'].includes(q?.primaryKind)&&q.items?.[0]?.item?.type===q.primaryKind;return c?.mode==='package'&&c.valid&&q?.available===true&&Array.isArray(q.items)&&q.items.length>=(single?1:2)&&q.items.length<=(multi?9:3)&&q.items.every(x=>['hotel','wisata','transport'].includes(x.item?.type))&&(multi?(single||new Set(q.items.map(x=>x.item.type)).size>=2)&&['hotel','transport'].every(k=>q.items.filter(x=>x.item.type===k).length<=3):new Set(q.items.map(x=>x.item?.type)).size===q.items.length)}
  function refresh(){
   panel.hidden=!enabled||!ctx;
   if(panel.hidden)return;

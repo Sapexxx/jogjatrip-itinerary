@@ -7,3 +7,6 @@ export function validLineLimits(items:readonly {type:string}[]){
 export function correlationFor(orderId:string){if(!/^JT-[a-f0-9]{32}$/.test(orderId))throw Error('INVALID_INTERNAL_ORDER_ID');return 'TRP-'+orderId.slice(3)}
 export function lineRef(correlation:string,index:number){if(!/^TRP-[a-f0-9]{32}$/.test(correlation)||!Number.isInteger(index)||index<0||index>=9)throw Error('INVALID_LINE_ID');return correlation+'-L'+(index+1)}
 export const operationKey=(correlation:string,index:number,operation:'HOLD'|'CONFIRM'|'RELEASE'|'CANCEL')=>lineRef(correlation,index)+'-'+({HOLD:'HOLD',CONFIRM:'CONF',RELEASE:'REL',CANCEL:'CANC'} as const)[operation];
+
+/** Option B is a UI/quote extension, not an authorization to book. */
+export const singleServiceEnabled=(env:Pick<WorkerEnv,'SINGLE_SERVICE_BUILDER_ENABLED'|'INTEROP_CONTRACT03_CHECKOUT_ENABLED'|'INTEROP_CONTRACT03_PRICING_ENABLED'>)=>env.SINGLE_SERVICE_BUILDER_ENABLED==='true'&&checkout03Enabled(env);

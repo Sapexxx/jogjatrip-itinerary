@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
-import {appendLog,readLogs,handleLog,traceContext,providerAudit,purgeInteropLog,logCSV} from '../src/interop-log.ts';
+import {appendLog,readLogs,handleLog,traceContext,providerAudit,purgeInteropLog,logCSV,bestEffortLog} from '../src/interop-log.ts';
 import {createInteropClient} from '../src/interop.ts';
 const correlationId='TRP-'+'a'.repeat(32),staff='s'.repeat(48);
 async function fixture(t){const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'audit-fixture'}}));t.after(()=>mf.dispose());const db=await mf.getD1Database('DB');for(const sql of readFileSync(new URL('../migrations/0012_contract03_interop_log.sql',import.meta.url),'utf8').split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(sql).run();return db}
@@ -14,6 +14,7 @@ test('log allowlist, staff isolation, stable pagination and CSV',async t=>{const
  assert.equal((await handleLog({...env,INTEROP_LOG_ENABLED:'false'},request(staff))).status,404);
  assert.equal((await handleLog(env,request(env.HOTEL_PARTNER_TOKEN))).status,403);
  assert.equal((await handleLog({...env,HOTEL_PARTNER_TOKEN:staff},request(staff))).status,403);
+ for(const key of ['INTEROP_LOG_HOTEL_TOKEN','INTEROP_LOG_TRANSPORT_TOKEN','INTEROP_LOG_WISATA_TOKEN','BOOKING_EVENT_OPERATOR_TOKEN','INTEROP_SIMULATION_OPERATOR_TOKEN'])assert.equal((await handleLog({...env,[key]:staff},request(staff))).status,403);
  assert.equal((await handleLog(env,request(staff,'application/json',url+'&limit=1'))).status,400);
  const page=await(await handleLog(env,request(staff))).json();assert.equal(page.logs.length,2);assert.equal(page.hasMore,true);
  assert.equal(page.logs[0].after_json.totalPrice,50000);assert.equal(page.logs[0].error_code,'UPSTREAM_HTTP_ERROR');assert.doesNotMatch(JSON.stringify(page),/PRIVATE_/);
@@ -29,3 +30,32 @@ test('provider client sends trace and logs actual failed HTTP without payload or
  const p=await readLogs(db,{correlationId,after:null,limit:10});assert.equal(p.logs.length,1);assert.equal(p.logs[0].http_status,409);assert.equal(p.logs[0].request_id,correlationId+'-L1-HOLD');assert.doesNotMatch(JSON.stringify(p),/PRIVATE_NAME|0800000000|pppppp/);
 });
 test('90 day retention and disabled logger',async t=>{const db=await fixture(t);await appendLog(db,entry,()=>Date.now()-91*86400000);await appendLog(db,entry);await purgeInteropLog({DB:db,INTEROP_LOG_ENABLED:'true'});assert.equal((await db.prepare('SELECT COUNT(*) n FROM interop_log').first()).n,1);assert.equal(providerAudit({DB:db,INTEROP_LOG_ENABLED:'false'},'hotel'),undefined)});
+
+test('7.7 audit storage failure is not an authorization or provider dependency',async()=>{
+ const DB={prepare(){throw Error('PRIVATE_DATABASE_DETAIL')}},env={DB,INTEROP_LOG_ENABLED:'true',INTEROP_LOG_READ_TOKEN:staff};
+ await bestEffortLog(env,entry);await purgeInteropLog(env);
+ const req=new Request('https://fixture.invalid/api/v1/interop/log?correlationId='+correlationId,{headers:{Authorization:'Bearer '+staff}});
+ const res=await handleLog(env,req);assert.equal(res.status,503);assert.equal(await res.text(),'');
+ let calls=0;
+ const client=createInteropClient({provider:'hotel',baseUrl:'https://fixture.invalid',token:'p'.repeat(48),audit:providerAudit(env,'hotel'),fetcher:async()=>{calls++;return Response.json({error:{code:'NOT_AVAILABLE'}},{status:409})}});
+ await assert.rejects(client.hold({offerId:'offer-fixture',quantity:1,customer:{name:'Fixture',phone:'0800000000'},externalRef:correlationId+'-L1',consent:true},correlationId+'-L1-HOLD'),e=>e.code==='NOT_AVAILABLE');
+ assert.equal(calls,1);
+});
+test('7.7 GET hold correlates only uniquely proven 0.3 journal records',async t=>{
+ const db=await fixture(t);
+ await db.prepare('CREATE TABLE jt_interop_operations (order_id TEXT, provider TEXT, hold_id TEXT)').run();
+ await db.prepare('CREATE TABLE jt_checkout_requests (order_id TEXT, intent_json TEXT)').run();
+ const order='JT-'+'a'.repeat(32),other='JT-'+'b'.repeat(32);
+ await db.prepare('INSERT INTO jt_checkout_requests VALUES (?,?)').bind(order,JSON.stringify({contractVersion:'0.3.0'})).run();
+ await db.prepare('INSERT INTO jt_interop_operations VALUES (?,?,?)').bind(order,'hotel','HLD-fixture').run();
+ const audit=providerAudit({DB:db,INTEROP_LOG_ENABLED:'true'},'hotel');
+ const first=await audit.start('getHold',undefined,'HLD-fixture');
+ assert.equal(first.correlationId,correlationId);
+ assert.equal(first.traceId,'a'.repeat(32));
+ assert.equal((await audit.start('getHold',undefined,'HLD-unknown')).correlationId,null);
+ await db.prepare('INSERT INTO jt_interop_operations VALUES (?,?,?)').bind(other,'hotel','HLD-fixture').run();
+ assert.equal((await audit.start('getHold',undefined,'HLD-fixture')).correlationId,null);
+ await db.prepare('DELETE FROM jt_interop_operations WHERE order_id=?').bind(other).run();
+ await db.prepare('UPDATE jt_checkout_requests SET intent_json=? WHERE order_id=?').bind(JSON.stringify({contractVersion:'0.2.0'}),order).run();
+ assert.equal((await audit.start('getHold',undefined,'HLD-fixture')).correlationId,null);
+});

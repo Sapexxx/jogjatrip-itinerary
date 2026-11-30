@@ -1,11 +1,11 @@
 import type { WorkerEnv } from './types.ts';
 import {handleLog,purgeInteropLog} from './interop-log.ts';
-import {handleInteropMonitor} from './interop-monitor.ts';
-import {bookingReleaseAllowed,productionReleaseReady} from './contract03-release-gate.ts';
+import {handleInteropMonitor,monitorScope} from './interop-monitor.ts';
+import {bookingReleaseAllowed,productionReleaseReady,productionPrerequisitesConfigured,productionScope} from './contract03-release-gate.ts';
 import {PriceApprovalError} from './contract03-pricing.ts';
 import {checkoutItinerary} from './contract03-itinerary.ts';
 import {createInteropJournal} from './interop-journal.ts';
-import {checkout03Enabled} from './contract03-checkout.ts';
+import {checkout03Enabled,singleServiceEnabled} from './contract03-checkout.ts';
 import {eventScope,eventOperatorAuthorized,eventMonitor,syncBookingEvents,planEventFingerprint,planEventHint} from './booking-event-feed.ts';
 import {handlePhase4Demo,demoEnabled} from './phase4-demo.ts';
 import {createInteropReadGateway} from './interop-gateway.ts';
@@ -50,6 +50,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  // I5: authenticated PLAN-only preparation. No provider mutation; no built-in
  // trusted selection verifier unless the separate prepare-only flag is enabled.
  if(p.length===5&&p[1]==='interop'&&p[2]==='itineraries'&&p[4]==='prepare'&&method==='POST'){
+  if(productionScope(env,u.origin)&&!productionReleaseReady(env,u.origin))fail(503,'Persiapan checkout produksi belum diotorisasi');
   if(env.INTEROP_HOLDS!=='true')fail(404,'Endpoint tidak tersedia');
   const input=await readJSON(req);
   const enabled=env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false';
@@ -90,7 +91,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   return new Response(JSON.stringify(snapshot),{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}});
  }
  if(p.length===2&&p[1]==='semantic'&&method==='GET')return json(semanticVocabulary);
- if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:bookingReleaseAllowed(env,u.origin),productionReleaseReady:productionReleaseReady(env,u.origin),simulationCustomerEnabled:simulationCustomerEnabled(env,u.origin),phase4DemoEnabled:demoEnabled(env,u.origin),bookingEventFeedEnabled:!!eventScope(env),singleServiceBuilderEnabled:env.SINGLE_SERVICE_BUILDER_ENABLED==='true',contract03PricingEnabled:env.INTEROP_CONTRACT03_PRICING_ENABLED==='true',contract03CheckoutEnabled:checkout03Enabled(env),contract03CancelEnabled:cancellationStagingEnabled(env,u.origin)&&simulationCustomerEnabled(env,u.origin),interopPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
+ if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:bookingReleaseAllowed(env,u.origin),productionReleaseReady:productionReleaseReady(env,u.origin),productionPrerequisitesConfigured:productionPrerequisitesConfigured(env,u.origin),simulationCustomerEnabled:simulationCustomerEnabled(env,u.origin),phase4DemoEnabled:demoEnabled(env,u.origin),bookingEventFeedEnabled:!!eventScope(env),interopMonitorEnabled:!!monitorScope(env,u.origin),singleServiceBuilderEnabled:singleServiceEnabled(env),contract03PricingEnabled:env.INTEROP_CONTRACT03_PRICING_ENABLED==='true',contract03CheckoutEnabled:checkout03Enabled(env),contract03CancelEnabled:cancellationStagingEnabled(env,u.origin)&&simulationCustomerEnabled(env,u.origin),interopPreparationEnabled:!productionScope(env,u.origin)&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:!productionScope(env,u.origin)&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
  if(p.length===3&&p[1]==='catalog'&&method==='GET')return json(await catalog(env,p[2],u.searchParams.get('region')||'',u.searchParams));
  if(p.length===2&&p[1]==='recommendations'&&method==='GET')return json(await recommendations(env,u.searchParams.get('hotelId')||''));
  if(p.length===2&&p[1]==='quote'&&method==='POST')return json(await quote(env,await readJSON(req)));
