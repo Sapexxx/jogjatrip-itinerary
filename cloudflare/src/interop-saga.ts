@@ -7,6 +7,7 @@ import {InteropError,createInteropClient} from './interop.ts';
 import type {HoldCreated} from './interop.ts';
 import {createInteropJournal,checkoutLineRef} from './interop-journal.ts';
 import type {ProviderKind} from './types.ts';
+import {terminalUnfulfilled} from './contract03-terminal-proof.ts';
 
 type Journal=ReturnType<typeof createInteropJournal>;
 type Client=Pick<ReturnType<typeof createInteropClient>,'hold'|'confirm'|'release'|'getHold'>&Partial<Pick<ReturnType<typeof createInteropClient>,'capabilities'|'confirmSimulated'>>;
@@ -172,6 +173,8 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
       await journal.recordOutcome(proof,op.itemIndex,'CONFIRM',request.operation.revision,
        {state:'SUCCEEDED',result:{holdId:op.holdId,reservationState:'reserved',paymentState:snapshot.paymentState,voucher:snapshot.voucher,...(snapshot.payment?{payment:snapshot.payment}:{})}});
       done++;
+     }else if(op.operation==='CONFIRM'&&view.checkout.intent.contractVersion==='0.3.0'&&terminalUnfulfilled({holdId:op.holdId,offerId:offer.offerId,externalRef:checkoutLineRef(view.checkout,op.itemIndex),totalPrice:offer.totalPrice},snapshot)){
+      await journal.recordTerminalConfirmFailure(proof,op.itemIndex,request.operation.revision,snapshot);done++;
      }else if(op.operation==='RELEASE'&&snapshot.reservationState==='cancelled'){
       await journal.recordOutcome(proof,op.itemIndex,'RELEASE',request.operation.revision,
        {state:'SUCCEEDED',result:{holdId:op.holdId,reservationState:'cancelled'}});
@@ -180,6 +183,11 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
     }catch{
      // Preserve UNKNOWN; a failed GET is not proof of remote failure.
     }
+   }
+   if(done===pending.length&&view.checkout.intent.contractVersion==='0.3.0'){
+    const final=await journal.readJournal(orderId,token);
+    const allConfirmed=final.checkout.offers.every((_,index)=>final.operations.some(o=>o.itemIndex===index&&o.operation==='CONFIRM'&&o.state==='SUCCEEDED'));
+    return result(orderId,allConfirmed?'CONFIRMED':'PARTIAL',allConfirmed?'ALL_CONFIRMATIONS_VERIFIED':'RECONCILED_REQUIRES_LINE_RESOLUTION',done,total);
    }
    return result(orderId,done===pending.length?'PARTIAL':'UNKNOWN',done===pending.length?'RECONCILED_VERIFY_FINAL_ORDER':'RECONCILIATION_INCOMPLETE',done,total);
   }finally{try{await journal.releaseLock(proof)}catch{}}

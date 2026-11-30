@@ -13,6 +13,7 @@ import {prepareSimulatedPackage} from './interop-package-preparation.ts';
 import {wisataToken} from './provider-credentials.ts';
 import {checkout03Enabled} from './contract03-checkout.ts';
 import {createLineCancellation,readLineCancellations} from './contract03-line-cancellation.ts';
+import {createFailureRefundService,readFailureRefunds} from './contract03-failure-refunds.ts';
 import {createHoldSaga} from './interop-saga.ts';
 const staging={hotel:'https://jogjastay-interop-02.jogjawisata.workers.dev',wisata:'https://jogjawisata-interop-staging.vercel.app',transport:'https://jogjatrans-interop-02.jogjawisata.workers.dev'} as const;
 type Config=WorkerEnv&{INTEROP_SIMULATION_EXECUTION_ENABLED?:string;INTEROP_SIMULATION_CUSTOMER_ENABLED?:string;INTEROP_STAGING_APPROVED?:string;INTEROP_STAGING_WORKER_ORIGIN?:string;INTEROP_SIMULATION_OPERATOR_TOKEN?:string;PAYMENT_MODE?:string};
@@ -116,7 +117,7 @@ export async function handleCustomerSimulation(req:Request,env:Config,orderId:st
  const journal=createInteropJournal(env.DB),record=await journal.lookupCheckoutByKey(auth.key,auth.token);
  if(orderId!=='recover'&&record.orderId!==orderId||orderId==='recover'&&action!=='status'||record.intent.paymentMode!=='simulated')fail(404,'Checkout tidak ditemukan');
  if(action==='status'){
-  const view=await journal.readJournal(record.orderId,auth.token),snapshot=projectCheckout(view,record.intent.contractVersion==='0.3.0'?await readLineCancellations(env.DB,record.orderId,record.offers.length):[]);
+  const view=await journal.readJournal(record.orderId,auth.token),snapshot=projectCheckout(view,record.intent.contractVersion==='0.3.0'?await readLineCancellations(env.DB,record.orderId,record.offers.length):[],record.intent.contractVersion==='0.3.0'?await readFailureRefunds(env.DB,record.orderId,record.offers.length):[]);
   const ledger=createSimulatedPaymentAdapter(env.DB,id=>id===record.orderId,Date.now,record.intent.contractVersion==='0.3.0'?()=>null:undefined);
   let ledgerState='not_created';
   try{ledgerState=await ledger.status('PAY-'+record.orderId)}catch(e){if(!(e instanceof JournalError&&e.code==='PAYMENT_NOT_FOUND'))throw e}
@@ -149,4 +150,14 @@ export async function handleConfirmReconciliation(req:Request,env:Config,id:stri
  if(checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan 0.3');
  const saga=createHoldSaga(journal,stagingClients(credentials,fetcher),{authorizeRecovery:order=>order===id});
  return Response.json(await saga.reconcile(id,token,input.expectedFence,true),{headers:noStore});
+}
+
+/** Operator-only refund for a terminal unfulfilled paid line, never for an ambiguous GET. */
+export async function handleUnfulfilledRefund(req:Request,env:Config,id:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
+ const credentials=await requireOperator(req,env),token=req.headers.get('X-Interop-Token')||'';
+ const body=await readJSON(req);
+ if(!body||Object.keys(body).length!==1||!Number.isInteger(body.index)||body.index<0||body.index>8)fail(400,'Pilih indeks layanan');
+ const result=await createFailureRefundService(env.DB,stagingClients(credentials,fetcher),(order,index)=>order===id&&index===body.index).refund(id,token,body.index);
+ return Response.json(result,{headers:noStore});
 }

@@ -5,10 +5,12 @@
 import type {D1Binding,ServiceItem,ProviderKind} from './types.ts';
 import type {PreparedOffer} from './interop-adapter.ts';
 import {itemToOfferQuery} from './interop-adapter.ts';
-import type {HoldRequest,HoldCreated,HoldConfirmed,HoldReleased,SimulatedPayment} from './interop.ts';
+import type {HoldRequest,HoldCreated,HoldConfirmed,HoldReleased,SimulatedPayment,HoldSnapshot} from './interop.ts';
 import {sha256,accessToken,hex,asDate,validTime} from './core.ts';
 
 import {correlationFor,lineRef,operationKey,validLineLimits} from './contract03-checkout.ts';
+import {terminalUnfulfilled} from './contract03-terminal-proof.ts';
+import type {TerminalHoldEvidence} from './contract03-terminal-proof.ts';
 export type JournalOperation='HOLD'|'CONFIRM'|'RELEASE';
 export type JournalState='IN_FLIGHT'|'SUCCEEDED'|'REJECTED'|'UNKNOWN';
 type Purpose='EXECUTE'|'RECONCILE';
@@ -32,7 +34,7 @@ export interface LockProof {orderId:string;owner:string;fence:number;purpose:Pur
 export interface JournalRecord {
  orderId:string;itemIndex:number;provider:ProviderKind;operation:JournalOperation;
  idempotencyKey:string;requestHash:string;holdId:string|null;state:JournalState;
- result:HoldCreated|HoldConfirmed|HoldReleased|null;errorCode:string|null;httpStatus:number|null;
+ result:HoldCreated|HoldConfirmed|HoldReleased|TerminalHoldEvidence|null;errorCode:string|null;httpStatus:number|null;
  revision:number;createdAt:string;updatedAt:string;
 }
 export type Outcome={state:'SUCCEEDED';result:HoldCreated|HoldConfirmed|HoldReleased}
@@ -254,10 +256,20 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   demand(changed(r),'REVISION_OR_LOCK_CONFLICT',409);
   return rowOperation(await readOp(proof.orderId,index,operation));
  }
+ /** Trusted read-only recovery proof: no synthetic HTTP code and no new provider mutation. */
+ async function recordTerminalConfirmFailure(proof:LockProof,index:number,revision:number,snapshot:HoldSnapshot){
+  const hash=await requireLock(proof);demand(proof.purpose==='RECONCILE','RECONCILE_ONLY',409);
+  const row=await read(proof.orderId);demand(row,'NOT_FOUND',404);const checkout=rowCheckout(row),offer=checkout.offers[index];
+  const raw=await readOp(proof.orderId,index,'CONFIRM');demand(raw&&offer&&checkout.intent.contractVersion==='0.3.0'&&checkout.intent.paymentMode==='simulated'&&raw.revision===revision&&['IN_FLIGHT','UNKNOWN'].includes(raw.state)&&raw.hold_id,'REVISION_CONFLICT',409);
+  const evidence=terminalUnfulfilled({holdId:raw.hold_id,offerId:offer.offerId,externalRef:checkoutLineRef(checkout,index),totalPrice:offer.totalPrice},snapshot);
+  demand(evidence,'TERMINAL_PROOF_REQUIRED',409);
+  const r=await db.prepare("UPDATE jt_interop_operations SET state='REJECTED',error_code='HOLD_TERMINAL_UNFULFILLED',http_status=NULL,result_json=?,revision=revision+1,updated_at=? WHERE order_id=? AND item_index=? AND operation='CONFIRM' AND revision=? AND "+unresolved+' AND '+liveLock).bind(canonical(evidence),iso(),proof.orderId,index,revision,proof.orderId,hash,proof.fence,proof.purpose,now()).run();
+  demand(changed(r),'REVISION_OR_LOCK_CONFLICT',409);
+ }
  async function readJournal(id:string,token:string){
   const checkout=await auth(id,token),operations:JournalRecord[]=[];
   for(let i=0;i<checkout.offers.length;i++)for(const op of ['HOLD','CONFIRM','RELEASE'] as const){const row=await readOp(id,i,op);if(row)operations.push(rowOperation(row))}
   return {checkout,operations};
  }
- return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,readJournal});
+ return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,recordTerminalConfirmFailure,readJournal});
 }

@@ -15,7 +15,7 @@ import {authorizedPlan,authorizedOrder} from './db.ts';
 import {templates,getPackage,expand,bookPackage,planFromOrder} from './packages.ts';
 import {quoteCustomPackage} from './custom-package.ts';
 import {verifiedCurated,getVerifiedCurated} from './curated-catalog.ts';
-import {handleSimulationStaging,handlePackagePreparationStaging,simulationCustomerEnabled,issueSimulationApproval,handleCustomerPackagePreparation,handleCustomerSimulation,handleLineCancellation,handleConfirmReconciliation,cancellationStagingEnabled} from './simulation-staging-route.ts';
+import {handleSimulationStaging,handlePackagePreparationStaging,simulationCustomerEnabled,issueSimulationApproval,handleCustomerPackagePreparation,handleCustomerSimulation,handleLineCancellation,handleConfirmReconciliation,cancellationStagingEnabled,handleUnfulfilledRefund} from './simulation-staging-route.ts';
 import {quotePackageWithSwap,packageHotelAlternatives,calendarPackageDay} from './package-swap.ts';
 function parts(path: string){return path.split('/').filter(Boolean)}
 async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB)fail(503,'Binding Cloudflare D1 belum dikonfigurasi');let u=new URL(req.url),p=parts(u.pathname),method=req.method;
@@ -60,6 +60,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  if(p.length===5&&p[1]==='interop'&&p[2]==='packages'&&p[4]==='customer-prepare'&&method==='POST')return handleCustomerPackagePreparation(req,env,p[3]);
  if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='cancel-line'&&method==='POST')return handleLineCancellation(req,env,p[3]);
  if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='reconcile-confirm'&&method==='POST')return handleConfirmReconciliation(req,env,p[3]);
+ if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='refund-unfulfilled'&&method==='POST')return handleUnfulfilledRefund(req,env,p[3]);
  if(p.length===6&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='customer-simulation')return handleCustomerSimulation(req,env,p[3],p[5]);
  // Phase 3: default-off operator-only isolated staging execution (not public checkout).
  if(p.length===5&&p[1]==='interop'&&p[2]==='packages'&&p[4]==='prepare'&&method==='POST')return handlePackagePreparationStaging(req,env,p[3]);

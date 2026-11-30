@@ -9,17 +9,19 @@ import type {D1Binding} from './types.ts';
 import {contractState} from './core.ts';
 import {readLineCancellations} from './contract03-line-cancellation.ts';
 import type {LineCancellation} from './contract03-line-cancellation.ts';
+import {readFailureRefunds} from './contract03-failure-refunds.ts';
+import type {FailureRefund} from './contract03-failure-refunds.ts';
 
 export type ReadStatus='NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'AWAITING_CONFIRMATION'|'CONFIRMED'|'COMPENSATED'|'PARTIAL'|'BLOCKED';
 export interface PublicItemStatus {
- index:number;provider:string;lineId?:string;cancellationState?:'none'|'requested'|'done'|'rejected';refundState?:'none'|'pending'|'done';refundAmount?:number;paymentVerified:boolean;voucher?:{code:string};reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED'|'CANCELLED';
+ index:number;provider:string;lineId?:string;cancellationState?:'none'|'requested'|'done'|'rejected';refundState?:'none'|'pending'|'done';refundAmount?:number;providerPaymentState?:'unpaid'|'expired'|'not_applicable';paymentVerified:boolean;voucher?:{code:string};reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED'|'CANCELLED';
 }
 export interface PublicCheckoutStatus {
  orderId:string;correlationId?:string;orderStatus?:'draft'|'awaiting_payment'|'paid'|'partially_fulfilled'|'cancelled'|'pending_confirmation';status:ReadStatus;totalItems:number;items:PublicItemStatus[];
  paymentVerified:boolean;paymentMode:'simulated'|'reservation_only';bookingsAtomic:false;verifiedBy:'D1_JOURNAL';holdExpiresAt?:string;
 }
 type View={checkout:CheckoutRecord;operations:JournalRecord[]};
-export function projectCheckout(view:View,cancellations:LineCancellation[]=[]):PublicCheckoutStatus {
+export function projectCheckout(view:View,cancellations:LineCancellation[]=[],failures:FailureRefund[]=[]):PublicCheckoutStatus {
  const {checkout,operations}=view,items:PublicItemStatus[]=checkout.offers.map((offer,index)=>{
   const ops=operations.filter(o=>o.itemIndex===index);
   const current=(step:string)=>ops.find(o=>o.operation===step);
@@ -38,6 +40,11 @@ export function projectCheckout(view:View,cancellations:LineCancellation[]=[]):P
   const receipt=latest&&'payment' in latest?latest.payment:undefined;
   const verified=checkout.intent.paymentMode==='simulated'&&state==='CONFIRMED'&&recorded.paymentState==='paid'&&receipt?.method==='simulated'&&receipt.reference==='PAY-'+checkout.externalRef&&typeof receipt.paidAt==='string'&&Number.isFinite(Date.parse(receipt.paidAt));
   const voucher=verified&&latest&&'voucher' in latest&&latest.voucher?.code?{code:latest.voucher.code}:undefined;
+  const failure=failures.find(x=>x.index===index);
+  if(checkout.intent.contractVersion==='0.3.0'&&failure){
+   const done=failure.state==='DONE';
+   return {index,provider:offer.provider,lineId:checkoutLineRef(checkout,index),state:done?'REJECTED':'UNKNOWN',...contractState(failure.reservationState,done&&failure.refundAmount!>0?'refunded':undefined),providerPaymentState:failure.providerPaymentState,paymentVerified:false,refundState:done?(failure.refundAmount!>0?'done':'none'):'pending',...(done?{refundAmount:failure.refundAmount!}:{})};
+  }
   const cancellation=cancellations.find(x=>x.index===index);
   if(checkout.intent.contractVersion==='0.3.0'&&cancellation&&cancellation.state!=='REJECTED'){
    const done=cancellation.state==='DONE';
@@ -49,7 +56,7 @@ export function projectCheckout(view:View,cancellations:LineCancellation[]=[]):P
  let status:ReadStatus='BLOCKED';
  if(count('UNKNOWN')>0)status='UNKNOWN';
  else if(count('IN_FLIGHT')>0)status='IN_FLIGHT';
- else if(count('CANCELLED')===items.length)status='COMPENSATED';
+ else if(count('CANCELLED')===items.length||failures.length>0&&items.every(i=>i.state==='CANCELLED'||i.state==='REJECTED'&&failures.some(f=>f.index===i.index&&f.state==='DONE')))status='COMPENSATED';
  else if(count('CANCELLED')>0)status='PARTIAL';
  else if(count('CONFIRMED')===items.length)status='CONFIRMED';
  else if(checkout.intent.paymentMode==='simulated'&&operations.some(o=>o.operation==='CONFIRM'&&o.state==='REJECTED'))status='PARTIAL';
@@ -71,7 +78,7 @@ export function createInteropReadGateway(db:D1Binding){
   async details(orderId:string,token:string){
    if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^[a-f0-9]{64}$/.test(token))throw new JournalError('NOT_FOUND',404);
    const view=await journal.readJournal(orderId,token),intent=view.checkout.intent;
-   const snapshot=projectCheckout(view,intent.contractVersion==='0.3.0'?await readLineCancellations(db,orderId,view.checkout.offers.length):[]);
+   const snapshot=projectCheckout(view,intent.contractVersion==='0.3.0'?await readLineCancellations(db,orderId,view.checkout.offers.length):[],view.checkout.intent.contractVersion==='0.3.0'?await readFailureRefunds(db,orderId,view.checkout.offers.length):[]);
    const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=intent.packagePricing??{gross,discount:0,payable:gross+(intent.serviceFee??0)};
    return {...snapshot,pricing,createdAt:view.checkout.createdAt,items:snapshot.items.map((x,i)=>({...x,amount:view.checkout.offers[i].totalPrice,period:view.checkout.offers[i].period})),log:view.operations.map(o=>({index:o.itemIndex,provider:o.provider,operation:o.operation,state:o.state,at:o.updatedAt}))};
   },
@@ -79,7 +86,7 @@ export function createInteropReadGateway(db:D1Binding){
    if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^([a-f0-9]{64})$/.test(token))
     throw new JournalError('NOT_FOUND',404);
    const view=await journal.readJournal(orderId,token);
-   return projectCheckout(view,view.checkout.intent.contractVersion==='0.3.0'?await readLineCancellations(db,orderId,view.checkout.offers.length):[]);
+   return projectCheckout(view,view.checkout.intent.contractVersion==='0.3.0'?await readLineCancellations(db,orderId,view.checkout.offers.length):[],view.checkout.intent.contractVersion==='0.3.0'?await readFailureRefunds(db,orderId,view.checkout.offers.length):[]);
   }
  });
 }
