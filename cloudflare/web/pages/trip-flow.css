@@ -90,3 +90,12 @@
 /* Prompt 6 mobile builder: keep labels above full-width native selects. */
 #buildPackage .fields label,#packages .fields label{display:block;min-width:0}
 #buildPackage .fields select,#packages .fields select{display:block;width:100%;max-width:360px;min-width:0;min-height:44px;margin-top:var(--s-2);padding:var(--s-2) var(--s-3);border:1px solid var(--border-strong);border-radius:var(--r-md);background:var(--bg-surface);color:var(--text);font:inherit}
+
+/* Prompt 6: verified per-product proof and known-unavailable rental at phone width. */
+#jtStageItems .jt-stage-proof{border:1px solid var(--border-strong);border-radius:var(--r-md);padding:12px;margin-block:12px;overflow-wrap:anywhere}
+#jtStageItems .jt-stage-proof p{margin-block:6px}
+#jtStageItems .jt-stage-proof button{min-height:44px}
+#jtStageItems .jt-stage-partial{padding:12px;border-radius:var(--r-md);background:var(--warn-bg);color:var(--warn-fg)}
+#jtBuildAddOnCards .jt-addon-soldout{color:var(--text-muted)}
+#jtBuildAddOnCards .jt-addon-soldout button:disabled{opacity:.7;cursor:not-allowed}
+@media(max-width:390px){#jtStageItems .jt-stage-proof{padding:10px}#jtBuildAddOnCards article{padding:10px}}
