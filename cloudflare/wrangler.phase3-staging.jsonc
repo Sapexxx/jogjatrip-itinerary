@@ -43,7 +43,8 @@
     "INTEROP_CONTRACT03_MAINTENANCE_ENABLED": "false",
     "SINGLE_SERVICE_BUILDER_ENABLED": "false",
     "INTEROP_LOG_ENABLED": "false",
-    "INTEROP_MONITOR_ENABLED": "false"
+    "INTEROP_MONITOR_ENABLED": "false",
+    "PRODUCTION_RELEASE_APPROVED": "false"
   },
   "triggers": {
     "crons": [

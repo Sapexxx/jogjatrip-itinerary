@@ -1,6 +1,7 @@
 import type { WorkerEnv } from './types.ts';
 import {handleLog,purgeInteropLog} from './interop-log.ts';
 import {handleInteropMonitor} from './interop-monitor.ts';
+import {bookingReleaseAllowed,productionReleaseReady} from './contract03-release-gate.ts';
 import {PriceApprovalError} from './contract03-pricing.ts';
 import {checkoutItinerary} from './contract03-itinerary.ts';
 import {createInteropJournal} from './interop-journal.ts';
@@ -89,11 +90,11 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   return new Response(JSON.stringify(snapshot),{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}});
  }
  if(p.length===2&&p[1]==='semantic'&&method==='GET')return json(semanticVocabulary);
- if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:env.BOOKING_ENABLED==='true',simulationCustomerEnabled:simulationCustomerEnabled(env,u.origin),phase4DemoEnabled:demoEnabled(env,u.origin),bookingEventFeedEnabled:!!eventScope(env),singleServiceBuilderEnabled:env.SINGLE_SERVICE_BUILDER_ENABLED==='true',contract03PricingEnabled:env.INTEROP_CONTRACT03_PRICING_ENABLED==='true',contract03CheckoutEnabled:checkout03Enabled(env),contract03CancelEnabled:cancellationStagingEnabled(env,u.origin)&&simulationCustomerEnabled(env,u.origin),interopPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
+ if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:bookingReleaseAllowed(env,u.origin),productionReleaseReady:productionReleaseReady(env,u.origin),simulationCustomerEnabled:simulationCustomerEnabled(env,u.origin),phase4DemoEnabled:demoEnabled(env,u.origin),bookingEventFeedEnabled:!!eventScope(env),singleServiceBuilderEnabled:env.SINGLE_SERVICE_BUILDER_ENABLED==='true',contract03PricingEnabled:env.INTEROP_CONTRACT03_PRICING_ENABLED==='true',contract03CheckoutEnabled:checkout03Enabled(env),contract03CancelEnabled:cancellationStagingEnabled(env,u.origin)&&simulationCustomerEnabled(env,u.origin),interopPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
  if(p.length===3&&p[1]==='catalog'&&method==='GET')return json(await catalog(env,p[2],u.searchParams.get('region')||'',u.searchParams));
  if(p.length===2&&p[1]==='recommendations'&&method==='GET')return json(await recommendations(env,u.searchParams.get('hotelId')||''));
  if(p.length===2&&p[1]==='quote'&&method==='POST')return json(await quote(env,await readJSON(req)));
- if(p.length===2&&p[1]==='book'&&method==='POST'){if(env.BOOKING_ENABLED!=='true'||env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');return json(await book(env,await readJSON(req)))}
+ if(p.length===2&&p[1]==='book'&&method==='POST'){if(!bookingReleaseAllowed(env,u.origin)||env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');return json(await book(env,await readJSON(req)))}
  if(p[1]==='orders'&&p[2]){
   let id=p[2];if(p.length===3&&method==='GET')return json(await getOrder(env,id,req));
   if(p.length===4&&p[3]==='details'&&method==='GET')return json(await details(env,id,req));
@@ -106,7 +107,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   if(p.length===3&&method==='PUT')return json(await updatePlan(env,p[2],req,await readJSON(req)));
   if(p.length===4&&p[3]==='analyze'&&method==='POST'){let pl=await authorizedPlan(env,p[2],req);return json(analyze(pl))}
   if(p.length===4&&p[3]==='quote'&&method==='POST'){let pl=await authorizedPlan(env,p[2],req);const eventFingerprint=await planEventFingerprint(env,pl.activities);const quoted=await quotePlan(env,pl);return json({...quoted,...(eventFingerprint?{eventFingerprint}:{})})}
-  if(p.length===4&&p[3]==='book'&&method==='POST'){if(env.BOOKING_ENABLED!=='true'||env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');let pl=await authorizedPlan(env,p[2],req);return json(await bookPlan(env,pl,await readJSON(req)))}
+  if(p.length===4&&p[3]==='book'&&method==='POST'){if(!bookingReleaseAllowed(env,u.origin)||env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');let pl=await authorizedPlan(env,p[2],req);return json(await bookPlan(env,pl,await readJSON(req)))}
   if(p.length===4&&p[3]==='sync'&&method==='POST'){let pl=await authorizedPlan(env,p[2],req);return json(await syncPlan(env,pl))}
  }
  // Flexible package preview: no provider mutation and no customer details.
@@ -124,7 +125,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
    if(p.length===4&&p[3]==='quote'&&method==='POST')return json(await quotePackageWithSwap(env,pack,await readJSON(req)));
    if(p.length===4&&p[3]==='alternatives'&&method==='POST')return json(await packageHotelAlternatives(env,pack,await readJSON(req)));
    if(p.length===4&&p[3]==='calendar'&&method==='POST')return json(await calendarPackageDay(env,pack,await readJSON(req)));
-   if(p.length===4&&p[3]==='book'&&method==='POST'){if(env.BOOKING_ENABLED!=='true'||env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');const input=await readJSON(req);if(input?.hotelSwap!==undefined)fail(409,'Booking paket dengan hotel pengganti belum diaktifkan');return json(await bookPackage(env,pack,input))}
+   if(p.length===4&&p[3]==='book'&&method==='POST'){if(!bookingReleaseAllowed(env,u.origin)||env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')fail(503,'Checkout provider dinonaktifkan sampai pengujian integrasi selesai');const input=await readJSON(req);if(input?.hotelSwap!==undefined)fail(409,'Booking paket dengan hotel pengganti belum diaktifkan');return json(await bookPackage(env,pack,input))}
   }
  }
  fail(404,'Endpoint tidak tersedia')

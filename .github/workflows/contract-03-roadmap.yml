@@ -30,6 +30,6 @@ jobs:
           import assert from 'node:assert/strict';
           for(const file of ['wrangler.jsonc','wrangler.phase3-staging.jsonc']){
            const c=JSON.parse(fs.readFileSync(file));
-           for(const vars of [c.vars,c.previews?.vars].filter(Boolean))for(const [k,v] of Object.entries(vars))if(/ENABLED$/.test(k)||k==='INTEROP_HOLDS'||k==='INTEROP_STAGING_APPROVED')assert.equal(v,'false',k);
+           for(const vars of [c.vars,c.previews?.vars].filter(Boolean))for(const [k,v] of Object.entries(vars))if(/ENABLED$/.test(k)||k==='INTEROP_HOLDS'||k==='INTEROP_STAGING_APPROVED'||k==='PRODUCTION_RELEASE_APPROVED')assert.equal(v,'false',k);
           }
           JS

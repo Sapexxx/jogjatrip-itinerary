@@ -1,0 +1,45 @@
+# FLAGS.md — JogjaTrip Contract 0.3
+Status: **NO-GO produksi**. Acceptance 7.4/7.5 ditunda atas keputusan pengguna untuk melanjutkan pengembangan; tidak dihitung sebagai PASS. Semua 18 flag eksplisit false pada produksi, preview dan staging kandidat. PR disusun bertumpuk 46–54; tidak ada merge/deployment dalam tahap 7.6–7.9. Versi Worker aktif tetap kandidat 7.4/7.5 sampai deployment terpisah disetujui.
+
+| Flag | Default | Syarat aktivasi | Pemilik | Rollback / verifikasi |
+|---|---|---|---|---|
+| BOOKING_ENABLED | false | PM release, 3 checker produksi read-only, token partner, E1–E6 staging dan seluruh gate; executor produksi harus tersedia dan diuji | Owner JogjaTrip + PM | false, cek health; hentikan order baru |
+| PRODUCTION_RELEASE_APPROVED | false | Bukti aktual 24 E2E, 3 independence, 24 jam, checker dan persetujuan owner+PM | Owner + PM | false; health productionReleaseReady=false |
+| INTEROP_HOLDS | false | Durable storage, checker, scope dan token | Owner | false; jurnal tidak dihapus |
+| INTEROP_PREPARE_ENABLED | false | HOLD gate, selection validation | Owner | false; jangan membuat key pengganti pada transaksi ambigu |
+| INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED | false | Prepare, capability pembayaran simulasi | Owner | false; pertahankan ledger |
+| INTEROP_STAGING_APPROVED | false | Izin eksplisit staging, inventaris sintetis dan secret khusus staging | Operator + PM | false setelah drain/recovery |
+| INTEROP_SIMULATION_EXECUTION_ENABLED | false | Staging approval, pinned origins, simulated payment | Operator | false; selesaikan status yang pending melalui prosedur operator |
+| INTEROP_SIMULATION_CUSTOMER_ENABLED | false | Execution, scoped approval HMAC | Operator | false; jangan mengulang checkout |
+| PHASE4_DEMO_ENABLED | false | Demo terisolasi tanpa transaksi nyata | Owner | false |
+| BOOKING_EVENT_ENABLED | false | Feed scope disetujui, event token terpisah, cursor/backoff diuji | Owner | false; simpan cursor |
+| INTEROP_CONTRACT03_PRICING_ENABLED | false | Harga aktual, consent setiap perubahan, fee/discount 0 | Owner | false setelah drain; jangan membuka legacy bypass |
+| INTEROP_CONTRACT03_CHECKOUT_ENABLED | false | Pricing, multi-line dan seluruh skenario staging | Owner | false setelah drain; pertahankan immutable intents |
+| INTEROP_CONTRACT03_CANCEL_ENABLED | false | Checkout + approved staging + policy/provider cancel proof | Owner/operator | false setelah pending cancellation ditangani |
+| INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED | false | Cancel gate, cron 2 menit, 30 menit, operator escalation | Operator | false; catat pending dan lanjutkan rekonsiliasi manual |
+| INTEROP_CONTRACT03_MAINTENANCE_ENABLED | false | Cancel gate, D1 migrations, GET terminal proof, safe lock | Operator | false; jangan curi lock atau ulang CONFIRM |
+| SINGLE_SERVICE_BUILDER_ENABLED | false | 7.6 UI regression dan PM rollout | Owner | false; legacy navigation saja, tidak memicu booking |
+| INTEROP_LOG_ENABLED | false | 0012 migration, retention, sanitization, audit validation | Owner | false; ekspor dulu, pertahankan log sesuai retensi |
+| INTEROP_MONITOR_ENABLED | false | Log gate, 4 unique staff tokens, pinned origins | Owner/staf | false; monitor bukan dependency transaksi |
+
+## Scope, credentials, and migration
+Staging Worker `jogjatrip-phase3-staging`, D1 `80b97a6c-12d6-4906-940f-09af6b9aa9a8`. Production Worker `jogjatrip-itinerary`, D1 `7fa5e947-232d-4cb1-b856-4b194fe16a5b`. Preview database terpisah; jangan memakai kredensial produksi.
+- Partner: HOTEL_PARTNER_TOKEN, TRANSPORT_PARTNER_TOKEN, WISATA_PARTNER_TOKEN (staging lama), WISATA_NEW_PARTNER_TOKEN (origin resmi produksi).
+- Staging approval: INTEROP_SIMULATION_OPERATOR_TOKEN. PAYMENT_MODE=simulated. Jangan salin token operator ke browser.
+- Event: BOOKING_EVENT_HOTEL_TOKEN, BOOKING_EVENT_TRANSPORT_TOKEN, BOOKING_EVENT_WISATA_TOKEN, BOOKING_EVENT_OPERATOR_TOKEN.
+- Log: INTEROP_LOG_READ_TOKEN (staf lokal), INTEROP_LOG_HOTEL_TOKEN, INTEROP_LOG_TRANSPORT_TOKEN, INTEROP_LOG_WISATA_TOKEN (backend-only). Semua token berbeda, tidak dicantumkan nilainya.
+- Migration 0012 interop_log hanya kandidat; belum diterapkan. Review dan backup sebelum deployment yang disetujui. Jangan memakai workflow PR #50 untuk versi 7.7+ tanpa review allowlist migrasi baru.
+- Current execution and cancellation are deliberately pinned to approved staging; setting BOOKING_ENABLED does not implement production executor. Legacy booking paths remain blocked under strict 0.3 pricing. Production remains NO-GO until a reviewed production-safe executor is implemented and tested.
+
+## Rollout (separate approval required)
+1. Finalize reviewed commits, verify 0.2/0.3 consumer compatibility in four systems, approvals and additive migration plan. Code deploy all flags off (separate owner permission).
+2. Provider owners activate payment/event/cancel only in their approved order; old and new production read-only checkers pass all three. No mutation checker in production. Preserve advertised 0.2 until dual consumers active.
+3. Activate event readers in staging and verify actual 24-hour observation (Workers p95 <= 5 min; measure Wisata actual lag). Confirm actual provider policy and log contract.
+4. Run actual E1–E6 x 4 (24) + E1 three providers with Trip disabled (3). Each evidence: unique correlationId, timestamp, screenshots, sanitized CSV/log, actual inventory/refund/replay. Never mark fixture or assumed PASS.
+5. Provider checkout add-ons activated first under their owners; verify evidence and review independent operation. JogjaTrip last, only after production executor and gates reviewed. Monitor and option B thereafter. Change advertised 0.3 last only with PM/owners.
+6. Validate manifest using `node cloudflare/tools/check-contract03-release.mjs` (from repo root), then independently verify evidence links, actual provider deployments, tokens, and approvals. Only owner can set PRODUCTION_RELEASE_APPROVED with PM permission. No script changes flags or deploys.
+
+## Rollback
+Freeze new checkout first (BOOKING_ENABLED=false, preparation and new session gates off). Never delete journal, ledger, cursor, refund keys, or D1. Record pending correlation IDs and drain known transactions with verified provider GET and explicitly authorized operator recovery; do not blindly repeat HOLD/CONFIRM/CANCEL. If cancel/maintenance must be disabled before drain, preserve cases for manual recovery. Then disable feature gates in reverse rollout order, preserving readable order/voucher status as far as possible. Verify health, logs, absence of new mutations and reconciliation backlog. Restore previous known-good Worker version only with owner approval; code rollback is not database rollback. No destructive migration rollback.
+
+Acceptance record is in cloudflare/docs/contract03-release-evidence.json. Deferred development is not production approval.
