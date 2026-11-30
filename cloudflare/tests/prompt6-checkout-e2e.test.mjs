@@ -33,7 +33,7 @@ async function fixture(t,{failure=null}={}){
   assert.ok(kind,'Unapproved provider origin');
   const headers=new Headers(init.headers);
   assert.equal(headers.get('Authorization'),'Bearer '+tokens[kind]);
-  assert.equal(init.redirect,'error');
+  assert.equal(init.redirect,'manual');
   if(init.method==='POST')trace.push({kind,path:u.pathname,method:init.method,key:headers.get('Idempotency-Key')});
   headers.set('Authorization','Bearer '+TOKEN);
   const accepted=()=>mocks[kind].fetcher(url,{...init,headers});
