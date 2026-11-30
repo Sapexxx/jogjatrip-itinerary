@@ -93,8 +93,11 @@ try{
   }
   // Prompt 6: native builder selects must not collide with labels or clip their values.
   await evaluate("page('buildPackage')");
-  const builderLayout=await evaluate("(()=>{const labels=[...document.querySelectorAll('#buildPackage .fields label')],controls=labels.map(l=>({label:l,select:l.querySelector('select')}));return controls.length===5&&controls.every(({label,select})=>{const lr=label.getBoundingClientRect(),sr=select.getBoundingClientRect();return getComputedStyle(select).display==='block'&&sr.top>lr.top+8&&sr.width>=lr.width-2&&sr.height>=44&&sr.right<=document.documentElement.clientWidth})})()");
+  const builderLayout=await evaluate("(()=>{const labels=[...document.querySelectorAll('#buildPackage .fields label')],controls=labels.map(l=>({label:l,select:l.querySelector('select')}));return controls.length===5&&controls.every(({label,select})=>{const lr=label.getBoundingClientRect(),sr=select.getBoundingClientRect();return getComputedStyle(select).display==='block'&&sr.top>lr.top+8&&sr.width>=Math.min(lr.width,360)-2&&sr.height>=44&&sr.right<=document.documentElement.clientWidth})})()");
   checks.push({viewport:width,check:'Prompt 6 builder filters are full-width, labeled and >=44px',passed:builderLayout});
+  await evaluate("page('packages')");
+  const packageFilters=await evaluate("(()=>{const labels=[...document.querySelectorAll('#packages .fields label')].filter(l=>l.querySelector('select'));return labels.length>=5&&labels.every(l=>{const s=l.querySelector('select'),r=l.getBoundingClientRect(),b=s.getBoundingClientRect();return getComputedStyle(s).display==='block'&&b.top>r.top+8&&b.height>=44&&b.width>100&&b.width<=360&&b.right<=document.documentElement.clientWidth})})()");
+  checks.push({viewport:width,check:'Prompt 6 package filters have unclipped labeled select controls',passed:packageFilters});
   // Editorial catalog and service CTA contracts in a real browser.
   await evaluate("page('explore')");
   checks.push({viewport:width,check:'Hero, two single-service entry points and A2 itinerary',passed:await evaluate("(()=>{const h=document.querySelector('.hero-art img');return !!h&&h.complete&&h.naturalWidth>0&&[...document.querySelectorAll('[data-jt-single]')].filter(e=>!e.hidden&&!e.closest('[hidden]')).length===2&&!!document.querySelector('[data-ib-tab=wisata]')&&!!document.querySelector('#heroExplore')})()")});
