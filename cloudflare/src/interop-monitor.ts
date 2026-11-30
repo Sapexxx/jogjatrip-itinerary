@@ -16,15 +16,16 @@ const timestamp=(v:unknown)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2
 const nonnegative=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 const nullable=(v:unknown,check:(x:unknown)=>boolean)=>v===null||check(v);
 const fail=()=>{throw Error('INVALID_LOG_PAGE')};
-export function parsePeerPage(input:unknown,correlationId:string,after:string|null,limit:number):LogPage{
+export function parsePeerPage(input:unknown,correlationId:string,after:string|null,limit:number,recorder?:System):LogPage{
  if(!input||typeof input!=='object'||Array.isArray(input))fail();
  const p=input as Record<string,any>;if(Object.keys(p).length!==3||!Array.isArray(p.logs)||p.logs.length>limit||typeof p.hasMore!=='boolean'||p.hasMore&&!p.logs.length||!nullable(p.nextCursor,safe))fail();
  let last=after??'';const logs:LogRow[]=[];
  for(const r of p.logs){
   if(!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).length!==fields.length||fields.some(k=>!Object.hasOwn(r,k))||!safe(r.log_id)||r.log_id<=last||r.correlation_id!==correlationId||!nullable(r.trace_id,x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x)&&!/^0+$/.test(x))||!nullable(r.event_id,safe)||!nullable(r.transaction_id,safe)||!nullable(r.request_id,x=>typeof x==='string'&&/^[A-Za-z0-9_-]{16,100}$/.test(x))||!systems.includes(r.source)||!systems.includes(r.target)||!['outbound','inbound'].includes(r.direction)||!ops.includes(r.operation)||!['0.2.0','0.3.0'].includes(r.contract_version)||!nullable(r.http_status,x=>nonnegative(x)&&Number(x)>=100&&Number(x)<=599)||!nullable(r.business_status,x=>typeof x==='string'&&/^[A-Za-z0-9_]{1,60}$/.test(x))||!nullable(r.latency_ms,nonnegative)||!nonnegative(r.retry_count)||!nullable(r.error_code,x=>typeof x==='string'&&/^[A-Z0-9_]{1,60}$/.test(x))||!nullable(r.receiver_action,x=>typeof x==='string'&&actions.includes(x))||!timestamp(r.created_at))fail();
+  if(recorder&&(r.direction==='outbound'?r.source:r.target)!==recorder)fail();
   for(const k of ['before_json','after_json']){if(r[k]!==null&&(typeof r[k]!=='object'||Array.isArray(r[k])||Object.keys(r[k]).some(key=>!Object.hasOwn(cleanState(r[k])??{},key))))fail()}
   // Never forward arbitrary provider messages, unknown business/error codes or arbitrary state objects.
-  logs.push({...r,transaction_id:typeof r.transaction_id==='string'&&/^(?:HOLD|HLD|STY|TRN|WIS|HTL|RT|TR|BK|H|W|T|JT)[-_:][A-Za-z0-9_.:-]{1,80}$/.test(r.transaction_id)?r.transaction_id:null,event_id:typeof r.event_id==='string'&&/^(hotel|transport|wisata):[0-9]{1,16}$/.test(r.event_id)?r.event_id:null,request_id:typeof r.request_id==='string'&&r.request_id.startsWith(correlationId+'-L')?r.request_id:null,business_status:statuses.has(r.business_status)?r.business_status:null,error_code:r.error_code===null?null:errors.has(r.error_code)?r.error_code:'UPSTREAM_HTTP_ERROR',before_json:cleanState(r.before_json),after_json:cleanState(r.after_json)} as LogRow);last=r.log_id;
+  logs.push({...r,transaction_id:typeof r.transaction_id==='string'&&/^(?:HOLD|HLD|STY|TRN|WIS|HTL|RT|TR|BK|H|W|T|JT)[-_:][A-Za-z0-9_.:-]{1,80}$/.test(r.transaction_id)?r.transaction_id:null,event_id:typeof r.event_id==='string'&&/^(hotel|transport|wisata):[0-9]{1,16}$/.test(r.event_id)?r.event_id:null,request_id:typeof r.request_id==='string'&&r.request_id.startsWith(correlationId+'-L')&&/-L[1-9]-(HOLD|CONF|REL|CANC|UNFULFILLED)$/.test(r.request_id)&&r.request_id.replace(/-L[1-9]-(HOLD|CONF|REL|CANC|UNFULFILLED)$/,'')===correlationId?r.request_id:null,business_status:statuses.has(r.business_status)?r.business_status:null,error_code:r.error_code===null?null:errors.has(r.error_code)?r.error_code:'UPSTREAM_HTTP_ERROR',before_json:cleanState(r.before_json),after_json:cleanState(r.after_json)} as LogRow);last=r.log_id;
  }
  if(p.nextCursor!==(logs.at(-1)?.log_id??null))fail();
  return {logs,nextCursor:p.nextCursor,hasMore:p.hasMore};
@@ -45,11 +46,19 @@ async function fetchPage(origin:string,token:string,q:URLSearchParams,fetcher:Fe
  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),8000);
  try{
   const r=await fetcher(origin+'/api/v1/interop/log?'+q.toString(),{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'manual',signal:ctrl.signal,cache:'no-store'});
-  if(!r.ok||!r.body||Number(r.headers.get('content-length')||0)>1024000)throw Error('PEER_UNAVAILABLE');
+  if(r.status!==200||!r.body||Number(r.headers.get('content-length')||0)>1024000)throw Error('PEER_UNAVAILABLE');
   const reader=r.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let text='',size=0;
   try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024000)throw Error('PEER_OVERSIZE');text+=decoder.decode(value,{stream:true})}text+=decoder.decode();return JSON.parse(text)}
   finally{void reader.cancel().catch(()=>{});reader.releaseLock()}
  }finally{clearTimeout(timeout);ctrl.abort()}
+}
+/** Derived local receipt health, not provider inventory or end-to-end proof. */
+export function receiptSyncState(peer:{configured?:boolean;status?:string;lastSuccess?:string|null;hasMore?:boolean},now=Date.now()){
+ if(!peer.configured)return 'not_configured';
+ if(peer.status==='unavailable')return 'failed';
+ if(peer.status!=='ok'||!peer.lastSuccess||!timestamp(peer.lastSuccess))return 'not_checked';
+ const age=now-Date.parse(peer.lastSuccess);if(age<0)return 'not_checked';
+ return peer.hasMore||age>5*60000?'lagging':'current';
 }
 async function eventHistory(env:WorkerEnv,scope:Scope){
  if(!eventScope(env))return {enabled:false,peers:{},events:[]};
@@ -59,7 +68,7 @@ async function eventHistory(env:WorkerEnv,scope:Scope){
   if(!stmt.all)continue;
   for(const row of (await stmt.all<{sequence:number;received_at:string;payload:string}>()).results)try{const e=JSON.parse(row.payload);if(e.eventId!==k+':'+row.sequence||!timestamp(e.occurredAt)||!timestamp(row.received_at))continue;events.push({eventId:e.eventId,provider:k,occurredAt:e.occurredAt,receivedAt:row.received_at,...(cleanState({reservationState:e.status,paymentState:e.paymentState})??{})})}catch{}
  }
- return {...m,events:events.sort((a,b)=>b.receivedAt.localeCompare(a.receivedAt))};
+ return {...m,peers:Object.fromEntries(Object.entries(m.peers).map(([k,v])=>[k,{...v,syncState:receiptSyncState(v)}])),events:events.sort((a,b)=>b.receivedAt.localeCompare(a.receivedAt))};
 }
 export async function handleInteropMonitor(env:WorkerEnv,req:Request,fetcher:Fetcher=(u,i)=>fetch(u,i)){
  const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'},u=new URL(req.url),scope=monitorScope(env,u.origin);
@@ -70,10 +79,10 @@ export async function handleInteropMonitor(env:WorkerEnv,req:Request,fetcher:Fet
  const selected=systems.filter(k=>system==='all'||k===system);
  const peers=Object.fromEntries(await Promise.all(selected.map(async k=>{
   try{
-   if(k==='itinerary')return [k,{status:'ok',...await readLogs(env.DB,{correlationId:c,after,limit})}];
+   if(k==='itinerary')return [k,{status:'ok',...parsePeerPage(await readLogs(env.DB,{correlationId:c,after,limit}),c,after,limit,k)}];
    const cfg=configured(env,scope,k);if(!cfg)return [k,{status:'not_configured',logs:[],nextCursor:null,hasMore:false}];
    const q=new URLSearchParams({correlationId:c,limit:String(limit)});if(after)q.set('after',after);
-   return [k,{status:'ok',...parsePeerPage(await fetchPage(cfg.origin,cfg.token,q,fetcher),c,after,limit)}];
+   return [k,{status:'ok',...parsePeerPage(await fetchPage(cfg.origin,cfg.token,q,fetcher),c,after,limit,k)}];
   }catch{return [k,{status:'unavailable',logs:[],nextCursor:null,hasMore:false}]}
  })));
  let sync:unknown=null;if(system==='all')try{sync=await eventHistory(env,scope)}catch{sync={enabled:false,peers:{},events:[],error:'SYNC_READ_UNAVAILABLE'}}
