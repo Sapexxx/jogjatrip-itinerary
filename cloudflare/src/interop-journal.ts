@@ -8,11 +8,13 @@ import {itemToOfferQuery} from './interop-adapter.ts';
 import type {HoldRequest,HoldCreated,HoldConfirmed,HoldReleased,SimulatedPayment} from './interop.ts';
 import {sha256,accessToken,hex,asDate,validTime} from './core.ts';
 
+import {correlationFor,lineRef,operationKey,validLineLimits} from './contract03-checkout.ts';
 export type JournalOperation='HOLD'|'CONFIRM'|'RELEASE';
 export type JournalState='IN_FLIGHT'|'SUCCEEDED'|'REJECTED'|'UNKNOWN';
 type Purpose='EXECUTE'|'RECONCILE';
 export type CheckoutIntent={
  customer:{name:string;phone:string;email?:string};consent:true;
+ contractVersion?:'0.3.0';
  /** Immutable explicit payment choice, only persisted after trusted server policy and capability validation. */
  paymentMode?:'simulated';
  /** Server-derived immutable package subsidy; providers retain gross quoted amounts. */
@@ -66,14 +68,16 @@ function normalizeItem(input:ServiceItem):ServiceItem{
  return {type:'transport',vehicleId:it.vehicleId,startDate:it.startDate,endDate:it.endDate,withDriver:it.withDriver,...schedule};
 }
 function normalizeIntent(input:CheckoutIntent):CheckoutIntent{
- demand(input&&input.consent===true,'CONSENT_REQUIRED');demand(input.customer&&input.source&&Array.isArray(input.items)&&input.items.length>=1&&input.items.length<=3);
+ demand(input&&input.consent===true,'CONSENT_REQUIRED');demand(input.contractVersion===undefined||input.contractVersion==='0.3.0');const multi=input.contractVersion==='0.3.0';
+ demand(input.customer&&input.source&&Array.isArray(input.items)&&input.items.length>=1&&input.items.length<=(multi?9:3));
  const customer={name:text(input.customer.name,100),phone:text(input.customer.phone,20),...(input.customer.email===undefined?{}:{email:text(input.customer.email,120)})};
  demand(customer.name.length>=2&&/^[0-9+\- ]{9,20}$/.test(customer.phone),'INVALID_CUSTOMER',400);
  demand(['cart','plan','package'].includes(input.source.kind));
  const source={kind:input.source.kind,...(input.source.id===undefined?{}:{id:text(input.source.id,128)})};
  demand(source.kind==='cart'||'id' in source);
  const items=input.items.map(x=>({item:normalizeItem(x.item),expectedTotal:int(x.expectedTotal)}));
- demand(new Set(items.map(x=>x.item.type)).size===items.length,'DUPLICATE_PROVIDER',409);
+ if(multi)demand(validLineLimits(items.map(x=>x.item))&&input.paymentMode==='simulated'&&(input.serviceFee??0)===0&&(input.packagePricing?.discount??0)===0,'CONTRACT03_POLICY_VIOLATION',409);
+ else demand(new Set(items.map(x=>x.item.type)).size===items.length,'DUPLICATE_PROVIDER',409);
  demand(input.paymentMode===undefined||input.paymentMode==='simulated');
  const fee=input.serviceFee;
  if(fee!==undefined){demand(source.kind==='plan'&&input.paymentMode==='simulated','SERVICE_FEE_NOT_ALLOWED',409);int(fee);demand(Number.isSafeInteger(items.reduce((n,x)=>n+x.expectedTotal,0)+fee),'SERVICE_FEE_INVALID',409)}
@@ -83,7 +87,7 @@ function normalizeIntent(input:CheckoutIntent):CheckoutIntent{
   const gross=int(pricing.gross),discount=int(pricing.discount),payable=int(pricing.payable);
   demand(gross===items.reduce((n,x)=>n+x.expectedTotal,0)&&discount<=gross&&payable===gross-discount,'PACKAGE_PRICE_MISMATCH',409);
  }
- return {customer,consent:true,source,items,...(input.paymentMode===undefined?{}:{paymentMode:input.paymentMode}),...(pricing===undefined?{}:{packagePricing:{gross:pricing.gross,discount:pricing.discount,payable:pricing.payable}}),...(fee===undefined?{}:{serviceFee:fee})};
+ return {customer,consent:true,source,items,...(multi?{contractVersion:'0.3.0' as const}:{}),...(input.paymentMode===undefined?{}:{paymentMode:input.paymentMode}),...(pricing===undefined?{}:{packagePricing:{gross:pricing.gross,discount:pricing.discount,payable:pricing.payable}}),...(fee===undefined?{}:{serviceFee:fee})};
 }
 function normalizeOffers(intent:CheckoutIntent,offers:readonly PreparedOffer[]|undefined):PreparedOffer[]{
  demand(Array.isArray(offers)&&offers.length===intent.items.length,'PREFLIGHT_REQUIRED',409);
@@ -94,7 +98,8 @@ function normalizeOffers(intent:CheckoutIntent,offers:readonly PreparedOffer[]|u
   return {provider:o.provider,entityType:o.entityType,resourceId:text(o.resourceId),offerId:text(o.offerId,400),quantity:int(o.quantity,1),period:{startDate:period.startDate,endDate:period.endDate},totalPrice:int(o.totalPrice),currency:'IDR',generatedAt:utc(o.generatedAt),...(o.expiresAt===undefined?{}:{expiresAt:utc(o.expiresAt)})};
  });
 }
-function rowCheckout(row:any):CheckoutRecord{return {orderId:row.order_id,externalRef:row.order_id,mode:row.execution_mode,intent:JSON.parse(row.intent_json),offers:JSON.parse(row.offers_json),createdAt:row.created_at}}
+function rowCheckout(row:any):CheckoutRecord{const intent:CheckoutIntent=JSON.parse(row.intent_json);return {orderId:row.order_id,externalRef:intent.contractVersion==='0.3.0'?correlationFor(row.order_id):row.order_id,mode:row.execution_mode,intent,offers:JSON.parse(row.offers_json),createdAt:row.created_at}}
+export function checkoutLineRef(c:CheckoutRecord,index:number){return c.intent.contractVersion==='0.3.0'?lineRef(c.externalRef,index):c.externalRef}
 function rowOperation(row:any):JournalRecord{return {orderId:row.order_id,itemIndex:row.item_index,provider:row.provider,operation:row.operation,idempotencyKey:row.idempotency_key,requestHash:row.request_hash,holdId:row.hold_id,state:row.state,result:row.result_json?JSON.parse(row.result_json):null,errorCode:row.error_code,httpStatus:row.http_status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at}}
 const changed=(r:{meta?:{changes?:number}})=>r.meta?.changes===1;
 const unresolved="state IN ('IN_FLIGHT','UNKNOWN')";
@@ -174,9 +179,9 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
  async function operationRequest(proof:LockProof,index:number,operation:JournalOperation){
   await requireLock(proof);int(index);demand(opNames.has(operation));
   const row=await read(proof.orderId);demand(row,'NOT_FOUND',404);const c=rowCheckout(row),offer=c.offers[index];demand(offer,'INVALID_ITEM');
-  const key='JT_'+await sha256(c.orderId+':'+index+':'+operation);
+  const key=c.intent.contractVersion==='0.3.0'?operationKey(c.externalRef,index,operation):'JT_'+await sha256(c.orderId+':'+index+':'+operation);
   let holdId:string|null=null,body:HoldRequest|undefined;
-  if(operation==='HOLD')body={offerId:offer.offerId,quantity:offer.quantity,customer:c.intent.customer,externalRef:c.externalRef,consent:true};
+  if(operation==='HOLD')body={offerId:offer.offerId,quantity:offer.quantity,customer:c.intent.customer,externalRef:checkoutLineRef(c,index),consent:true};
   else{
    const h=await readOp(c.orderId,index,'HOLD');demand(h?.state==='SUCCEEDED'&&h.hold_id,'HOLD_NOT_RECORDED',409);holdId=h.hold_id;
   }
@@ -214,9 +219,9 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   const holdId=text(input.holdId,100);demand(/^[A-Za-z0-9_-]{1,100}$/.test(holdId));
   if(op.operation==='HOLD'){
    const offer=checkout.offers[op.itemIndex];
-   demand(input.offerId===offer.offerId&&input.externalRef===checkout.externalRef&&input.reservationState==='awaiting_payment'&&input.currency==='IDR'&&payment.has(input.paymentState));
+   demand(input.offerId===offer.offerId&&input.externalRef===checkoutLineRef(checkout,op.itemIndex)&&input.reservationState==='awaiting_payment'&&input.currency==='IDR'&&payment.has(input.paymentState));
    // Preserve a changed price truthfully for I4 to compare and release; never hide a successful hold.
-   return {holdId,offerId:offer.offerId,externalRef:checkout.externalRef,reservationState:'awaiting_payment',paymentState:input.paymentState,totalPrice:int(input.totalPrice),currency:'IDR',expiresAt:utc(input.expiresAt)};
+   return {holdId,offerId:offer.offerId,externalRef:checkoutLineRef(checkout,op.itemIndex),reservationState:'awaiting_payment',paymentState:input.paymentState,totalPrice:int(input.totalPrice),currency:'IDR',expiresAt:utc(input.expiresAt)};
   }
   demand(holdId===op.holdId);
   if(op.operation==='CONFIRM'){

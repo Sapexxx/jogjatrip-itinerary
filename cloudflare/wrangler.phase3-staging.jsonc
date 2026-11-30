@@ -36,7 +36,8 @@
     "PHASE4_DEMO_ENABLED": "false",
     "BOOKING_EVENT_ENABLED": "false",
     "BOOKING_EVENT_SCOPE": "staging",
-    "INTEROP_CONTRACT03_PRICING_ENABLED": "false"
+    "INTEROP_CONTRACT03_PRICING_ENABLED": "false",
+    "INTEROP_CONTRACT03_CHECKOUT_ENABLED": "false"
   },
   "triggers": {
     "crons": [

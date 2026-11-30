@@ -5,7 +5,7 @@
  */
 import {InteropError,createInteropClient} from './interop.ts';
 import type {HoldCreated} from './interop.ts';
-import {createInteropJournal} from './interop-journal.ts';
+import {createInteropJournal,checkoutLineRef} from './interop-journal.ts';
 import type {ProviderKind} from './types.ts';
 
 type Journal=ReturnType<typeof createInteropJournal>;
@@ -31,7 +31,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
   const c=clients[provider];if(!c)throw Error('Missing trusted provider client '+provider);
   return c;
  };
- async function paymentReady(providers:ProviderKind[]){try{for(const p of providers){const c=client(p);if(!c.capabilities||!c.confirmSimulated)return false;const cap=await c.capabilities();if((cap.contract!=='0.2.0'&&cap.contract!=='0.3.0')||cap.holdTtlMinutes!==15||cap.paymentSupported!==true||cap.paymentMode!=='simulated'||cap.durableStorage!==true||cap.holds!==true)return false;}return true;}catch{return false;}}
+ async function paymentReady(providers:ProviderKind[]){try{for(const p of new Set(providers)){const c=client(p);if(!c.capabilities||!c.confirmSimulated)return false;const cap=await c.capabilities();if((cap.contract!=='0.2.0'&&cap.contract!=='0.3.0')||cap.holdTtlMinutes!==15||cap.paymentSupported!==true||cap.paymentMode!=='simulated'||cap.durableStorage!==true||cap.holds!==true)return false;}return true;}catch{return false;}}
  const result=(orderId:string,status:SagaStatus,reason:string,completed:number,total:number):SagaResult=>({orderId,status,reason,completed,total});
  const expiryOk=(hold:HoldCreated)=>Number.isFinite(Date.parse(hold.expiresAt))&&Date.parse(hold.expiresAt)>now()+minimum;
  async function releaseSaved(proof:Awaited<ReturnType<Journal['claimLock']>>,holds:{index:number;provider:ProviderKind;holdId:string}[]){
@@ -166,7 +166,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
     try{
      const snapshot=await client(op.provider).getHold(op.holdId);
      const offer=view.checkout.offers[op.itemIndex];
-     if(snapshot.holdId!==op.holdId||snapshot.externalRef!==view.checkout.externalRef||snapshot.offerId!==offer.offerId||snapshot.currency!=='IDR'||snapshot.totalPrice!==offer.totalPrice)continue;
+     if(snapshot.holdId!==op.holdId||snapshot.externalRef!==checkoutLineRef(view.checkout,op.itemIndex)||snapshot.offerId!==offer.offerId||snapshot.currency!=='IDR'||snapshot.totalPrice!==offer.totalPrice)continue;
      if(op.operation==='CONFIRM'&&snapshot.reservationState==='reserved'&&snapshot.voucher&&snapshot.paymentState!==undefined){
       if(request.confirmPayment&&(snapshot.paymentState!=='paid'||snapshot.payment?.reference!==request.confirmPayment.reference))continue;
       await journal.recordOutcome(proof,op.itemIndex,'CONFIRM',request.operation.revision,

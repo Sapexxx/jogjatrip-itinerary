@@ -11,6 +11,7 @@ import {getVerifiedCurated} from './curated-catalog.ts';
 import {quotePackageWithSwap} from './package-swap.ts';
 import {validTime} from './core.ts';
 import {assertApprovedPrices,sameApprovedPrices,validApprovedPrices} from './contract03-pricing.ts';
+import {checkout03Enabled,validLineLimits} from './contract03-checkout.ts';
 type Fetcher=(url:string,init:RequestInit)=>Promise<Response>;
 const require=(v:unknown,code:string,status=409)=>{if(!v)throw new JournalError(code,status)};
 function material(it:any){
@@ -19,10 +20,11 @@ function material(it:any){
  if(it?.type==='transport')return [it.type,it.vehicleId,it.startDate,it.endDate,it.withDriver,it.plannedStartTime,it.plannedEndTime];
  throw new JournalError('UNSUPPORTED_PACKAGE_COMPONENT',409);
 }
-export function validatePackageApproval(q:any,input:any,strictPricing=false){
- require(q?.available===true&&Array.isArray(q.items)&&q.items.length>=2&&q.items.length<=3,'PACKAGE_NOT_PAYABLE');
+export function validatePackageApproval(q:any,input:any,strictPricing=false,multi=false){
+ require(q?.available===true&&Array.isArray(q.items)&&q.items.length>=2&&q.items.length<=(multi?9:3),'PACKAGE_NOT_PAYABLE');
  require(q.items.every(r=>r.available===true&&r.item&&Number.isSafeInteger(r.amount)&&r.amount>=0&&r.item.plannedStartTime&&validTime(r.item.plannedStartTime,r.item.plannedEndTime)),'PACKAGE_COMPONENT_NOT_VERIFIED');
- require(new Set(q.items.map(r=>r.item.type)).size===q.items.length,'DUPLICATE_PROVIDER');
+ if(multi)require(validLineLimits(q.items.map(r=>r.item))&&new Set(q.items.map(r=>r.item.type)).size>=2,'INVALID_LINE_LIMITS');
+ else require(new Set(q.items.map(r=>r.item.type)).size===q.items.length,'DUPLICATE_PROVIDER');
  const items:ServiceItem[]=q.items.map(r=>r.item),gross=q.items.reduce((n,r)=>n+r.amount,0),discount=q.pricing?.bundleDiscount,payable=q.pricing?.total;
  require(Number.isSafeInteger(gross)&&Number.isSafeInteger(discount)&&discount>=0&&discount<=gross&&payable===gross-discount,'PACKAGE_PRICE_MISMATCH');
  require(Array.isArray(input.approvedItems)&&JSON.stringify(input.approvedItems.map(material))===JSON.stringify(items.map(material)),'PACKAGE_APPROVAL_CHANGED');
@@ -39,22 +41,22 @@ export async function prepareSimulatedPackage(env:WorkerEnv,id:string,input:any,
  return quotePackageWithSwap(env,pack,input.selection);
 }){
  require(input&&Object.keys(input).every(k=>['key','accessToken','consent','approvedTotal','approvedDiscount','approvedItems','approvedPrices','customer','selection'].includes(k))&&input.consent===true&&/^[A-Za-z0-9_-]{16,100}$/.test(input.key)&&/^[a-f0-9]{64}$/.test(input.accessToken)&&input.customer,'INVALID_PACKAGE_APPROVAL',400);
- const strictPricing=env.INTEROP_CONTRACT03_PRICING_ENABLED==='true';
+ const strictPricing=env.INTEROP_CONTRACT03_PRICING_ENABLED==='true',multi=checkout03Enabled(env);
  const journal=createInteropJournal(env.DB);
  let prior;
  try{prior=await journal.lookupCheckoutByKey(input.key,input.accessToken)}catch(e){if(!(e instanceof JournalError&&e.status===404))throw e}
  if(prior){
-  require(prior.intent.source.kind==='package'&&prior.intent.source.id===id&&prior.intent.paymentMode==='simulated'&&prior.intent.packagePricing?.payable===input.approvedTotal&&prior.intent.packagePricing?.discount===input.approvedDiscount&&Array.isArray(input.approvedItems)&&JSON.stringify(input.approvedItems.map(material))===JSON.stringify(prior.intent.items.map(i=>material(i.item)))&&(!strictPricing||sameApprovedPrices(input.approvedPrices,prior.intent.items.map(i=>i.expectedTotal)))&&['name','phone','email'].every(k=>prior.intent.customer[k]===input.customer[k]),'IDEMPOTENCY_CONFLICT');
+  require((prior.intent.contractVersion==='0.3.0')===multi&&prior.intent.source.kind==='package'&&prior.intent.source.id===id&&prior.intent.paymentMode==='simulated'&&prior.intent.packagePricing?.payable===input.approvedTotal&&prior.intent.packagePricing?.discount===input.approvedDiscount&&Array.isArray(input.approvedItems)&&JSON.stringify(input.approvedItems.map(material))===JSON.stringify(prior.intent.items.map(i=>material(i.item)))&&(!strictPricing||sameApprovedPrices(input.approvedPrices,prior.intent.items.map(i=>i.expectedTotal)))&&['name','phone','email'].every(k=>prior.intent.customer[k]===input.customer[k]),'IDEMPOTENCY_CONFLICT');
   require((await journal.readJournal(prior.orderId,input.accessToken)).operations.length===0,'CHECKOUT_ALREADY_STARTED');
   return {orderId:prior.orderId,created:false,state:'NOT_STARTED',bookingPerformed:false};
  }
- const q=await quoteFor(),approval=validatePackageApproval(q,input,strictPricing);
+ const q=await quoteFor(),approval=validatePackageApproval(q,input,strictPricing,multi);
  const preflight=await createProviderAdapter(env,fetcher,policy).prepareCheckout({items:approval.items,requestedMode:'CONTRACT_0_2'});
  require(preflight.preflightComplete&&preflight.decision.mode==='CONTRACT_0_2'&&preflight.decision.capabilities.every(c=>c.capabilities?.paymentSupported===true&&c.capabilities.paymentMode==='simulated'&&c.capabilities.holdTtlMinutes===15),'PREFLIGHT_NOT_VERIFIED');
  for(const c of preflight.decision.capabilities)for(const field of c.capabilities?.requiredCustomerFields??['name','phone'])require(typeof input.customer[field]==='string'&&input.customer[field].trim(),'REQUIRED_CUSTOMER_FIELD_MISSING',400);
  const offers:PreparedOffer[]=preflight.offers.map((o,i)=>{if(!o.ok||(!strictPricing&&o.offer.totalPrice!==q.items[i].amount))throw new JournalError('PRICE_CHANGED',409);return o.offer});
  if(strictPricing)assertApprovedPrices(input.approvedPrices,offers.map(o=>o.totalPrice));
  const {gross,discount,payable}=approval;
- const saved=await journal.reserveCheckout(input.key,input.accessToken,{source:{kind:'package',id},customer:input.customer,consent:true,paymentMode:'simulated',packagePricing:{gross,discount,payable},items:approval.items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice}))},offers);
+ const saved=await journal.reserveCheckout(input.key,input.accessToken,{source:{kind:'package',id},customer:input.customer,consent:true,paymentMode:'simulated',...(multi?{contractVersion:'0.3.0' as const}:{}),packagePricing:{gross,discount,payable},items:approval.items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice}))},offers);
  return {orderId:saved.checkout.orderId,created:saved.created,state:'NOT_STARTED',bookingPerformed:false};
 }

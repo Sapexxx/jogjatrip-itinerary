@@ -6,6 +6,7 @@
 import {authorizedPlan,claimPlan,releasePlan} from './db.ts';
 import {bookable,simulationServiceFee} from './plans.ts';
 import {assertApprovedPrices,sameApprovedPrices,validApprovedPrices} from './contract03-pricing.ts';
+import {checkout03Enabled,validLineLimits} from './contract03-checkout.ts';
 import {createProviderAdapter} from './interop-adapter.ts';
 import type {AdapterPolicy,PreparedOffer} from './interop-adapter.ts';
 import {createInteropJournal,JournalError} from './interop-journal.ts';
@@ -55,7 +56,8 @@ export function createInteropPlanPreparation(
    if(!input||typeof input.key!=='string'||typeof input.accessToken!=='string'||!keyPattern.test(input.key)||!tokenPattern.test(input.accessToken)||
       input.consent!==true||!Number.isSafeInteger(input.approvedTotal)||input.approvedTotal<0||!input.customer||typeof input.customer!=='object')
     throw new PreparationError('INVALID_CHECKOUT_INPUT',400);
-   const strictPricing=env.INTEROP_CONTRACT03_PRICING_ENABLED==='true';
+   const strictPricing=env.INTEROP_CONTRACT03_PRICING_ENABLED==='true',multi=checkout03Enabled(env);
+   if(multi&&input.paymentMode!=='simulated')throw new PreparationError('PAYMENT_MODE_NOT_ALLOWED',409);
    if(input.paymentMode!==undefined&&(input.paymentMode!=='simulated'||options.allowSimulatedPaymentPreparation!==true))throw new PreparationError('PAYMENT_MODE_NOT_ALLOWED',409);
    // Original key/token lets the owner recover an ID after a lost HTTP response,
    // without repeating preflight or creating a second logical order.
@@ -70,7 +72,7 @@ export function createInteropPlanPreparation(
     const original=prior.intent.customer;
     if(prior.intent.source.kind!=='plan'||prior.intent.source.id!==planId)
      throw new PreparationError('SOURCE_CONFLICT',409);
-    if(prior.intent.paymentMode!==input.paymentMode||original.name!==input.customer.name||original.phone!==input.customer.phone||
+    if((prior.intent.contractVersion==='0.3.0')!==multi||prior.intent.paymentMode!==input.paymentMode||original.name!==input.customer.name||original.phone!==input.customer.phone||
        (original.email??undefined)!==(input.customer.email??undefined)||
        prior.intent.items.reduce((sum,i)=>sum+i.expectedTotal,0)+(prior.intent.serviceFee??0)!==input.approvedTotal||
        (strictPricing&&!sameApprovedPrices(input.approvedPrices,prior.intent.items.map(i=>i.expectedTotal))))
@@ -92,11 +94,12 @@ export function createInteropPlanPreparation(
     const plan=await authorizedPlan(env,planId,request);
     if(plan.orderLock!==lock)throw new PreparationError('PLAN_LOCK_CONFLICT',409);
     const selected=bookable(plan);
-    if(selected.length>3)throw new PreparationError('TOO_MANY_PROVIDERS',409);
+    if(selected.length>(multi?9:3))throw new PreparationError('TOO_MANY_PROVIDERS',409);
     const items:ServiceItem[]=selected.map((idx:number)=>plan.activities[idx].sourceItem as ServiceItem);
     matchSelection(input.approvedItems,items);
     if(strictPricing&&(!input.approvedItems||!validApprovedPrices(input.approvedPrices,items.length)||input.approvedPrices.reduce((s,p)=>s+p,0)!==input.approvedTotal))throw new PreparationError('INVALID_LINE_PRICE_APPROVAL',400);
-    if(new Set(items.map(item=>item.type)).size!==items.length)
+    if(multi&&!validLineLimits(items))throw new PreparationError('INVALID_LINE_LIMITS',409);
+    if(!multi&&new Set(items.map(item=>item.type)).size!==items.length)
      throw new PreparationError('DUPLICATE_PROVIDER',409);
     const adapter=createProviderAdapter(env,fetcher,trustedPolicy);
     const preflight=await adapter.prepareCheckout({items,requestedMode:'CONTRACT_0_2'});
@@ -123,7 +126,7 @@ export function createInteropPlanPreparation(
     if(!Number.isSafeInteger(actualTotal)||actualTotal!==input.approvedTotal)
      throw new PreparationError('PRICE_CHANGED',409);
     const intent:CheckoutIntent={
-     source:{kind:'plan',id:planId},customer:input.customer,consent:true,...(input.paymentMode==='simulated'?{paymentMode:'simulated' as const}:{}),
+     source:{kind:'plan',id:planId},customer:input.customer,consent:true,...(multi?{contractVersion:'0.3.0' as const}:{}),...(input.paymentMode==='simulated'?{paymentMode:'simulated' as const}:{}),
      ...(fee?{serviceFee:fee}:{}),items:items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice}))
     };
     // A lost D1 acknowledgement cannot prove the INSERT did not commit.

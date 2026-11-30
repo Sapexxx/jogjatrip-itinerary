@@ -213,3 +213,41 @@ test('I3 D1: constraints reject invalid operations and orphan locks',async t=>{
  const {checkout:c}=await f.j.reserveCheckout(KEY,TOKEN_A,mkIntent(),[offer()]);
  await assert.rejects(f.db.prepare("INSERT INTO jt_order_locks(order_id,fence) VALUES(?,?)").bind(c.orderId,-1).run());
 });
+
+test('0.3 nine lines have stable unique externalRef and operation keys, one shared payment reference, legacy unchanged',async t=>{
+ const f=await fixture(t),items=[
+  ...[1,2,3].map(i=>({type:'hotel',hotelId:'H-'+i,roomId:'R-'+i,checkIn:'2026-12-12',checkOut:'2026-12-14',guests:2})),
+  ...[1,2,3].map(i=>({...baseItem,vehicleId:'V-'+i})),
+  ...[1,2,3].map(i=>({type:'wisata',destinationId:i,visitDate:'2026-12-13',quantity:1,tier:'base'}))
+ ];
+ const intent={...mkIntent(items.map(item=>({item,expectedTotal:10000}))),contractVersion:'0.3.0',paymentMode:'simulated'};
+ const {c,lock}=await start(f,intent,items.map(offer));
+ assert.match(c.externalRef,/^TRP-[a-f0-9]{32}$/);
+ const keys=[],refs=[];
+ for(let i=0;i<9;i++){
+  const op=await f.j.beginOperation(lock,i,'HOLD');const req=await f.j.getOperationRequest(lock,i,'HOLD');
+  assert.equal(req.body.externalRef,c.externalRef+'-L'+(i+1));assert.equal(req.idempotencyKey,req.body.externalRef+'-HOLD');
+  keys.push(req.idempotencyKey);refs.push(req.body.externalRef);
+  await f.j.recordOutcome(lock,i,'HOLD',op.operation.revision,{state:'SUCCEEDED',result:held(c,'H-'+i,i,{externalRef:req.body.externalRef})});
+ }
+ for(let i=0;i<9;i++){
+  const op=await f.j.beginOperation(lock,i,'CONFIRM');const req=await f.j.getOperationRequest(lock,i,'CONFIRM');
+  assert.equal(req.idempotencyKey,refs[i]+'-CONF');assert.equal(req.confirmPayment.reference,'PAY-'+c.externalRef);assert.equal(req.confirmPayment.amount,10000);
+  keys.push(req.idempotencyKey);
+  await f.j.recordOutcome(lock,i,'CONFIRM',op.operation.revision,{state:'SUCCEEDED',result:{holdId:'H-'+i,reservationState:'reserved',paymentState:'paid',voucher:{code:'V-'+i,note:'fixture'},payment:{method:'simulated',reference:req.confirmPayment.reference,paidAt:'2026-12-01T03:00:00Z'}}});
+ }
+ assert.equal(new Set(keys).size,18);assert.equal(new Set(refs).size,9);
+ await f.j.releaseLock(lock);const view=await f.j.readJournal(c.orderId,TOKEN_A);assert.equal(view.operations.length,18);
+ const replay=await f.make().reserveCheckout(KEY,TOKEN_A,intent);assert.equal(replay.checkout.externalRef,c.externalRef);assert.equal(replay.created,false);
+});
+test('0.3 rejects row overflow, fee, discount, and non-simulated intent before D1 insert',async t=>{
+ const f=await fixture(t),hotel={type:'hotel',hotelId:'H1',roomId:'R1',checkIn:'2026-12-12',checkOut:'2026-12-14',guests:2};
+ for(const items of [Array.from({length:4},(_,i)=>({...hotel,roomId:'R'+i})),Array.from({length:4},(_,i)=>({...baseItem,vehicleId:'V'+i})),Array.from({length:10},(_,i)=>({type:'wisata',destinationId:i+1,visitDate:'2026-12-13',quantity:1,tier:'base'}))]){
+  const intent={...mkIntent(items.map(item=>({item,expectedTotal:10000}))),contractVersion:'0.3.0',paymentMode:'simulated'};
+  await assert.rejects(f.j.reserveCheckout(KEY,TOKEN_A,intent,items.map(offer)));
+ }
+ const one={...mkIntent(),contractVersion:'0.3.0',paymentMode:'simulated'};
+ for(const bad of [{...one,serviceFee:1},{...one,paymentMode:undefined},{...one,source:{kind:'package',id:'custom'},packagePricing:{gross:10000,discount:1,payable:9999}}])
+  await assert.rejects(f.j.reserveCheckout(KEY,TOKEN_A,bad,[offer()]));
+ assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM jt_checkout_requests').first()).n,0);
+});

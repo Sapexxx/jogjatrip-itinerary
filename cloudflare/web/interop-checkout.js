@@ -17,10 +17,12 @@ function canonical(v){
 }
 function inspect({scope,items,quote}){
  if(!/^(cart|plan:[A-Za-z0-9_-]{1,128})$/.test(scope||''))return 'Simpan itinerary terlebih dahulu sebelum menyiapkan referensi.';
- if(!Array.isArray(items)||!items.length||items.length>3)return 'Contract 0.2 memerlukan 1–3 pilihan provider yang berbeda.';
+ const multi=root.JTContract03CheckoutEnabled===true;
+ if(!Array.isArray(items)||!items.length||items.length>(multi?9:3))return multi?'Maksimal sembilan layanan per checkout.':'Contract 0.2 memerlukan 1–3 pilihan provider yang berbeda.';
  const allowed=new Set(['hotel','wisata','transport']);
- if(items.some(x=>!x||!allowed.has(x.type))||new Set(items.map(x=>x.type)).size!==items.length)
-  return 'Satu provider hanya boleh muncul satu kali; perbaiki pilihan terlebih dahulu.';
+ if(items.some(x=>!x||!allowed.has(x.type))||(!multi&&new Set(items.map(x=>x.type)).size!==items.length))
+  return 'Pilihan provider tidak valid; perbaiki pilihan terlebih dahulu.';
+ if(multi&&['hotel','transport'].some(k=>items.filter(i=>i.type===k).length>3))return 'Maksimal tiga kamar dan tiga kendaraan per checkout.';
  if(!quote||!Number.isSafeInteger(quote.total)||quote.total<0||quote.available===false||
     !Array.isArray(quote.items)||quote.items.length<items.length)
   return 'Periksa harga dan stok untuk pilihan terbaru terlebih dahulu.';

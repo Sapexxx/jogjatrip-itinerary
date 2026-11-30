@@ -6,9 +6,10 @@ import {createInteropClient,InteropError} from './interop.ts';
 import type {Capabilities,CanonicalOffer,InteropEntity,OfferQuery} from './interop.ts';
 import type {ProviderKind,ServiceItem,WorkerEnv} from './types.ts';
 import {validateItem} from './core.ts';
+import {checkout03Enabled,validLineLimits} from './contract03-checkout.ts';
 
 type Fetcher=(url:string,init:RequestInit)=>Promise<Response>;
-type Config=Pick<WorkerEnv,'HOTEL_API_URL'|'WISATA_API_URL'|'TRANSPORT_API_URL'|'HOTEL_PARTNER_TOKEN'|'WISATA_PARTNER_TOKEN'|'WISATA_NEW_PARTNER_TOKEN'|'TRANSPORT_PARTNER_TOKEN'|'BOOKING_ENABLED'|'INTEROP_HOLDS'>;
+type Config=Pick<WorkerEnv,'HOTEL_API_URL'|'WISATA_API_URL'|'TRANSPORT_API_URL'|'HOTEL_PARTNER_TOKEN'|'WISATA_PARTNER_TOKEN'|'WISATA_NEW_PARTNER_TOKEN'|'TRANSPORT_PARTNER_TOKEN'|'BOOKING_ENABLED'|'INTEROP_HOLDS'|'INTEROP_CONTRACT03_CHECKOUT_ENABLED'|'INTEROP_CONTRACT03_PRICING_ENABLED'>;
 const bindings={
  hotel:{url:'HOTEL_API_URL',token:'HOTEL_PARTNER_TOKEN',entity:'lodging'},
  wisata:{url:'WISATA_API_URL',token:'WISATA_PARTNER_TOKEN',entity:'tourist_attraction'},
@@ -80,8 +81,8 @@ export function itemToOfferQuery(input:ServiceItem):ItemQuery{
  if(item.type==='wisata')return {provider:'wisata',entityType:'tourist_attraction',query:{startDate:item.visitDate,quantity:item.quantity,limit:20}};
  return {provider:'transport',entityType:'vehicle_rental',query:{startDate:item.startDate,endDate:item.endDate,quantity:1,limit:20,withDriver:item.withDriver}};
 }
-function snapshotItems(input:readonly ServiceItem[]):ServiceItem[]{
- if(!Array.isArray(input)||input.length===0||input.length>5)throw Error('invalid items');
+function snapshotItems(input:readonly ServiceItem[],multi=false):ServiceItem[]{
+ if(!Array.isArray(input)||input.length===0||input.length>(multi?9:5))throw Error('invalid items');
  return input.map(validatedItem);
 }
 function failure(provider:ProviderKind,reason:CapabilityReason,capabilities?:Capabilities,httpStatus?:number):CapabilityResult{
@@ -89,7 +90,7 @@ function failure(provider:ProviderKind,reason:CapabilityReason,capabilities?:Cap
 }
 export function createProviderAdapter(env:Config,fetcher:Fetcher,policy:AdapterPolicy={}){
  // Snapshot scalar configuration and trusted policy once; no runtime config mutation.
- const config={...env},opts={...policy};
+ const config={...env},opts={...policy},multi=checkout03Enabled(config);
  const enabled=config.INTEROP_HOLDS==='true',bookingEnabled=config.BOOKING_ENABLED==='true';
  const client=(kind:ProviderKind)=>createInteropClient({
   provider:kind,baseUrl:config[bindings[kind].url]!,token:(kind==='wisata'?wisataToken(config):config[bindings[kind].token])!,
@@ -125,21 +126,22 @@ export function createProviderAdapter(env:Config,fetcher:Fetcher,policy:AdapterP
   // This is only a pre-mutation selector; recovery is a separate I3/I4 path.
   if(request?.mutationStarted!==undefined&&request.mutationStarted!==false)return decision('BLOCKED','MUTATION_ALREADY_STARTED');
   let items:ServiceItem[];
-  try{items=snapshotItems(request?.items)}catch{return decision('BLOCKED','INVALID_ITEMS')}
+  try{items=snapshotItems(request?.items,multi)}catch{return decision('BLOCKED','INVALID_ITEMS')}
   const required=[...new Set(items.map(x=>x.type))];
   if(request.requestedMode==='LEGACY'){
-   if(opts.allowLegacy!==true)return decision('BLOCKED','LEGACY_NOT_ALLOWED');
+   if(multi||opts.allowLegacy!==true)return decision('BLOCKED','LEGACY_NOT_ALLOWED');
    if(!required.every(legacyConfigured))return decision('BLOCKED','LEGACY_NOT_CONFIGURED');
    return decision('LEGACY','LEGACY_EXPLICIT'); // configuration only; not a health or availability claim
   }
   if(request.requestedMode!=='CONTRACT_0_2')return decision('BLOCKED','INVALID_ITEMS');
   if(!enabled)return decision('BLOCKED','FEATURE_DISABLED');
   // Shared externalRef can currently conflict per provider. No silent truncation or split.
-  if(required.length!==items.length)return decision('BLOCKED','DUPLICATE_PROVIDER');
+  if(multi&&!validLineLimits(items))return decision('BLOCKED','INVALID_ITEMS');
+  if(!multi&&required.length!==items.length)return decision('BLOCKED','DUPLICATE_PROVIDER');
   const caps=await Promise.all(required.map(async kind=>{
    const c=await detect(kind);
-   const item=items.find(i=>i.type===kind)!;
-   if(c.eligible&&c.capabilities&&itemToOfferQuery(item).query.quantity!>c.capabilities.maxQuantity)
+   const selected=items.filter(i=>i.type===kind);
+   if(c.eligible&&c.capabilities&&selected.some(item=>itemToOfferQuery(item).query.quantity!>c.capabilities!.maxQuantity))
     return failure(kind,'QUANTITY_UNSUPPORTED',c.capabilities);
    return c;
   }));
@@ -180,7 +182,7 @@ export function createProviderAdapter(env:Config,fetcher:Fetcher,policy:AdapterP
  async function prepareCheckout(request:PreflightRequest):Promise<PreparedCheckout>{
   // Copy before any await; a mutable caller object cannot change choices mid-preflight.
   let items:ServiceItem[];
-  try{items=snapshotItems(request?.items)}catch{return {decision:decision('BLOCKED','INVALID_ITEMS'),offers:[],preflightComplete:false,bookingEnabled}}
+  try{items=snapshotItems(request?.items,multi)}catch{return {decision:decision('BLOCKED','INVALID_ITEMS'),offers:[],preflightComplete:false,bookingEnabled}}
   const selected=await chooseMode({items,requestedMode:request.requestedMode,mutationStarted:request.mutationStarted});
   if(selected.mode!=='CONTRACT_0_2')return {decision:selected,offers:[],preflightComplete:false,bookingEnabled};
   const offers=await Promise.all(items.map(prepareOffer));

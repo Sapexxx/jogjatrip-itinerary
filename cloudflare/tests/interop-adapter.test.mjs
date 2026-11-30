@@ -137,3 +137,13 @@ test('expired offer cannot enter checkout even with authoritative selection proo
  const {adapter,calls}=make({}, {...proof,now:()=>Date.parse('2026-12-01T03:05:01Z')});
  const r=await adapter.prepareCheckout(req([transport]));assert.equal(r.preflightComplete,false);assert.equal(r.offers[0].reason,'OFFER_EXPIRED');assert.ok(calls.every(c=>c.method==='GET'));
 });
+
+test('0.3 multi-line capability preflight is opt-in and checks every repeated provider quantity',async()=>{
+ const flags={INTEROP_CONTRACT03_PRICING_ENABLED:'true',INTEROP_CONTRACT03_CHECKOUT_ENABLED:'true'};
+ const x=make(flags,proof,(k,u,i,next)=>u.endsWith('/capabilities')?patch(next,d=>({...d,contract:'0.3.0',maxQuantity:3})):next());
+ const items=[transport,{...transport,vehicleId:'R-02'},wisata,{...wisata,quantity:3}];
+ assert.equal((await x.adapter.chooseMode(req(items))).mode,'CONTRACT_0_2');
+ assert.equal(x.calls.length,2);assert.equal((await x.adapter.chooseMode(req([...items,{...wisata,quantity:4}]))).capabilities.find(c=>c.provider==='wisata').reason,'QUANTITY_UNSUPPORTED');
+ const y=make(flags);assert.equal((await y.adapter.chooseMode(req(Array.from({length:4},(_,i)=>({...transport,vehicleId:'V-'+i}))))).reason,'INVALID_ITEMS');assert.equal(y.calls.length,0);
+ const z=make({INTEROP_CONTRACT03_CHECKOUT_ENABLED:'true'});assert.equal((await z.adapter.chooseMode(req(items))).reason,'DUPLICATE_PROVIDER');
+});
