@@ -1,0 +1,35 @@
+name: Contract 0.3 staged roadmap validation
+on:
+  pull_request:
+    branches: [feat/contract-03-cancel-proof, feat/contract-03-single-service, feat/contract-03-transaction-log, feat/contract-03-monitor]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npx --no-install wrangler deploy --dry-run
+      - name: Verify flags off
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          for(const file of ['wrangler.jsonc','wrangler.phase3-staging.jsonc']){
+           const c=JSON.parse(fs.readFileSync(file));
+           for(const vars of [c.vars,c.previews?.vars].filter(Boolean))for(const [k,v] of Object.entries(vars))if(/ENABLED$/.test(k)||k==='INTEROP_HOLDS'||k==='INTEROP_STAGING_APPROVED')assert.equal(v,'false',k);
+          }
+          JS

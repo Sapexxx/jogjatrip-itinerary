@@ -23,6 +23,9 @@
    const response=await fetch('/api/health',{cache:'no-store'});
    if(!response.ok){show('Kesiapan checkout belum dapat diverifikasi. Simpan rencana; jangan melakukan booking.');disable();return}
    const health=await response.json();
+   window.JTSingleServiceBuilderEnabled=health.singleServiceBuilderEnabled===true;
+   document.querySelectorAll('[data-jt-single="wisata"]').forEach(b=>b.hidden=!window.JTSingleServiceBuilderEnabled);
+   window.JTPhase3Checkout?.refreshActions();
    window.JTContract03PricingEnabled=health.contract03PricingEnabled===true;
    window.JTContract03CheckoutEnabled=health.contract03CheckoutEnabled===true&&window.JTContract03PricingEnabled;
    window.JTContract03CancelEnabled=health.contract03CancelEnabled===true&&window.JTContract03CheckoutEnabled;

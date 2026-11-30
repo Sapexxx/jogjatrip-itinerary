@@ -8,6 +8,7 @@
  let context=null,holdProof=null,holdStatusUnknown=false;
  function currentPlan(){return root.JTInteropI5Plan?.()}
  function planValid(mode){
+  if(root.JTSingleServiceBuilderEnabled===true&&mode!=='itinerary')return false;
   const p=currentPlan();if(!p?.id||!fresh(integrated.quoteAt)||!p.quote?.available||!Number.isSafeInteger(p.quote.total)||p.quote.total<0||!p.items.length||p.quote.items.length!==p.items.length||root.JTPhase2CheckoutBlocked?.())return false;
   return mode==='itinerary'||p.items.length===1&&p.items[0].type===mode;
  }
@@ -18,11 +19,11 @@
   return context.mode==='package'?(context.packageId==='custom'?root.JTPhase3Package?.quote()===context.quote&&context.quote.available:pkgValid(context.packageId)&&pkgState.quote===context.quote):planValid(context.mode)&&integrated.quote===context.quote;
  }
  function openPlan(mode='itinerary'){if(!planValid(mode)){toast('Periksa harga dan pilihan terbaru dahulu.');return}context={mode,quote:integrated.quote};page('checkout',mode)}
- function openSingle(){const p=currentPlan();if(p?.items.length===1&&['hotel','transport'].includes(p.items[0].type))openPlan(p.items[0].type)}
+ function openSingle(){if(root.JTSingleServiceBuilderEnabled===true){openPlan('itinerary');return}const p=currentPlan();if(p?.items.length===1&&['hotel','transport'].includes(p.items[0].type))openPlan(p.items[0].type)}
  function openPackage(){const id=pkgState.selected?.id;if(!pkgValid(id)){toast('Periksa harga paket dahulu.');return}context={mode:'package',packageId:id,quote:pkgState.quote};page('checkout','package',id)}
  function openCustom(q){if(root.JTPhase3Package?.quote()!==q||!q?.available)return;context={mode:'package',packageId:'custom',quote:q};page('checkout','package','custom')}
  function openRecovery(){if(!currentPlan()?.id||!jtDraftLocked())return;context={mode:'itinerary',recovery:true};page('checkout','itinerary')}
- function refreshActions(){const p=currentPlan();get('jtCheckoutActions').hidden=!planValid('itinerary');get('jtCheckoutSingle').hidden=!(p?.items.length===1&&['hotel','transport'].includes(p.items[0].type));get('jtCheckoutRecovery').hidden=!(p?.id&&jtDraftLocked())}
+ function refreshActions(){const p=currentPlan();get('jtCheckoutActions').hidden=!planValid('itinerary');get('jtCheckoutSingle').hidden=root.JTSingleServiceBuilderEnabled===true||!(p?.items.length===1&&['hotel','transport'].includes(p.items[0].type));get('jtCheckoutRecovery').hidden=!(p?.id&&jtDraftLocked())}
  function canPrepare(){return jtActiveRoute.name==='checkout'&&context?.mode!=='package'&&!context?.recovery&&valid(jtActiveRoute)}
  function simulationContext(){
   if(jtActiveRoute.name!=='checkout'||!context)return null;

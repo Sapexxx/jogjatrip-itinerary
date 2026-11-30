@@ -1,0 +1,2 @@
+# 7.6 Option B
+Three preference entries open the shared itinerary builder with initial service tab and existing preferences, no separate checkout or automatic reservation. Existing draft is preserved; locked/uncertain drafts cannot be edited. Legacy single checkout disabled when flag on. SINGLE_SERVICE_BUILDER_ENABLED defaults false in every environment. 7.4/7.5 acceptance deferred by user for development only; no actual PASS or activation authorization.
