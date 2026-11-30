@@ -41,6 +41,8 @@ export interface Voucher {code:string; note:string}
 export interface SimulatedPayment {method:'simulated';reference:string;amount:number}
 export interface PaymentReceipt {method:'simulated';reference:string;paidAt:string}
 export interface HoldConfirmed {holdId:string; reservationState:'reserved'; paymentState:PaymentState; voucher:Voucher; payment?:PaymentReceipt}
+export interface CancelRequest {reason:'customer_request';refund:{method:'simulated';reference:string}}
+export interface CancelResponse {reservationState:'cancelled';paymentState:'refunded'|'paid'|'partially_refunded'|'not_applicable'|'unpaid';refundAmount:number}
 export interface HoldReleased {holdId:string; reservationState:'cancelled'}
 export interface HoldSnapshot {
  holdId:string; reservationState:HoldState; paymentState?:PaymentState; voucher?:Voucher; payment?:PaymentReceipt;
@@ -51,17 +53,17 @@ export interface InteropConfig {
  provider:ProviderKind; baseUrl:string; token:string; fetcher:Fetcher;
  timeoutMs?:number; capabilitiesTimeoutMs?:number;
 }
-export type Operation = 'capabilities'|'offers'|'hold'|'confirm'|'release'|'getHold';
+export type Operation = 'capabilities'|'offers'|'hold'|'confirm'|'release'|'cancel'|'getHold';
 const entityByProvider:Record<ProviderKind,InteropEntity>={hotel:'lodging',wisata:'tourist_attraction',transport:'vehicle_rental'};
 const regions=new Set(vocabulary.regions.map(r=>r.conceptId));
 const paymentStates=new Set<string>(vocabulary.statusMappings.paymentState.values);
 const states=new Set<string>(['awaiting_payment','reserved','cancelled','expired']);
 const priceUnits=new Set<string>(['night','ticket','day','trip','person']);
-const stableCodes=new Set(['CONSENT_REQUIRED','IDEMPOTENCY_CONFLICT','NOT_AVAILABLE','INVALID_OFFER','HOLD_EXPIRED','HOLD_RELEASED','ALREADY_CONFIRMED','UNAUTHORIZED','INVALID_TOKEN','NOT_FOUND','VALIDATION_ERROR','INVALID_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_EXTERNAL_REF','INVALID_HOLD','INVALID_CUSTOMER','INVALID_QUANTITY','BAD_JSON','IDEMPOTENCY_REQUIRED','UNSUPPORTED_MEDIA_TYPE','HOLD_NOT_ACTIVE','INTEROP_NOT_CONFIGURED']);
+const stableCodes=new Set(['CONSENT_REQUIRED','IDEMPOTENCY_CONFLICT','NOT_AVAILABLE','INVALID_OFFER','HOLD_EXPIRED','HOLD_RELEASED','ALREADY_CONFIRMED','UNAUTHORIZED','INVALID_TOKEN','NOT_FOUND','VALIDATION_ERROR','INVALID_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_EXTERNAL_REF','INVALID_HOLD','INVALID_CUSTOMER','INVALID_QUANTITY','BAD_JSON','IDEMPOTENCY_REQUIRED','UNSUPPORTED_MEDIA_TYPE','HOLD_NOT_ACTIVE','CANCEL_NOT_ALLOWED','INTEROP_NOT_CONFIGURED']);
 const idemPattern=/^[A-Za-z0-9_-]{16,100}$/;
 const externalPattern=/^[A-Za-z0-9_-]{1,64}$/;
 const maxBody=2_000_000;
-const isMutation=(op:Operation)=>op==='hold'||op==='confirm'||op==='release';
+const isMutation=(op:Operation)=>op==='hold'||op==='confirm'||op==='release'||op==='cancel';
 export class InteropError extends Error {
  readonly operation:Operation; readonly provider:ProviderKind; readonly status:number;
  readonly code:string; readonly outcomeUnknown:boolean;
@@ -178,6 +180,13 @@ function parseConfirmed(x:unknown,id:string,expected?:SimulatedPayment):HoldConf
  if(expected)requireShape(result.paymentState==='paid'&&result.payment?.reference===expected.reference);
  return result;
 }
+function parseCancelled(x:unknown):CancelResponse{
+ const o=record(x);requireShape(Object.keys(o).length===3&&o.reservationState==='cancelled');
+ const paymentState=oneOf<CancelResponse['paymentState']>(o.paymentState,new Set(['refunded','paid','partially_refunded','not_applicable','unpaid']));
+ const refundAmount=integer(o.refundAmount);
+ requireShape(paymentState==='refunded'||(paymentState==='partially_refunded'?refundAmount>0:refundAmount===0));
+ return {reservationState:'cancelled',paymentState,refundAmount};
+}
 function parseReleased(x:unknown,id:string):HoldReleased{
  const o=matching(x,id);requireShape(o.reservationState==='cancelled');return {holdId:id,reservationState:'cancelled'};
 }
@@ -227,7 +236,7 @@ export function createInteropClient(config:InteropConfig){
  const timeout=config.timeoutMs??12000,capTimeout=config.capabilitiesTimeoutMs??3000;
  if(typeof fetcher!=='function'||!Number.isSafeInteger(timeout)||timeout<1||timeout>60000||!Number.isSafeInteger(capTimeout)||capTimeout<1||capTimeout>60000)throw Error('Invalid client configuration');
  function local<T>(op:Operation,fn:()=>T):T{try{return fn()}catch{throw new InteropError(provider,op,400,'INVALID_REQUEST')}}
- async function call<T>(op:Operation,path:string,method:'GET'|'POST',allowed:number[],parse:(x:unknown)=>T,body?:HoldRequest|{payment:SimulatedPayment},key?:string):Promise<T>{
+ async function call<T>(op:Operation,path:string,method:'GET'|'POST',allowed:number[],parse:(x:unknown)=>T,body?:HoldRequest|{payment:SimulatedPayment}|CancelRequest,key?:string):Promise<T>{
   if(typeof token!=='string'||token.length<24||!/^[-A-Za-z0-9._~+/]+=*$/.test(token))throw new InteropError(provider,op,401,'UNAUTHORIZED');
   const mut=isMutation(op),headers:Record<string,string>={Accept:'application/json',Authorization:'Bearer '+token};
   if(body!==undefined)headers['Content-Type']='application/json';
@@ -243,7 +252,7 @@ export function createInteropClient(config:InteropConfig){
    if(!response.ok){
     let code='UPSTREAM_HTTP_ERROR';try{code=errorCode(await boundedJson(response))}catch{}
     // An unknown/malformed rejection or conflicting existing key needs reconciliation.
-    const definite=response.status===401||(response.status===400&&['CONSENT_REQUIRED','VALIDATION_ERROR','INVALID_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_EXTERNAL_REF','INVALID_HOLD','INVALID_CUSTOMER','INVALID_QUANTITY','BAD_JSON','IDEMPOTENCY_REQUIRED'].includes(code))||(response.status===409&&['NOT_AVAILABLE','HOLD_EXPIRED','HOLD_RELEASED','ALREADY_CONFIRMED','HOLD_NOT_ACTIVE'].includes(code))||(response.status===415&&code==='UNSUPPORTED_MEDIA_TYPE')||(response.status===503&&code==='INTEROP_NOT_CONFIGURED')||(response.status===422&&code==='INVALID_OFFER');
+    const definite=response.status===401||(response.status===400&&['CONSENT_REQUIRED','VALIDATION_ERROR','INVALID_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_EXTERNAL_REF','INVALID_HOLD','INVALID_CUSTOMER','INVALID_QUANTITY','BAD_JSON','IDEMPOTENCY_REQUIRED'].includes(code))||(response.status===409&&['NOT_AVAILABLE','HOLD_EXPIRED','HOLD_RELEASED','ALREADY_CONFIRMED','HOLD_NOT_ACTIVE'].includes(code)||response.status===409&&op==='cancel'&&code==='CANCEL_NOT_ALLOWED')||(response.status===415&&code==='UNSUPPORTED_MEDIA_TYPE')||(response.status===503&&code==='INTEROP_NOT_CONFIGURED')||(response.status===422&&code==='INVALID_OFFER');
     throw new InteropError(provider,op,response.status,code,mut&&!definite);
    }
    try{requireShape(allowed.includes(response.status));return parse(await boundedJson(response))}
@@ -262,6 +271,11 @@ export function createInteropClient(config:InteropConfig){
   confirm:(id:string,key?:string)=>call('confirm',pathFor('confirm',id,'/confirm'),'POST',[200],x=>parseConfirmed(x,id),undefined,optionalKey('confirm',key)),
   confirmSimulated:(id:string,key:string,p:SimulatedPayment)=>{const body=local('confirm',()=>paymentBody(p));local('confirm',()=>requireShape(typeof key==='string'&&idemPattern.test(key)));return call('confirm',pathFor('confirm',id,'/confirm'),'POST',[200],x=>parseConfirmed(x,id,body.payment),body,key)},
   release:(id:string,key?:string)=>call('release',pathFor('release',id,'/release'),'POST',[200],x=>parseReleased(x,id),undefined,optionalKey('release',key)),
+  cancel:(id:string,key:string,reference:string)=>{
+   const body=local('cancel',():CancelRequest=>({reason:'customer_request',refund:{method:'simulated',reference:external(reference)}}));
+   local('cancel',()=>requireShape(typeof key==='string'&&idemPattern.test(key)));
+   return call('cancel',pathFor('cancel',id,'/cancel'),'POST',[200],parseCancelled,body,key);
+  },
   getHold:(id:string)=>call('getHold',pathFor('getHold',id),'GET',[200],x=>parseSnapshot(x,id))
  });
 }

@@ -1,0 +1,22 @@
+name: Contract 0.3 cancellation proof validation
+on:
+  pull_request:
+    branches: [main, feat/contract-03-multiline-checkout]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/contract-03-cancel-proof'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npx wrangler deploy --dry-run
