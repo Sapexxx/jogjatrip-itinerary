@@ -1,0 +1,53 @@
+name: Fase 11 provider GET-only readiness and I6 NO-GO evidence
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/phase11-provider-readonly-gate.yml'
+      - 'cloudflare/tools/phase11-readonly-provider-preflight.mjs'
+      - 'cloudflare/tests/phase11-provider-readonly-gate.test.mjs'
+      - 'docs/PHASE11_PROVIDER_ACCEPTANCE_I6.md'
+permissions:
+  contents: read
+jobs:
+  real-provider-readonly-preflight:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-readonly-provider-i6-gate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: "Negative tests: exact pinned GET-only hosts, no production release or real acceptance"
+        run: node --experimental-strip-types --test tests/phase11-provider-readonly-gate.test.mjs
+      - name: Probe REAL provider staging GET endpoints only (never authenticated, never mutate)
+        run: node --experimental-strip-types tools/phase11-readonly-provider-preflight.mjs
+      - name: Fail closed unless report has 24 real E2E DEFERRED and 3 independence PENDING
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync('phase11-report/readiness.json'));
+          const m=JSON.parse(fs.readFileSync('docs/contract03-release-evidence.json'));
+          assert.equal(r.artifactType,'PHASE11_REAL_PROVIDER_READONLY_PREFLIGHT_NOT_ACCEPTANCE');
+          assert.equal(r.providerReachability.length,6);
+          assert.ok(r.providerReachability.every(x=>x.method==='GET'&&x.transactionPassed===false&&x.independencePassed===false&&x.authenticatedStagingVerified===false));
+          assert.equal(r.acceptance.actualE2ePassed,0);assert.equal(r.acceptance.actualE2eDeferred,24);
+          assert.equal(r.independence.pending,3);assert.equal(r.release.production,'BLOCKED');
+          assert.equal(r.actions.liveProviderMutationCount,0);assert.equal(r.actions.cloudflareDeploymentCount,0);
+          assert.equal(m.status,'BLOCKED');assert.equal(m.e2e.filter(x=>x.status==='DEFERRED').length,24);
+          assert.equal(m.independence.filter(x=>x.status==='PENDING').length,3);
+          console.log('PASS: GET-only evidence is NOT provider acceptance, I6 still NO-GO');
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase11-real-provider-get-only-not-acceptance
+          path: cloudflare/phase11-report/
+          retention-days: 14
