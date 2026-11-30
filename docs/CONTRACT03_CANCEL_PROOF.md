@@ -1,5 +1,6 @@
-# 7.5 cancellation proof foundation (not a release)
-
-This candidate adds the canonical CANCEL HTTP primitive and a read-only refund proof validator for paid 0.3 checkout lines. The original provider receipt, hold ID, offer ID, external reference, currency and total must match the GET snapshot, and refundAmount and paymentState must match CANCEL. No customer-supplied refund amount is accepted.
-
-Not wired to a route, checkout action, scheduler or ledger. Before enabling cancellation: durable per-line cancellation journal; capability check; explicit owner authorization and consent; same-key replay and uncertainty handling; idempotent simulated refund ledger posting; UI and status projection; provider staging acceptance. No flag is enabled. No live provider is contacted by tests.
+# 7.4/7.5: candidate cancellation journal and recovery
+- Migration 0008 adds a separate immutable line cancellation intent, with one durable key per order/index. First insert authorizes one POST; subsequent calls only query provider GET. A mismatch stays pending. Rejected provider policy leaves other lines unchanged.
+- Only owner with scoped operator-approved customer staging ticket, explicit consent, a paid CONFIRM receipt and exact settled local ledger may request cancellation. Refund amount is determined by provider, matched to GET and original receipt. Stable refund key + existing SQL balance guard protect against duplicate payout. No real money.
+- Customer staging cancel-line and operator reconcile-confirm routes default off. Reconcile-confirm uses prior fenced saga and explicit operator quiescence; no automatic retry of CONFIRM. Operator must obtain actual fence and prove prior executor is stopped. Scheduled 2-minute/30-minute recovery, terminal unfulfilled-line refund, optional add-on consent, and itinerary synchronization remain separate release blockers.
+- Read model and staging UI show pending/rejected/done per line, suppress canceled/pending vouchers, show only posted refund amounts. Old 0.2 orders untouched. Before flag enable apply 0008 and 0007 in isolated staging and verify all providers.
+- No production rollout or live provider testing performed.

@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {createInteropJournal,checkoutLineRef} from '../src/interop-journal.ts';
+import {createLineCancellation} from '../src/contract03-line-cancellation.ts';
+import {createInteropReadGateway} from '../src/interop-gateway.ts';
+import {InteropError} from '../src/interop.ts';
+import worker from '../src/index.ts';
+const token='a'.repeat(64),stamp='2026-12-01T03:00:00Z',expiry='2026-12-01T03:15:00Z';
+async function fixture(t,{lost=false,mismatch=false,rejected=false,unpaid=false}={}){
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'cancel03'}}));t.after(()=>mf.dispose());
+ const db=await mf.getD1Database('DB');
+ for(const name of ['0002_interop_holds.sql','0005_simulated_payments.sql','0007_simulated_refunds.sql','0008_contract03_line_cancellations.sql'])for(const sql of readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(sql).run();
+ const j=createInteropJournal(db),items=[1,2].map(i=>({item:{type:'transport',vehicleId:'V'+i,startDate:'2026-12-12',endDate:'2026-12-13',withDriver:false},expectedTotal:100000}));
+ const offers=items.map((x,i)=>({provider:'transport',entityType:'vehicle_rental',resourceId:x.item.vehicleId,offerId:'O'+i,quantity:1,period:{startDate:x.item.startDate,endDate:x.item.endDate},totalPrice:100000,currency:'IDR',generatedAt:stamp}));
+ const {checkout:c}=await j.reserveCheckout('checkout_cancel_fixture_01',token,{customer:{name:'Synthetic customer',phone:'0800000000'},source:{kind:'plan',id:'fixture'},consent:true,contractVersion:'0.3.0',paymentMode:'simulated',items},offers);
+ const proof=await j.claimLock(c.orderId,token),snapshots=[];
+ for(let i=0;i<2;i++){
+  const op=await j.beginOperation(proof,i,'HOLD');
+  const h={holdId:'H'+i,offerId:offers[i].offerId,externalRef:checkoutLineRef(c,i),reservationState:'awaiting_payment',paymentState:'unpaid',totalPrice:100000,currency:'IDR',expiresAt:expiry};
+  await j.recordOutcome(proof,i,'HOLD',op.operation.revision,{state:'SUCCEEDED',result:h});snapshots.push(h);
+ }
+ for(let i=0;i<2;i++){
+  const op=await j.beginOperation(proof,i,'CONFIRM');
+  const confirmation={holdId:'H'+i,reservationState:'reserved',paymentState:'paid',voucher:{code:'VOUCHER'+i,note:'fixture'},payment:{method:'simulated',reference:'PAY-'+c.externalRef,paidAt:stamp}};
+  await j.recordOutcome(proof,i,'CONFIRM',op.operation.revision,{state:'SUCCEEDED',result:confirmation});snapshots[i]={...snapshots[i],...confirmation};
+ }
+ await j.releaseLock(proof);
+ await db.prepare('INSERT INTO jt_simulated_payments(order_id,payment_id,amount,expires_ms,state) VALUES(?,?,?,?,?)').bind(c.orderId,'PAY-'+c.orderId,200000,Date.parse(expiry),unpaid?'unpaid':'paid').run();
+ let posts=0;
+ const client={capabilities:async()=>({cancelSupported:true,paymentSupported:true,paymentMode:'simulated',durableStorage:true}),getHold:async id=>structuredClone(snapshots[Number(id.slice(1))]),cancel:async(id,key,reference)=>{
+  posts++;assert.equal(key,c.externalRef+'-L'+(Number(id.slice(1))+1)+'-CANC');assert.equal(reference,'PAY-'+c.externalRef);
+  const i=Number(id.slice(1));if(rejected)throw new InteropError('transport','cancel',409,'CANCEL_NOT_ALLOWED');
+  const refund=i===0?40000:100000,paymentState=i===0?'partially_refunded':'refunded';
+  const reply={reservationState:'cancelled',paymentState,refundAmount:refund};snapshots[i]={...snapshots[i],...reply,...(mismatch?{refundAmount:refund-1}:{})};
+  if(lost)throw new InteropError('transport','cancel',504,'UPSTREAM_TIMEOUT',true);return reply;
+ }};
+ const service=()=>createLineCancellation(db,{transport:client},(id,index)=>id===c.orderId&&index<2);
+ const refundSum=async()=>Number((await db.prepare('SELECT COALESCE(SUM(amount),0) AS total FROM jt_simulated_refunds').first()).total);
+ return {db,c,service,refundSum,posts:()=>posts};
+}
+test('partial and full line refund survive reentry without refunding other service or repeating CANCEL',async t=>{
+ const f=await fixture(t),id=f.c.orderId;
+ const r=await f.service().cancel(id,token,0);assert.equal(r.state,'DONE');assert.equal(r.refundAmount,40000);
+ assert.deepEqual(await f.service().cancel(id,token,0),r);assert.equal(f.posts(),1);assert.equal(await f.refundSum(),40000);
+ const status=await createInteropReadGateway(f.db).lookup(id,token);assert.equal(status.orderStatus,'partially_fulfilled');assert.equal(status.items[0].state,'CANCELLED');assert.equal(status.items[0].voucher,undefined);assert.equal(status.items[1].state,'CONFIRMED');assert.equal(status.items[1].voucher.code,'VOUCHER1');
+ const second=await f.service().cancel(id,token,1);assert.equal(second.refundAmount,100000);assert.equal(await f.refundSum(),140000);assert.equal(f.posts(),2);
+ const all=await createInteropReadGateway(f.db).lookup(id,token);assert.equal(all.orderStatus,'cancelled');
+});
+test('lost CANCEL response is reconciled by GET only; no false voucher or double refund',async t=>{
+ const f=await fixture(t,{lost:true}),id=f.c.orderId;
+ assert.equal((await f.service().cancel(id,token,0)).state,'PENDING');
+ assert.equal(await f.refundSum(),0);
+ const pending=await createInteropReadGateway(f.db).lookup(id,token);assert.equal(pending.orderStatus,'pending_confirmation');assert.equal(pending.items[0].voucher,undefined);
+ assert.equal((await f.service().cancel(id,token,0)).state,'DONE');assert.equal(f.posts(),1);assert.equal(await f.refundSum(),40000);
+});
+test('mismatched provider GET cannot authorize refund',async t=>{
+ const f=await fixture(t,{mismatch:true}),id=f.c.orderId;
+ for(let i=0;i<2;i++)assert.equal((await f.service().cancel(id,token,0)).state,'PENDING');
+ assert.equal(f.posts(),1);assert.equal(await f.refundSum(),0);
+});
+test('policy refusal leaves paid reservation and voucher intact',async t=>{
+ const f=await fixture(t,{rejected:true}),id=f.c.orderId;
+ assert.equal((await f.service().cancel(id,token,0)).state,'REJECTED');assert.equal((await f.service().cancel(id,token,0)).state,'REJECTED');
+ assert.equal(f.posts(),1);assert.equal(await f.refundSum(),0);
+ const status=await createInteropReadGateway(f.db).lookup(id,token);assert.equal(status.items[0].state,'CONFIRMED');assert.equal(status.items[0].cancellationState,'rejected');
+});
+test('wrong owner, unpaid ledger and disabled staging cannot cancel',async t=>{
+ const f=await fixture(t,{unpaid:true}),id=f.c.orderId;
+ await assert.rejects(f.service().cancel(id,'b'.repeat(64),0));
+ await assert.rejects(f.service().cancel(id,token,0));assert.equal(f.posts(),0);
+ const response=await worker.fetch(new Request('https://fixture.invalid/api/interop/checkouts/'+id+'/cancel-line',{method:'POST',body:'{}'}),{DB:f.db});
+ assert.equal(response.status,404);
+});

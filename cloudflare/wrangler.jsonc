@@ -26,7 +26,8 @@
     "BOOKING_EVENT_ENABLED": "false",
     "BOOKING_EVENT_SCOPE": "production",
     "INTEROP_CONTRACT03_PRICING_ENABLED": "false",
-    "INTEROP_CONTRACT03_CHECKOUT_ENABLED": "false"
+    "INTEROP_CONTRACT03_CHECKOUT_ENABLED": "false",
+    "INTEROP_CONTRACT03_CANCEL_ENABLED": "false"
   },
   "previews": {
     "d1_databases": [
@@ -46,7 +47,8 @@
       "INTEROP_PREPARE_ENABLED": "false",
       "BOOKING_EVENT_ENABLED": "false",
       "INTEROP_CONTRACT03_PRICING_ENABLED": "false",
-      "INTEROP_CONTRACT03_CHECKOUT_ENABLED": "false"
+      "INTEROP_CONTRACT03_CHECKOUT_ENABLED": "false",
+      "INTEROP_CONTRACT03_CANCEL_ENABLED": "false"
     }
   },
   "triggers": {

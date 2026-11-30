@@ -11,6 +11,9 @@ import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
 import {sha256,fail,readJSON} from './core.ts';
 import {prepareSimulatedPackage} from './interop-package-preparation.ts';
 import {wisataToken} from './provider-credentials.ts';
+import {checkout03Enabled} from './contract03-checkout.ts';
+import {createLineCancellation,readLineCancellations} from './contract03-line-cancellation.ts';
+import {createHoldSaga} from './interop-saga.ts';
 const staging={hotel:'https://jogjastay-interop-02.jogjawisata.workers.dev',wisata:'https://jogjawisata-interop-staging.vercel.app',transport:'https://jogjatrans-interop-02.jogjawisata.workers.dev'} as const;
 type Config=WorkerEnv&{INTEROP_SIMULATION_EXECUTION_ENABLED?:string;INTEROP_SIMULATION_CUSTOMER_ENABLED?:string;INTEROP_STAGING_APPROVED?:string;INTEROP_STAGING_WORKER_ORIGIN?:string;INTEROP_SIMULATION_OPERATOR_TOKEN?:string;PAYMENT_MODE?:string};
 const tokenOk=(v:unknown):v is string=>typeof v==='string'&&/^[\x21-\x7e]{32,256}$/.test(v);
@@ -56,8 +59,9 @@ export async function handleSimulationStaging(req:Request,env:Config,orderId:str
  const raw=await req.text();if(raw.trim()&&raw.trim()!=='{}')fail(400,'Body simulasi harus kosong');
  return runStagingAction(env,credentials,orderId,token,action,fetcher);
 }
+function stagingClients(credentials:ReturnType<typeof stageCredentials>,fetcher:(url:string,init:RequestInit)=>Promise<Response>){return Object.fromEntries((Object.keys(staging) as ProviderKind[]).map(provider=>[provider,createInteropClient({provider,baseUrl:staging[provider],token:credentials[provider]!,fetcher})]));}
 async function runStagingAction(env:Config,credentials:ReturnType<typeof stageCredentials>,orderId:string,token:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>){
- const clients=Object.fromEntries((Object.keys(staging) as ProviderKind[]).map(provider=>[provider,createInteropClient({provider,baseUrl:staging[provider],token:credentials[provider]!,fetcher})]));
+ const clients=stagingClients(credentials,fetcher);
  const bridge=createSimulatedCheckoutBridge(env.DB,clients,{enabled:true,authorize:id=>id===orderId});
  const result=await (action==='hold'?bridge.hold(orderId,token):action==='payment'?bridge.createPayment(orderId,token):bridge.confirm(orderId,token));
  return Response.json(result,{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -112,8 +116,8 @@ export async function handleCustomerSimulation(req:Request,env:Config,orderId:st
  const journal=createInteropJournal(env.DB),record=await journal.lookupCheckoutByKey(auth.key,auth.token);
  if(orderId!=='recover'&&record.orderId!==orderId||orderId==='recover'&&action!=='status'||record.intent.paymentMode!=='simulated')fail(404,'Checkout tidak ditemukan');
  if(action==='status'){
-  const view=await journal.readJournal(record.orderId,auth.token),snapshot=projectCheckout(view);
-  const ledger=createSimulatedPaymentAdapter(env.DB,id=>id===record.orderId);
+  const view=await journal.readJournal(record.orderId,auth.token),snapshot=projectCheckout(view,record.intent.contractVersion==='0.3.0'?await readLineCancellations(env.DB,record.orderId,record.offers.length):[]);
+  const ledger=createSimulatedPaymentAdapter(env.DB,id=>id===record.orderId,Date.now,record.intent.contractVersion==='0.3.0'?()=>null:undefined);
   let ledgerState='not_created';
   try{ledgerState=await ledger.status('PAY-'+record.orderId)}catch(e){if(!(e instanceof JournalError&&e.code==='PAYMENT_NOT_FOUND'))throw e}
   const gross=record.offers.reduce((n,o)=>n+o.totalPrice,0);
@@ -122,4 +126,27 @@ export async function handleCustomerSimulation(req:Request,env:Config,orderId:st
   return Response.json({...snapshot,ledgerState,pricing,source:record.intent.source},{headers:noStore});
  }
  return runStagingAction(env,auth.credentials,record.orderId,auth.token,action,fetcher);
+}
+
+export function cancellationStagingEnabled(env:Config,workerOrigin:string){return env.INTEROP_CONTRACT03_CANCEL_ENABLED==='true'&&checkout03Enabled(env)&&simulationStagingEnabled(env,workerOrigin)}
+export async function handleLineCancellation(req:Request,env:Config,id:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
+ const auth=await requireCustomer(req,env);
+ const record=await createInteropJournal(env.DB).lookupCheckoutByKey(auth.key,auth.token);
+ if(record.orderId!==id)fail(404,'Checkout tidak ditemukan');
+ const body=await readJSON(req);
+ if(!body||Object.keys(body).length!==2||body.consent!==true||!Number.isInteger(body.index)||body.index<0||body.index>=record.offers.length)fail(400,'Pilih satu layanan dan setujui pembatalan');
+ const result=await createLineCancellation(env.DB,stagingClients(auth.credentials,fetcher),(order,index)=>order===id&&index===body.index).cancel(id,auth.token,body.index);
+ return Response.json(result,{status:result.state==='PENDING'||result.state==='VERIFIED'?202:200,headers:noStore});
+}
+// Operator-only GET reconciliation through the existing fenced saga. No retry of CONFIRM.
+export async function handleConfirmReconciliation(req:Request,env:Config,id:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
+ const credentials=await requireOperator(req,env),token=req.headers.get('X-Interop-Token')||'';
+ const input=await readJSON(req);
+ if(!input||Object.keys(input).length!==2||input.quiescenceConfirmed!==true||!Number.isSafeInteger(input.expectedFence)||input.expectedFence<1)fail(400,'Bukti quiescence dan fence operator diperlukan');
+ const journal=createInteropJournal(env.DB),checkout=await journal.loadCheckout(id,token);
+ if(checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan 0.3');
+ const saga=createHoldSaga(journal,stagingClients(credentials,fetcher),{authorizeRecovery:order=>order===id});
+ return Response.json(await saga.reconcile(id,token,input.expectedFence,true),{headers:noStore});
 }

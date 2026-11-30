@@ -24,6 +24,7 @@ export interface WorkerEnv {
   SIMULATED_SERVICE_FEE_IDR?:string;
   INTEROP_CONTRACT03_PRICING_ENABLED?:string;
   INTEROP_CONTRACT03_CHECKOUT_ENABLED?:string;
+  INTEROP_CONTRACT03_CANCEL_ENABLED?:string;
   CUSTOM_BUNDLE_DISCOUNT_PERCENT_2?:string;
   CUSTOM_BUNDLE_DISCOUNT_PERCENT_3?:string;
   // I2: opt-in only; absent is false. Not wired to production routes yet.
