@@ -5,6 +5,7 @@
 export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   first<T = Record<string, any>>(): Promise<T | null>;
+  all?<T = Record<string, any>>(): Promise<{results:T[]}>;
   run(): Promise<{ meta?: { changes?: number } }>;
 }
 export interface D1Binding {
@@ -25,6 +26,7 @@ export interface WorkerEnv {
   INTEROP_CONTRACT03_PRICING_ENABLED?:string;
   INTEROP_CONTRACT03_CHECKOUT_ENABLED?:string;
   INTEROP_CONTRACT03_CANCEL_ENABLED?:string;
+  INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED?:string;
   CUSTOM_BUNDLE_DISCOUNT_PERCENT_2?:string;
   CUSTOM_BUNDLE_DISCOUNT_PERCENT_3?:string;
   // I2: opt-in only; absent is false. Not wired to production routes yet.

@@ -8,12 +8,13 @@ import {createInteropReadGateway} from '../src/interop-gateway.ts';
 import {InteropError} from '../src/interop.ts';
 import {createHoldSaga} from '../src/interop-saga.ts';
 import {createFailureRefundService} from '../src/contract03-failure-refunds.ts';
+import {observePendingConfirms,readConfirmObservations} from '../src/contract03-confirm-observer.ts';
 import worker from '../src/index.ts';
 const token='a'.repeat(64),stamp='2026-12-01T03:00:00Z',expiry='2026-12-01T03:15:00Z';
 async function fixture(t,{lost=false,mismatch=false,rejected=false,unpaid=false,terminal=false,active=false,unknown=false}={}){
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'cancel03'}}));t.after(()=>mf.dispose());
  const db=await mf.getD1Database('DB');
- for(const name of ['0002_interop_holds.sql','0005_simulated_payments.sql','0007_simulated_refunds.sql','0008_contract03_line_cancellations.sql','0009_contract03_failure_refunds.sql'])for(const sql of readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(sql).run();
+ for(const name of ['0002_interop_holds.sql','0005_simulated_payments.sql','0007_simulated_refunds.sql','0008_contract03_line_cancellations.sql','0009_contract03_failure_refunds.sql','0010_contract03_confirm_observations.sql'])for(const sql of readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(sql).run();
  let clock=Date.now();const j=createInteropJournal(db,{now:()=>clock,leaseMs:1000}),items=[1,2].map(i=>({item:{type:'transport',vehicleId:'V'+i,startDate:'2026-12-12',endDate:'2026-12-13',withDriver:false},expectedTotal:100000}));
  const offers=items.map((x,i)=>({provider:'transport',entityType:'vehicle_rental',resourceId:x.item.vehicleId,offerId:'O'+i,quantity:1,period:{startDate:x.item.startDate,endDate:x.item.endDate},totalPrice:100000,currency:'IDR',generatedAt:stamp}));
  const {checkout:c}=await j.reserveCheckout('checkout_cancel_fixture_01',token,{customer:{name:'Synthetic customer',phone:'0800000000'},source:{kind:'plan',id:'fixture'},consent:true,contractVersion:'0.3.0',paymentMode:'simulated',items},offers);
@@ -45,7 +46,7 @@ async function fixture(t,{lost=false,mismatch=false,rejected=false,unpaid=false,
  }};
  const service=()=>createLineCancellation(db,{transport:client},(id,index)=>id===c.orderId&&index<2);
  const refundSum=async()=>Number((await db.prepare('SELECT COALESCE(SUM(amount),0) AS total FROM jt_simulated_refunds').first()).total);
- return {db,c,j,proof,client,service,refundSum,posts:()=>posts};
+ return {db,c,j,proof,client,service,refundSum,posts:()=>posts,clock:()=>clock};
 }
 test('partial and full line refund survive reentry without refunding other service or repeating CANCEL',async t=>{
  const f=await fixture(t),id=f.c.orderId;
@@ -97,4 +98,27 @@ test('active or mismatched GET cannot produce automatic refund; confirmed line m
  const f=await fixture(t,{active:true}),id=f.c.orderId;
  const service=createFailureRefundService(f.db,{transport:f.client},()=>true);
  await assert.rejects(service.refund(id,token,1));await assert.rejects(service.refund(id,token,0));assert.equal(await f.refundSum(),0);assert.equal(f.posts(),0);
+});
+
+test('scheduled observation verifies terminal evidence without changing checkout or ledger',async t=>{
+ const f=await fixture(t,{unknown:true}),id=f.c.orderId;
+ let calls=0;const client={getHold:async id=>{calls++;return f.client.getHold(id)}};
+ const result=await observePendingConfirms(f.db,{transport:client},f.clock);
+ assert.equal(result.terminalEvidence,1);assert.equal(calls,1);
+ const rows=await readConfirmObservations(f.db,id,2);assert.equal(rows[0].state,'TERMINAL_EVIDENCE');assert.equal(rows[0].attempts,1);
+ await observePendingConfirms(f.db,{transport:client},()=>f.clock()+120000);assert.equal(calls,1);
+ const view=await f.j.readJournal(id,token);assert.equal(view.operations.find(x=>x.itemIndex===1&&x.operation==='CONFIRM').state,'UNKNOWN');
+ assert.equal(await f.refundSum(),0);assert.equal(f.posts(),0);
+});
+test('unavailable provider is observed every two minutes until thirty-minute escalation',async t=>{
+ const f=await fixture(t,{unknown:true}),id=f.c.orderId;
+ let calls=0;const client={getHold:async()=>{calls++;throw Error('unavailable')}};
+ const start=f.clock();
+ await observePendingConfirms(f.db,{transport:client},()=>start);
+ await observePendingConfirms(f.db,{transport:client},()=>start+119999);
+ assert.equal(calls,1);
+ await observePendingConfirms(f.db,{transport:client},()=>start+120000);assert.equal(calls,2);
+ const end=await observePendingConfirms(f.db,{transport:client},()=>start+1800000);assert.equal(end.escalated,1);assert.equal(calls,2);
+ const rows=await readConfirmObservations(f.db,id,2);assert.equal(rows[0].state,'ESCALATED');
+ await observePendingConfirms(f.db,{transport:client},()=>start+1920000);assert.equal(calls,2);assert.equal(await f.refundSum(),0);
 });

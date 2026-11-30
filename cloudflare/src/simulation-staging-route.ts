@@ -14,6 +14,7 @@ import {wisataToken} from './provider-credentials.ts';
 import {checkout03Enabled} from './contract03-checkout.ts';
 import {createLineCancellation,readLineCancellations} from './contract03-line-cancellation.ts';
 import {createFailureRefundService,readFailureRefunds} from './contract03-failure-refunds.ts';
+import {observePendingConfirms,readConfirmObservations} from './contract03-confirm-observer.ts';
 import {createHoldSaga} from './interop-saga.ts';
 const staging={hotel:'https://jogjastay-interop-02.jogjawisata.workers.dev',wisata:'https://jogjawisata-interop-staging.vercel.app',transport:'https://jogjatrans-interop-02.jogjawisata.workers.dev'} as const;
 type Config=WorkerEnv&{INTEROP_SIMULATION_EXECUTION_ENABLED?:string;INTEROP_SIMULATION_CUSTOMER_ENABLED?:string;INTEROP_STAGING_APPROVED?:string;INTEROP_STAGING_WORKER_ORIGIN?:string;INTEROP_SIMULATION_OPERATOR_TOKEN?:string;PAYMENT_MODE?:string};
@@ -160,4 +161,19 @@ export async function handleUnfulfilledRefund(req:Request,env:Config,id:string,f
  if(!body||Object.keys(body).length!==1||!Number.isInteger(body.index)||body.index<0||body.index>8)fail(400,'Pilih indeks layanan');
  const result=await createFailureRefundService(env.DB,stagingClients(credentials,fetcher),(order,index)=>order===id&&index===body.index).refund(id,token,body.index);
  return Response.json(result,{headers:noStore});
+}
+
+/** Cron polls only known, expired-lock CONFIRM records. No new POST or financial mutation. */
+export async function observeConfirmStaging(env:Config,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(env.INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED!=='true'||!cancellationStagingEnabled(env,env.INTEROP_STAGING_WORKER_ORIGIN||''))return;
+ return observePendingConfirms(env.DB,stagingClients(stageCredentials(env),fetcher));
+}
+/** Operator can inspect current fence and sanitized observations, not credentials. */
+export async function handleConfirmObservations(req:Request,env:Config,id:string){
+ if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
+ await requireOperator(req,env);
+ const token=req.headers.get('X-Interop-Token')||'',checkout=await createInteropJournal(env.DB).loadCheckout(id,token);
+ if(checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan 0.3');
+ const lock=await env.DB.prepare('SELECT fence,expires_ms,purpose FROM jt_order_locks WHERE order_id=?').bind(id).first<{fence:number;expires_ms:number|null;purpose:string|null}>();
+ return Response.json({orderId:id,lock,observations:await readConfirmObservations(env.DB,id,checkout.offers.length)},{headers:noStore});
 }
