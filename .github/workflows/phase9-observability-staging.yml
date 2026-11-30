@@ -1,0 +1,88 @@
+name: Phase 9 observability isolated staging (owner-approved only)
+on:
+  pull_request:
+    branches: [feat/contract-03-rollout]
+    types: [labeled]
+permissions:
+  contents: read
+concurrency:
+  group: jogjatrip-phase3-staging
+  cancel-in-progress: false
+jobs:
+  phase9-staging:
+    if: github.event.label.name == 'staging-smoke-approved' && github.event.sender.login == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase9-observability-evidence' && github.event.pull_request.base.ref == 'feat/contract-03-rollout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify isolated staging, no provider approvals, and all new features OFF
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';import fs from 'node:fs';
+          const p=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8')),s=JSON.parse(fs.readFileSync('wrangler.phase3-staging.jsonc','utf8')),m=JSON.parse(fs.readFileSync('docs/contract03-release-evidence.json','utf8'));
+          assert.equal(s.name,'jogjatrip-phase3-staging');assert.equal(p.name,'jogjatrip-itinerary');
+          assert.equal(s.preview_urls,false);assert.ok(!s.route&&!s.routes&&!s.env);
+          assert.equal(s.d1_databases[0].database_id,'80b97a6c-12d6-4906-940f-09af6b9aa9a8');
+          assert.notEqual(s.d1_databases[0].database_id,p.d1_databases[0].database_id);
+          for(const [name,vars] of [['staging',s.vars],['production',p.vars],['preview',p.previews.vars]]){
+            const flags=Object.entries(vars).filter(([k])=>/ENABLED$|APPROVED$/.test(k)||k==='INTEROP_HOLDS');
+            assert.equal(flags.length,18,name);
+            assert.ok(flags.every(([,v])=>v==='false'),name);
+            assert.equal(vars.INTEROP_LOG_ENABLED,'false');
+            assert.equal(vars.INTEROP_MONITOR_ENABLED,'false');
+          }
+          assert.equal(m.status,'BLOCKED');assert.equal(m.developmentDecision,'ACCEPTANCE_DEFERRED_NOT_PASS');
+          assert.equal(m.e2e.length,24);assert.ok(m.e2e.every(x=>x.status==='DEFERRED'));
+          assert.equal(m.productionExecutor.status,'PENDING');
+          assert.equal(fs.readdirSync('migrations').filter(x=>x.endsWith('.sql')).length,13);
+          console.log('PASS: NO-GO, all 18 flags OFF, no migrations');
+          JS
+      - run: npm ci --no-audit --no-fund
+      - run: node --experimental-strip-types --test tests/phase9-monitor-evidence.test.mjs tests/contract03-monitor.test.mjs tests/contract03-interop-log.test.mjs
+      - run: npm run typecheck
+      - run: npx --no-install wrangler deploy --dry-run --config wrangler.phase3-staging.jsonc
+      - name: Deploy read-only UI with interop monitor disabled
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 50c5789f4e6e123745c2fbf3004e1c44
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          npx --no-install wrangler deploy --config wrangler.phase3-staging.jsonc
+      - name: GET-only verify Phase 9 UI assets and monitor 404 while disabled
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin='https://jogjatrip-phase3-staging.azzahraghania110.workers.dev',version='p9-20261201-a';
+          async function get(path){
+            const r=await fetch(origin+path,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+            return r;
+          }
+          async function verifiedAsset(path,pattern){
+            for(let i=0;i<7;i++){
+              const r=await get(path+(path.includes('?')?'&':'?')+'v='+version+'&probe='+i);
+              assert.equal(r.status,200,path);
+              const body=await r.text();if(pattern.test(body))return body;
+              if(i<6)await new Promise(res=>setTimeout(res,1500));
+            }
+            throw Error('Expected fresh static UI asset not served: '+path);
+          }
+          const h=await(await get('/api/health')).json();
+          assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
+          for(const k of ['bookingEnabled','contract03CheckoutEnabled','simulationCustomerEnabled','singleServiceBuilderEnabled','productionReleaseReady'])assert.equal(h[k],false,k);
+          const monitor=await get('/api/v1/interop/monitor?correlationId=TRP-'+'a'.repeat(32));
+          assert.equal(monitor.status,404,'Flag-OFF monitor must remain inaccessible');
+          const html=await verifiedAsset('/interop-monitor.html',/id="monitorEvidence"/);
+          for(const name of ['/interop-monitor.js','/interop-monitor.css'])assert.ok(html.includes(name+'?v='+version),'Monitor assets version missing: '+name);
+          await verifiedAsset('/interop-monitor.js',/Cakupan observasi/);
+          await verifiedAsset('/interop-monitor.css',/#monitorEvidence/);
+          console.log('PASS: Phase 9 staging UI visible; monitor API remains 404 with feature flag OFF');
+          JS
