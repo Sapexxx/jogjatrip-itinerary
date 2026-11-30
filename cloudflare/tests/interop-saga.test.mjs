@@ -387,7 +387,7 @@ test('candidate payment: all selected providers must advertise durable simulated
 });
 test('candidate payment: one stable reference, provider amounts from persisted quote, paid receipts preserved',async t=>{
  const f=await fixture(t,['transport','wisata'],'simulated'),a=fake('transport'),b=fake('wisata'),seen=[];
- for(const v of [a,b]){v.client.capabilities=async()=>({contract:'0.2.0',holds:true,durableStorage:true,holdTtlMinutes:15,paymentSupported:true,paymentMode:'simulated'});v.client.confirmSimulated=async(id,key,p)=>{seen.push({id,key,p});return {holdId:id,reservationState:'reserved',paymentState:'paid',voucher:{code:'V-'+id,note:'fixture'},payment:{method:'simulated',reference:p.reference,paidAt:new Date(time).toISOString()}}}}
+ for(const v of [a,b]){v.client.capabilities=async()=>({contract:v===a?'0.2.0':'0.3.0',holds:true,durableStorage:true,holdTtlMinutes:15,paymentSupported:true,paymentMode:'simulated'});v.client.confirmSimulated=async(id,key,p)=>{seen.push({id,key,p});return {holdId:id,reservationState:'reserved',paymentState:'paid',voucher:{code:'V-'+id,note:'fixture'},payment:{method:'simulated',reference:p.reference,paidAt:new Date(time).toISOString()}}}}
  const s=run(f,{transport:a.client,wisata:b.client});assert.equal((await s.hold(f.id,f.token)).status,'AWAITING_CONFIRMATION');assert.equal((await s.confirm(f.id,f.token)).status,'CONFIRMED');
  assert.equal(seen.length,2);assert.equal(seen[0].p.reference,'PAY-'+f.id);assert.equal(seen[1].p.reference,seen[0].p.reference);assert.deepEqual(seen.map(x=>x.p.amount),[10000,10000]);assert.notEqual(seen[0].key,seen[1].key);
  assert.equal((await operations(f)).filter(x=>x.operation==='CONFIRM'&&x.result?.payment?.reference===seen[0].p.reference).length,2);

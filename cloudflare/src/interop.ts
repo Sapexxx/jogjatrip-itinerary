@@ -1,4 +1,4 @@
-/** Contract 0.2.0 draft consumer. I1: isolated module, not wired into any Worker route.
+/** Contract 0.2.0 / 0.3.0 consumer. Additive compatibility; provider capabilities remain authoritative.
  * Master: 01_KONTRAK_INTEROP_0.2.md sections 2–10; CRS 0.1.1.
  * A provider response is not proof of payment or atomic cross-provider reservation.
  */
@@ -10,10 +10,10 @@ export type HoldState = 'awaiting_payment' | 'reserved' | 'cancelled' | 'expired
 export type PaymentState = 'unpaid' | 'paid' | 'refunded' | 'partially_refunded' | 'expired' | 'not_applicable';
 export type CustomerField='name'|'phone'|'email';
 export interface Capabilities {
- contract: '0.2.0'; provider: ProviderKind; entityTypes: string[]; holds: boolean;
+ contract: '0.2.0'|'0.3.0'; provider: ProviderKind; entityTypes: string[]; holds: boolean;
  holdTtlMinutes: number; durableStorage: boolean; location: 'point'|'region';
  requiredCustomerFields: CustomerField[]; optionalCustomerFields: CustomerField[]; maxQuantity:number;
- paymentSupported?:boolean; paymentMode?:'none'|'simulated';
+ paymentSupported?:boolean; paymentMode?:'none'|'simulated'; bookingEvents?:boolean; cancelSupported?:boolean;
 }
 export interface OfferQuery {
  startDate: string; endDate?: string; regionId?: string; lat?: number; lng?: number;
@@ -44,7 +44,7 @@ export interface HoldConfirmed {holdId:string; reservationState:'reserved'; paym
 export interface HoldReleased {holdId:string; reservationState:'cancelled'}
 export interface HoldSnapshot {
  holdId:string; reservationState:HoldState; paymentState?:PaymentState; voucher?:Voucher; payment?:PaymentReceipt;
- expiresAt:string|null; externalRef:string; offerId:string; totalPrice:number; currency:'IDR';
+ expiresAt:string|null; externalRef:string; offerId:string; totalPrice:number; currency:'IDR'; refundAmount?:number;
 }
 type Fetcher = (url:string, init:RequestInit)=>Promise<Response>;
 export interface InteropConfig {
@@ -109,19 +109,21 @@ function queryParams(entity:InteropEntity,input:OfferQuery):URLSearchParams{
  return p;
 }
 function parseCapabilities(x:unknown,provider:ProviderKind):Capabilities{
- const o=record(x);requireShape(o.contract==='0.2.0'&&o.provider===provider&&Array.isArray(o.entityTypes)&&o.entityTypes.length>0);
+ const o=record(x);requireShape((o.contract==='0.2.0'||o.contract==='0.3.0')&&o.provider===provider&&Array.isArray(o.entityTypes)&&o.entityTypes.length>0);
  const fields=new Set(['name','phone','email']);
  function customerFields(value:unknown,fallback:CustomerField[]):CustomerField[]{
   if(value===undefined)return fallback;
   requireShape(Array.isArray(value));
   return [...new Set(value.map(v=>oneOf<CustomerField>(v,fields)))];
  }
- return {contract:'0.2.0',provider,entityTypes:(o.entityTypes as unknown[]).map(v=>oneOf<InteropEntity>(v,new Set(Object.values(entityByProvider)))),holds:bool(o.holds),
+ return {contract:o.contract,provider,entityTypes:(o.entityTypes as unknown[]).map(v=>oneOf<InteropEntity>(v,new Set(Object.values(entityByProvider)))),holds:bool(o.holds),
  holdTtlMinutes:integer(o.holdTtlMinutes,1),durableStorage:bool(o.durableStorage),location:oneOf<'point'|'region'>(o.location,new Set(['point','region'])),
  requiredCustomerFields:customerFields(o.requiredCustomerFields,['name','phone']),optionalCustomerFields:customerFields(o.optionalCustomerFields,[]),
  maxQuantity:o.maxQuantity===undefined?1:integer(o.maxQuantity,1),
  ...(o.paymentSupported===undefined?{}:{paymentSupported:bool(o.paymentSupported)}),
- ...(o.paymentMode===undefined?{}:{paymentMode:oneOf<'none'|'simulated'>(o.paymentMode,new Set(['none','simulated']))})};
+ ...(o.paymentMode===undefined?{}:{paymentMode:oneOf<'none'|'simulated'>(o.paymentMode,new Set(['none','simulated']))}),
+ ...(o.bookingEvents===undefined?{}:{bookingEvents:bool(o.bookingEvents)}),
+ ...(o.cancelSupported===undefined?{}:{cancelSupported:bool(o.cancelSupported)})};
 }
 function parseOffers(x:unknown,provider:ProviderKind,query:URLSearchParams):Offers{
  const o=record(x),entity=entityByProvider[provider];
@@ -186,7 +188,21 @@ function parseSnapshot(x:unknown,id:string):HoldSnapshot{
  const result:HoldSnapshot={holdId:holdIdentifier(id),reservationState:state,paymentState:payment(o.paymentState),
   externalRef:external(o.externalRef),offerId:str(o.offerId),totalPrice:integer(o.totalPrice),currency:idr(o.currency),expiresAt};
  if(o.voucher!==undefined)result.voucher=voucher(o.voucher);
- if(o.payment!==undefined){result.payment=receipt(o.payment);requireShape(result.paymentState==='paid')}
+ if(o.payment!==undefined){
+  result.payment=receipt(o.payment);
+  requireShape(result.paymentState==='paid'||(state==='cancelled'&&(result.paymentState==='refunded'||result.paymentState==='partially_refunded')));
+ }
+ if(o.refundAmount!==undefined){
+  const amount=integer(o.refundAmount,0,result.totalPrice);
+  requireShape(state==='cancelled');
+  if(result.paymentState==='partially_refunded')requireShape(!!result.payment&&amount>0&&amount<result.totalPrice);
+  else if(result.paymentState==='refunded')requireShape(!!result.payment&&amount===result.totalPrice);
+  else requireShape(['unpaid','not_applicable','paid'].includes(result.paymentState!)&&amount===0);
+  result.refundAmount=amount;
+ }
+ // A CANCEL with a historical receipt must expose the journal; old RELEASE need not.
+ if(state==='cancelled'&&result.payment)requireShape(result.refundAmount!==undefined);
+ if(result.paymentState==='partially_refunded')requireShape(state==='cancelled'&&!!result.payment&&result.refundAmount!==undefined);
  requireShape(state!=='reserved'||result.voucher!==undefined);
  return result;
 }

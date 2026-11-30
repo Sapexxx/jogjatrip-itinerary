@@ -31,7 +31,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
   const c=clients[provider];if(!c)throw Error('Missing trusted provider client '+provider);
   return c;
  };
- async function paymentReady(providers:ProviderKind[]){try{for(const p of providers){const c=client(p);if(!c.capabilities||!c.confirmSimulated)return false;const cap=await c.capabilities();if(cap.contract!=='0.2.0'||cap.holdTtlMinutes!==15||cap.paymentSupported!==true||cap.paymentMode!=='simulated'||cap.durableStorage!==true||cap.holds!==true)return false;}return true;}catch{return false;}}
+ async function paymentReady(providers:ProviderKind[]){try{for(const p of providers){const c=client(p);if(!c.capabilities||!c.confirmSimulated)return false;const cap=await c.capabilities();if((cap.contract!=='0.2.0'&&cap.contract!=='0.3.0')||cap.holdTtlMinutes!==15||cap.paymentSupported!==true||cap.paymentMode!=='simulated'||cap.durableStorage!==true||cap.holds!==true)return false;}return true;}catch{return false;}}
  const result=(orderId:string,status:SagaStatus,reason:string,completed:number,total:number):SagaResult=>({orderId,status,reason,completed,total});
  const expiryOk=(hold:HoldCreated)=>Number.isFinite(Date.parse(hold.expiresAt))&&Date.parse(hold.expiresAt)>now()+minimum;
  async function releaseSaved(proof:Awaited<ReturnType<Journal['claimLock']>>,holds:{index:number;provider:ProviderKind;holdId:string}[]){
