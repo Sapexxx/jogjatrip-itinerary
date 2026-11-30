@@ -75,7 +75,7 @@ const supplemental=[
  probe('S5','PR-2: CRS katalog hotel',one('stay','/api/v1/hotels?city=Sleman',d=>{
   const a=array(d,'hotels');assert.ok(a?.length,'Katalog hotel kosong');const missing=a.filter(x=>x.provider!=='hotel'||x.entityType!=='lodging'||typeof x.resourceId!=='string'||!x.resourceId||!vocabulary.regions.some(r=>r.conceptId===x.regionId)||typeof x.name!=='string'||!x.name||x.currency!=='IDR'||x.priceUnit!=='night');assert.equal(missing.length,0,missing.length+'/'+a.length+' hotel belum memenuhi CRS lodging (provider, entityType, resourceId, regionId, name, currency, priceUnit)');return a.length+' hotel CRS lodging'
  })),
- Promise.resolve(skip('S6','PR-3: Capabilities booking Wisata (legacy, superseded)','Endpoint legacy /api/v1/partner/capabilities and PENDING/durableStorage=true expectation are not implemented; historical audit 24 Nov returned 404. Historical legacy endpoint is not proof of Contract 0.2 readiness; see current W2 evidence separately.')),
+ Promise.resolve(skip('S6','PR-3: Capabilities booking Wisata (legacy, superseded)','Endpoint legacy /api/v1/partner/capabilities and PENDING/durableStorage=true expectation are not implemented; historical audit 24 Nov returned 404. This SKIP is not a PASS and is not proof of Contract 0.2 readiness; see current W2 evidence separately.')),
  probe('S7','CRS JogjaTrip ↔ JogjaTrans',r=>multi([
   ['trip','trip','/api/semantic',d=>sameVocabulary(d,'trip')],
   ['trans','trans','/api/v1/semantic',d=>sameVocabulary(d,'trans')]
