@@ -1,6 +1,6 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {Miniflare,convertV4MiniflareOptions} from 'miniflare';import worker from '../src/index.ts';import {cleanEventPage,syncProviderEvents,syncBookingEvents,eventMonitor,planEventFingerprint} from '../src/booking-event-feed.ts';import {createPlan} from '../src/plans.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {Miniflare,convertV4MiniflareOptions} from 'miniflare';import worker from '../src/index.ts';import {cleanEventPage,syncProviderEvents,syncBookingEvents,eventMonitor,planEventFingerprint,planEventHint} from '../src/booking-event-feed.ts';import {createPlan} from '../src/plans.ts';
 const key=k=>'fixture-event-'+k+'-123456789012345678901234567890';
-const event=(k,seq,over={})=>({eventId:k+':'+seq,sequence:seq,provider:k,type:'booking.created',resourceId:k==='wisata'?'101':'ROOM-01',quantity:1,visitDate:'2026-12-12',status:k==='wisata'?'PAID':'confirmed',occurredAt:'2026-11-29T08:00:00.000Z',...over});
+const event=(k,seq,over={})=>({schemaVersion:'1',eventId:k+':'+seq,sequence:seq,provider:k,type:'booking.created',resourceId:k==='wisata'?'101':'ROOM-01',quantity:1,visitDate:'2026-12-12',status:'reserved',occurredAt:'2026-11-29T08:00:00.000Z',...over});
 const page=(events,after=0,hasMore=false)=>({events,nextCursor:events.at(-1)?.sequence??after,hasMore});
 const response=p=>Response.json(p);
 async function fixture(t){
@@ -11,17 +11,18 @@ async function fixture(t){
  const trigger=migration.match(/CREATE TRIGGER[\s\S]*?END;/)[0];
  for(const sql of migration.replace(trigger,'').split(';').map(s=>s.trim()).filter(Boolean))await DB.prepare(sql).run();
  await DB.prepare(trigger).run();
- const env={DB,ASSETS:{fetch:async()=>new Response('assets')},BOOKING_ENABLED:'false',BOOKING_EVENT_ENABLED:'true',BOOKING_EVENT_SCOPE:'staging',BOOKING_EVENT_HOTEL_TOKEN:key('hotel'),BOOKING_EVENT_TRANSPORT_TOKEN:key('transport'),BOOKING_EVENT_WISATA_TOKEN:key('wisata'),BOOKING_EVENT_OPERATOR_TOKEN:key('operator')};
+ for(const sql of readFileSync(new URL('../migrations/0008_contract03_event_backoff.sql',import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await DB.prepare(sql).run();
+ const env={DB,ASSETS:{fetch:async()=>new Response('assets')},BOOKING_ENABLED:'false',BOOKING_EVENT_ENABLED:'true',BOOKING_EVENT_SCOPE:'staging',HOTEL_API_URL:'https://jogjastay-interop-02.jogjawisata.workers.dev',TRANSPORT_API_URL:'https://jogjatrans-interop-02.jogjawisata.workers.dev',WISATA_API_URL:'https://jogjawisata-interop-staging.vercel.app',BOOKING_EVENT_HOTEL_TOKEN:key('hotel'),BOOKING_EVENT_TRANSPORT_TOKEN:key('transport'),BOOKING_EVENT_WISATA_TOKEN:key('wisata'),BOOKING_EVENT_OPERATOR_TOKEN:key('operator')};
  return {DB,env};
 }
-test('source-aligned feed accepts optional Wisata fields and strips PII; rejects invalid sequence/date/state/page',()=>{
- const e=event('wisata',2,{guestName:'PRIVATE',bookingReference:'SECRET',endDate:null,paymentState:null});
+test('canonical v1 feed accepts nullable fields and rejects PII, wrong schemaVersion, invalid sequence/date/state/page',()=>{
+ const e=event('wisata',2,{endDate:null,paymentState:null});
  const clean=cleanEventPage(page([e]),'wisata',0);assert.equal(clean.events[0].endDate,undefined);assert.equal(clean.events[0].paymentState,undefined);assert.doesNotMatch(JSON.stringify(clean),/PRIVATE|SECRET/);
- for(const bad of [page([e,e]),page([event('hotel',1)]),page([event('wisata',1,{visitDate:'2026-02-30'})]),page([event('wisata',1,{occurredAt:'2026-11-29T25:00:00.000Z'})]),page([event('wisata',1,{status:'bogus'})]),{...page([e]),nextCursor:999},page([],0,true)])assert.throws(()=>cleanEventPage(bad,'wisata',0),/INVALID_EVENT_PAGE/);
+ for(const bad of [page([{...e,guestName:'PRIVATE'}]),page([{...e,schemaVersion:undefined}]),page([{...e,schemaVersion:'2'}]),page([{...e,status:'PAID'}]),page([{...e,paymentState:'reserved'}]),page([e,e]),page([event('hotel',1)]),page([event('wisata',1,{visitDate:'2026-02-30'})]),page([event('wisata',1,{occurredAt:'2026-11-29T25:00:00.000Z'})]),page([event('wisata',1,{status:'bogus'})]),{...page([e]),nextCursor:999},page([],0,true)])assert.throws(()=>cleanEventPage(bad,'wisata',0),/INVALID_EVENT_PAGE/);
 });
 test('dedicated scoped GET, durable cursor, pagination, no duplicate inventory or order writes',async t=>{
  const {DB,env}=await fixture(t);let calls=[];
- const fetcher=async(u,i)=>{const url=new URL(u);calls.push({url,i});assert.equal(url.origin,'https://jogjawisata-interop-staging.vercel.app');assert.equal(url.pathname,'/api/v1/interop/booking-events');assert.equal(i.method,'GET');assert.equal(i.redirect,'manual');assert.equal(i.headers.Authorization,'Bearer '+key('wisata'));const after=Number(url.searchParams.get('after'));return response(after===0?page([event('wisata',2,{guestName:'PRIVATE'})],0,true):after===2?page([event('wisata',7)],2):page([],7));};
+ const fetcher=async(u,i)=>{const url=new URL(u);calls.push({url,i});assert.equal(url.origin,'https://jogjawisata-interop-staging.vercel.app');assert.equal(url.pathname,'/api/v1/interop/booking-events');assert.equal(i.method,'GET');assert.equal(i.redirect,'manual');assert.equal(i.headers.Authorization,'Bearer '+key('wisata'));const after=Number(url.searchParams.get('after'));return response(after===0?page([event('wisata',2)],0,true):after===2?page([event('wisata',7)],2):page([],7));};
  assert.equal((await syncProviderEvents(env,'wisata',fetcher)).nextCursor,2);
  assert.equal((await syncProviderEvents(env,'wisata',fetcher)).nextCursor,7);
  assert.equal((await syncProviderEvents(env,'wisata',fetcher)).received,0);
@@ -35,8 +36,10 @@ test('misconfigured/reused token never fetches; malformed page or redirect canno
  assert.equal((await syncProviderEvents({...env,BOOKING_EVENT_ENABLED:'false'},'hotel',fetcher)).status,'disabled');
  assert.equal((await syncProviderEvents({...env,HOTEL_PARTNER_TOKEN:key('hotel')},'hotel',fetcher)).status,'disabled');
  assert.equal((await syncProviderEvents({...env,BOOKING_EVENT_TRANSPORT_TOKEN:key('hotel')},'hotel',fetcher)).status,'disabled');assert.equal(n,0);
- assert.equal((await syncProviderEvents(env,'hotel',async()=>new Response(null,{status:302,headers:{Location:'https://untrusted.invalid'}}))).status,'unavailable');
- assert.equal((await syncProviderEvents(env,'hotel',async()=>response(page([event('hotel',1),event('hotel',2,{status:'bogus'})])))).status,'unavailable');
+ let tick=Date.parse('2026-11-30T06:00:00Z');
+ assert.equal((await syncProviderEvents(env,'hotel',async()=>new Response(null,{status:302,headers:{Location:'https://untrusted.invalid'}}),()=>tick)).status,'unavailable');
+ tick+=120000;
+ assert.equal((await syncProviderEvents(env,'hotel',async()=>response(page([event('hotel',1),event('hotel',2,{status:'bogus'})])),()=>tick)).status,'unavailable');
  assert.equal((await eventMonitor(env)).peers.hotel.cursor,0);
 });
 test('concurrent duplicate page is idempotent; conflicting identity rolls back entire batch',async t=>{
@@ -70,3 +73,34 @@ test('one failing peer cannot block others; no cross-origin credential forwardin
  const {env}=await fixture(t);const result=await syncBookingEvents(env,async(u,i)=>{const k=u.includes('jogjastay')?'hotel':u.includes('jogjatrans')?'transport':'wisata';assert.equal(i.headers.Authorization,'Bearer '+key(k));return k==='hotel'?new Response(null,{status:401}):response(page([event(k,1)]));});assert.equal(result.peers.hotel.status,'unavailable');assert.equal(result.peers.transport.status,'ok');assert.equal(result.peers.wisata.status,'ok');
 });
 test('monitor and quote hint UI keep tokens out of browser storage, no automatic booking',()=>{const ui=readFileSync(new URL('../web/interop-monitor.js',import.meta.url),'utf8'),plan=readFileSync(new URL('../web/itinerary.js',import.meta.url),'utf8');assert.doesNotMatch(ui,/localStorage|sessionStorage|innerHTML/);assert.match(ui,/input.value=''/);assert.match(plan,/d.fingerprint!==q.eventFingerprint/);assert.match(plan,/jtInvalidateQuote\(\);jtI5QuoteRevision\+\+/);});
+
+test('persistent backoff 2/4/8/15 minutes resets on success, failure never advances cursor',async t=>{
+ const {env}=await fixture(t);let tick=Date.parse('2026-11-30T06:00:00Z'),calls=0;
+ const fetcher=async()=>{calls++;return new Response(null,{status:503})};
+ for(const minutes of [2,4,8,15,15]){
+  const failed=await syncProviderEvents(env,'hotel',fetcher,()=>tick);
+  assert.equal(failed.retryAt,new Date(tick+minutes*60000).toISOString());
+  const before=calls;const skipped=await syncProviderEvents(env,'hotel',fetcher,()=>tick+1000);
+  assert.equal(skipped.backoff,true);assert.equal(calls,before);assert.equal((await eventMonitor(env)).peers.hotel.cursor,0);
+  tick+=minutes*60000;
+ }
+ const result=await syncProviderEvents(env,'hotel',async()=>response(page([event('hotel',1)])),()=>tick);
+ assert.equal(result.nextCursor,1);assert.equal((await eventMonitor(env)).peers.hotel.failureCount,0);
+ assert.equal((await eventMonitor(env)).peers.hotel.retryAt,null);
+});
+test('scope configuration never sends reader token to unexpected origins; canonical statuses are independent',async t=>{
+ const {env}=await fixture(t);let calls=0;
+ assert.equal((await syncProviderEvents({...env,HOTEL_API_URL:'https://untrusted.invalid'},'hotel',async()=>{calls++;return response(page([]))})).status,'disabled');
+ assert.equal(calls,0);
+ const accepted=cleanEventPage(page([event('hotel',1,{status:'cancelled',previousStatus:'reserved',paymentState:'partially_refunded'})]),'hotel',0);
+ assert.equal(accepted.events[0].paymentState,'partially_refunded');
+});
+test('saved itinerary hint flags relevant events received after save without asserting stock or mutating plan',async t=>{
+ const {env,DB}=await fixture(t);const activities=[{sourceItem:{type:'wisata',destinationId:101,visitDate:'2026-12-12',quantity:1,tier:'base'}}];
+ const savedAt='2026-11-30T06:00:00.000Z';
+ assert.equal((await planEventHint(env,activities,savedAt)).needsRecheck,false);
+ await syncProviderEvents(env,'wisata',async()=>response(page([event('wisata',1)])),()=>Date.parse(savedAt)+1000);
+ assert.equal((await planEventHint(env,activities,savedAt)).needsRecheck,true);
+ assert.equal((await planEventHint(env,activities,'2026-11-30T06:00:02.000Z')).needsRecheck,false);
+ assert.equal((await DB.prepare('SELECT COUNT(*) n FROM jt_plans').first()).n,0);
+});

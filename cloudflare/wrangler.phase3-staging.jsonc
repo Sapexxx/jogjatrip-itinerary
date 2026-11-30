@@ -36,5 +36,10 @@
     "PHASE4_DEMO_ENABLED": "false",
     "BOOKING_EVENT_ENABLED": "false",
     "BOOKING_EVENT_SCOPE": "staging"
+  },
+  "triggers": {
+    "crons": [
+      "*/2 * * * *"
+    ]
   }
 }

@@ -43,7 +43,7 @@ jobs:
           assert.equal(c.vars.BOOKING_EVENT_SCOPE,'staging');
           for(const k of ['BOOKING_ENABLED','BOOKING_EVENT_ENABLED','INTEROP_STAGING_APPROVED','INTEROP_HOLDS','INTEROP_PREPARE_ENABLED','INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED','INTEROP_SIMULATION_EXECUTION_ENABLED','INTEROP_SIMULATION_CUSTOMER_ENABLED','PHASE4_DEMO_ENABLED'])assert.equal(c.vars[k],'false',k);
           for(const [k,v] of Object.entries(c.vars))if(/ENABLED$/.test(k))assert.equal(v,'false',k);
-          assert.equal(c.routes,undefined);assert.equal(c.env,undefined);assert.equal(c.triggers,undefined);
+          assert.equal(c.routes,undefined);assert.equal(c.env,undefined);assert.deepEqual(c.triggers,{crons:['*/2 * * * *']});
           console.log('PASS isolated staging configuration; all transaction/event gates OFF');
           JS
       - run: npm ci --no-audit --no-fund

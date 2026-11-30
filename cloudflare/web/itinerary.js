@@ -180,15 +180,15 @@ function jtInvalidateQuote(){
  integrated.quote=null;integrated.quoteAt=0;const out=ie('ibQuoteResult');if(out)out.textContent='Pilihan berubah. Periksa harga & stok kembali.';const customer=ie('ibCustomer');if(customer)customer.hidden=true;window.JTPhase3Checkout?.invalidate();
 }
 function jtTimelineRefresh(){jtInvalidateQuote();integratedRender()}
-// Only checks owner-scoped hints for a quote actually issued with feed enabled.
+// Only checks owner-scoped hints when the Worker advertises the feed or issued an event-aware quote.
 let jtHintBusy=false;
 async function jtCheckBookingEventHint(){
  const q=integrated.quote,id=planState.id,token=planState.accessToken;
- if(jtHintBusy||!q?.eventFingerprint||!id||!token||document.visibilityState!=='visible'||!document.getElementById('journey')?.classList.contains('active'))return;
+ if(jtHintBusy||(!q?.eventFingerprint&&window.JTBookingEventHintsEnabled!==true)||!id||!token||document.visibilityState!=='visible'||!document.getElementById('journey')?.classList.contains('active'))return;
  jtHintBusy=true;const status=ie('jtEventHint');
  try{const r=await fetch('/api/interop/itineraries/'+encodeURIComponent(id)+'/event-hint',{headers:{'X-Plan-Token':token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error('hint unavailable');const d=await r.json();if(!/^[a-f0-9]{64}$/.test(d.fingerprint))throw Error('invalid hint');if(planState.id!==id||integrated.quote!==q)return;
- if(d.fingerprint!==q.eventFingerprint){jtInvalidateQuote();jtI5QuoteRevision++;window.JTInteropI5Mounted?.refresh('plan');if(status)status.textContent='Ada perubahan provider yang relevan. Periksa ulang harga dan ketersediaan; itinerary tidak diubah otomatis.';}
- else if(status)status.textContent='Tidak ada perubahan baru pada inbox. Ketersediaan tetap mengikuti API provider.';
+ if(q?.eventFingerprint&&d.fingerprint!==q.eventFingerprint){jtInvalidateQuote();jtI5QuoteRevision++;window.JTInteropI5Mounted?.refresh('plan');if(status)status.textContent='Ada perubahan provider yang relevan. Periksa ulang harga dan ketersediaan; itinerary tidak diubah otomatis.';}
+ else if(status)status.textContent=!q&&d.needsRecheck===true?'Perlu cek ulang harga dan ketersediaan rencana tersimpan.':q?'Tidak ada perubahan baru pada inbox. Ketersediaan tetap mengikuti API provider.':'';
  }catch{if(planState.id===id&&integrated.quote===q&&status)status.textContent='Informasi event belum dapat diperiksa. Periksa harga dan stok langsung sebelum checkout.';}
  finally{jtHintBusy=false;}
 }

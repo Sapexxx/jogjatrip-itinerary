@@ -1,5 +1,5 @@
 import type { WorkerEnv } from './types.ts';
-import {eventScope,eventOperatorAuthorized,eventMonitor,syncBookingEvents,planEventFingerprint} from './booking-event-feed.ts';
+import {eventScope,eventOperatorAuthorized,eventMonitor,syncBookingEvents,planEventFingerprint,planEventHint} from './booking-event-feed.ts';
 import {handlePhase4Demo,demoEnabled} from './phase4-demo.ts';
 import {createInteropReadGateway} from './interop-gateway.ts';
 import {JournalError} from './interop-journal.ts';
@@ -30,7 +30,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  if(p.length===5&&p[1]==='interop'&&p[2]==='itineraries'&&p[4]==='event-hint'&&method==='GET'){
   if(!eventScope(env))fail(404,'Endpoint tidak tersedia');
   const plan=await authorizedPlan(env,p[3],req);
-  return Response.json({fingerprint:await planEventFingerprint(env,plan.activities)},{headers:{'Cache-Control':'no-store'}});
+  return Response.json(await planEventHint(env,plan.activities,plan.updatedAt),{headers:{'Cache-Control':'no-store'}});
  }
  // I5: recover the original persisted checkout without repeating preflight or creating an order.
  if(p.length===5&&p[1]==='interop'&&p[2]==='itineraries'&&p[4]==='prepare'&&method==='GET'){
