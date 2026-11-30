@@ -66,9 +66,22 @@ jobs:
           const h=await(await get('/api/health')).json();
           assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
           for(const k of ['bookingEnabled','contract03PricingEnabled','contract03CheckoutEnabled','simulationCustomerEnabled','singleServiceBuilderEnabled','productionReleaseReady'])assert.equal(h[k],false,k);
-          const sim=await(await get('/checkout-simulation.js')).text();assert.match(sim,/1\. Tahan pilihan/);assert.match(sim,/jt-stage-proof/);
-          const builder=await(await get('/package-builder.js')).text();assert.match(builder,/Habis untuk tanggal ini/);
-          const css=await(await get('/pages/trip-flow.css')).text();assert.match(css,/jt-stage-proof/);
-          const html=await(await get('/')).text();assert.match(html,/Lengkapi perjalanan dengan layanan tambahan/);
-          console.log('PASS: staging assets updated and 18 flags remain OFF');
+          // Cloudflare static assets can temporarily retain the previous response for an unversioned URL.
+          // Check the same cache-busted asset URLs the HTML references, and retain strict source assertions.
+          const version='p6-20261201-b';
+          async function asset(path,pattern){
+            for(let attempt=0;attempt<8;attempt++){
+              const suffix='?v='+version+(attempt?'&probe='+attempt:'');
+              const body=await(await get(path+suffix)).text();
+              if(pattern.test(body))return body;
+              if(attempt<7)await new Promise(resolve=>setTimeout(resolve,2000));
+            }
+            throw new Error('New staging asset was not served: '+path);
+          }
+          const sim=await asset('/checkout-simulation.js',/1\. Tahan pilihan/);assert.match(sim,/jt-stage-proof/);
+          await asset('/package-builder.js',/Habis untuk tanggal ini/);
+          await asset('/pages/trip-flow.css',/jt-stage-proof/);
+          const html=await asset('/',/Lengkapi perjalanan dengan layanan tambahan/);
+          for(const p of ['/package-builder.js','/checkout.js','/checkout-simulation.js','/order-status.js','/pages/trip-flow.css'])assert.ok(html.includes(p+'?v='+version),'Versioned asset link absent: '+p);
+          console.log('PASS: staging serves the new versioned Prompt6 assets; 18 transaction flags OFF');
           JS
