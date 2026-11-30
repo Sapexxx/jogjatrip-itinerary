@@ -76,6 +76,10 @@ export function projectCheckout(view:View,cancellations:LineCancellation[]=[],fa
  const canonical=checkout.intent.contractVersion==='0.3.0'?{correlationId:checkout.externalRef,orderStatus:((status==='CONFIRMED'&&effective.every(i=>i.paymentVerified))?'paid':status==='PARTIAL'?'partially_fulfilled':status==='UNKNOWN'||status==='IN_FLIGHT'?'pending_confirmation':status==='COMPENSATED'?'cancelled':status==='AWAITING_CONFIRMATION'?'awaiting_payment':'draft') as NonNullable<PublicCheckoutStatus['orderStatus']>}:{};
  return {orderId:checkout.orderId,...canonical,...(view.selection&&!operations.some(o=>o.operation==='RELEASE')?{selection:view.selection}:{}),status,totalItems:items.length,items,...(holdExpiresAt?{holdExpiresAt}:{}),paymentVerified:status==='CONFIRMED'&&effective.length>0&&effective.every(i=>i.paymentVerified),paymentMode:checkout.intent.paymentMode==='simulated'?'simulated':'reservation_only',bookingsAtomic:false,verifiedBy:'D1_JOURNAL'};
 }
+export async function projectStoredCheckout(db:D1Binding,view:SelectionView){
+ const {checkout}=view;
+ return projectCheckout(view,checkout.intent.contractVersion==='0.3.0'?await readLineCancellations(db,checkout.orderId,checkout.offers.length):[],checkout.intent.contractVersion==='0.3.0'?await readFailureRefunds(db,checkout.orderId,checkout.offers.length):[]);
+}
 export function createInteropReadGateway(db:D1Binding){
  const journal=createInteropJournal(db);
  return Object.freeze({

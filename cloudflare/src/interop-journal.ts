@@ -290,6 +290,14 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   return {checkout,operations,selection:{...proposal,accepted:!!row}};
  }
  async function readJournal(id:string,token:string){return readView(await auth(id,token))}
+ /** Internal plan-owner path only. Caller MUST authenticate the plan first. */
+ async function readPlanCheckout(planId:string,lock:string){
+  if(!/^I5_[a-f0-9]{64}$/.test(lock))return null;
+  const row=await db.prepare('SELECT * FROM jt_checkout_requests WHERE key_hash=?').bind(lock.slice(3)).first();
+  if(!row)return null;const checkout=rowCheckout(row);
+  if(checkout.intent.contractVersion!=='0.3.0'||checkout.intent.source.kind!=='plan'||checkout.intent.source.id!==planId)return null;
+  return readView(checkout);
+ }
  async function acceptSelection(id:string,token:string,excluded:unknown,payable:unknown){
   const proof=await claimLock(id,token);
   try{
@@ -306,5 +314,5 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
    return (await readJournal(id,token)).selection;
   }finally{await releaseLock(proof)}
  }
- return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,recordTerminalConfirmFailure,readJournal,acceptSelection});
+ return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,recordTerminalConfirmFailure,readJournal,acceptSelection,readPlanCheckout});
 }

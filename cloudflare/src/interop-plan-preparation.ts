@@ -127,7 +127,7 @@ export function createInteropPlanPreparation(
      throw new PreparationError('PRICE_CHANGED',409);
     const intent:CheckoutIntent={
      source:{kind:'plan',id:planId},customer:input.customer,consent:true,...(multi?{contractVersion:'0.3.0' as const}:{}),...(input.paymentMode==='simulated'?{paymentMode:'simulated' as const}:{}),
-     ...(fee?{serviceFee:fee}:{}),items:items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice}))
+     ...(fee?{serviceFee:fee}:{}),items:items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice,...(multi?{activityId:plan.activities[selected[i]].id}:{})}))
     };
     // A lost D1 acknowledgement cannot prove the INSERT did not commit.
     writeAttempted=true;

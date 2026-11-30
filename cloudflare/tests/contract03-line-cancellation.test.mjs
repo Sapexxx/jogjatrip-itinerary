@@ -122,3 +122,14 @@ test('unavailable provider is observed every two minutes until thirty-minute esc
  const rows=await readConfirmObservations(f.db,id,2);assert.equal(rows[0].state,'ESCALATED');
  await observePendingConfirms(f.db,{transport:client},()=>start+1920000);assert.equal(calls,2);assert.equal(await f.refundSum(),0);
 });
+
+test('checkout itinerary follows cancellation/refund immediately; invalid owner cannot view it',async t=>{
+ const f=await fixture(t),id=f.c.orderId,read=token=>worker.fetch(new Request('https://fixture.invalid/api/interop/checkouts/'+id+'/itinerary',{headers:{'X-Interop-Token':token}}),{DB:f.db});
+ const before=await (await read(token)).json();
+ assert.equal(before.activities[0].bookingStatus,'CONFIRMED');assert.equal(before.activities[0].voucherCode,'VOUCHER0');
+ assert.equal((await read('b'.repeat(64))).status,404);
+ await f.service().cancel(id,token,0);
+ const after=await (await read(token)).json();
+ assert.equal(after.activities[0].bookingStatus,'CANCELLED');assert.equal(after.activities[0].refundAmount,40000);assert.equal(after.activities[0].voucherCode,undefined);
+ assert.equal(after.activities[1].bookingStatus,'CONFIRMED');assert.equal(after.activities[1].voucherCode,'VOUCHER1');
+});

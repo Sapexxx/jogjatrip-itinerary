@@ -559,3 +559,22 @@ test('0.3 paid ledger never authorizes unpaid abort',async t=>{
  assert.equal((await f.bridge.failPayment(f.id,f.token)).status,'BLOCKED');
  assert.equal(f.a.calls.release+f.b.calls.release,0);
 });
+
+import {getPlan,syncPlan} from '../src/plans.ts';
+import {authorizedPlan} from '../src/db.ts';
+import {sha256} from '../src/core.ts';
+test('0.3 owned itinerary reflects journal after hold and confirm, preserves unrelated agenda',async t=>{
+ const id='PL-AAAAAAAAAAAA',planToken='plan-fixture-secret';
+ const f=await bridgeFixture(t,{intent:{contractVersion:'0.3.0',source:{kind:'plan',id},items:[{item:items.hotel,expectedTotal:10000,activityId:'AC-A'},{item:items.wisata,expectedTotal:10000,activityId:'AC-B'}]}});
+ const p={id,title:'Fixture',activities:[{id:'AC-C',type:'custom',title:'Agenda pribadi'},{id:'AC-B',type:'wisata',sourceItem:items.wisata},{id:'AC-A',type:'hotel',sourceItem:items.hotel}],updatedAt:new Date(time).toISOString()};
+ await f.db.prepare('INSERT INTO jt_plans(id,payload,secret_hash,order_lock,updated_at) VALUES(?,?,?,?,?)').bind(id,JSON.stringify(p),await sha256(planToken),'I5_'+await sha256('checkout_i4_hotel_wisata_0001'),p.updatedAt).run();
+ const env={DB:f.db},req=new Request('https://fixture.invalid',{headers:{'X-Plan-Token':planToken}});
+ await assert.rejects(getPlan(env,id,new Request('https://fixture.invalid')));
+ await f.bridge.hold(f.id,f.token);
+ const held=await getPlan(env,id,req);assert.equal(held.activities[1].bookingStatus,'HELD');assert.equal(held.activities[0].orderId,undefined);
+ await f.bridge.createPayment(f.id,f.token);f.allow();await f.bridge.confirm(f.id,f.token);
+ const synced=(await syncPlan(env,await authorizedPlan(env,id,req))).itinerary;
+ assert.equal(synced.activities[2].bookingStatus,'CONFIRMED');assert.equal(synced.activities[1].bookingStatus,'CONFIRMED');
+ assert.equal(synced.activities[0].title,'Agenda pribadi');assert.equal(synced.secretHash,undefined);assert.equal(synced.orderLock,undefined);
+ assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM jt_orders').first()).n,0);
+});

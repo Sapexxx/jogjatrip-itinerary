@@ -1,5 +1,7 @@
 import type { WorkerEnv } from './types.ts';
 import {PriceApprovalError} from './contract03-pricing.ts';
+import {checkoutItinerary} from './contract03-itinerary.ts';
+import {createInteropJournal} from './interop-journal.ts';
 import {checkout03Enabled} from './contract03-checkout.ts';
 import {eventScope,eventOperatorAuthorized,eventMonitor,syncBookingEvents,planEventFingerprint,planEventHint} from './booking-event-feed.ts';
 import {handlePhase4Demo,demoEnabled} from './phase4-demo.ts';
@@ -58,6 +60,10 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  // Phase 3: scoped operator-approved customer flow; never active on production.
  if(p.length===4&&p[1]==='interop'&&p[2]==='simulation'&&p[3]==='approval'&&method==='POST')return issueSimulationApproval(req,env);
  if(p.length===5&&p[1]==='interop'&&p[2]==='packages'&&p[4]==='customer-prepare'&&method==='POST')return handleCustomerPackagePreparation(req,env,p[3]);
+ if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='itinerary'&&method==='GET'){
+  const view=await createInteropJournal(env.DB).readJournal(p[3],req.headers.get('X-Interop-Token')||'');
+  return Response.json(await checkoutItinerary(env.DB,view),{headers:{'Cache-Control':'no-store'}});
+ }
  if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='accept-selection'&&method==='POST')return handleSelectionConsent(req,env,p[3]);
  if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='cancel-line'&&method==='POST')return handleLineCancellation(req,env,p[3]);
  if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='reconcile-confirm'&&method==='POST')return handleConfirmReconciliation(req,env,p[3]);

@@ -57,7 +57,20 @@
   const c=current();
   if(!c||data?.verifiedBy!=='D1_JOURNAL'||data.paymentMode!=='simulated'||data.source?.kind!==c.mode||data.source.id!==c.id||!statuses.has(data.status)||!/^JT-[a-f0-9]{32}$/.test(data.orderId)||!['not_created','unpaid','paid','expired','refunded','partially_refunded'].includes(data.ledgerState)||!Number.isSafeInteger(data.pricing?.payable)||!Array.isArray(data.items))throw Error('STATUS_NOT_VERIFIED');
   snapshot=data;el('jtStageResult').textContent='Referensi '+(data.correlationId||data.orderId)+' · '+(data.orderStatus==='pending_confirmation'?'Sedang dipastikan':data.orderStatus==='partially_fulfilled'?'Sebagian terkonfirmasi':data.status)+' · Ledger simulasi: '+data.ledgerState+' · Total '+money(data.pricing.payable)+(data.pricing.discount?' · Diskon '+money(data.pricing.discount):'')+(data.paymentVerified?' · Semua pembayaran provider terverifikasi':' · Konfirmasi pembayaran seluruh provider belum terverifikasi');
-  const rows=el('jtStageItems');rows.replaceChildren();const detail=doc.createElement('button');detail.type='button';detail.className='btn-secondary';detail.textContent='Lihat status pesanan';detail.onclick=()=>root.JTPhase4Orders?.openJournal(data.orderId,el('jtStageToken').value.trim());rows.append(detail);for(const item of data.items){const p=doc.createElement('p');p.textContent=String(item.provider)+(item.lineId?' · '+item.lineId:'')+' · Reservasi: '+item.state+' · Pembayaran: '+item.paymentState;rows.append(p);
+  const rows=el('jtStageItems');rows.replaceChildren();const detail=doc.createElement('button');detail.type='button';detail.className='btn-secondary';detail.textContent='Lihat status pesanan';detail.onclick=()=>root.JTPhase4Orders?.openJournal(data.orderId,el('jtStageToken').value.trim());rows.append(detail);
+  if(root.JTContract03CheckoutEnabled===true&&data.correlationId){
+   const button=doc.createElement('button'),output=doc.createElement('div');button.type='button';button.className='btn-secondary';button.textContent='Lihat itinerary pesanan terkini';
+   button.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||snapshot?.orderId!==data.orderId)return;
+    button.disabled=true;
+    try{const r=await root.fetch('/api/interop/checkouts/'+data.orderId+'/itinerary',{headers:{'X-Interop-Token':cred.token},cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+     if(!r.ok)throw Error('unavailable');const d=await r.json();if(d.orderId!==data.orderId||!Array.isArray(d.activities))throw Error('invalid');
+     if(at!==generation||snapshot?.orderId!==data.orderId)return;
+     output.replaceChildren();const note=doc.createElement('p');note.textContent=d.note;output.append(note);
+     for(const a of d.activities){const p=doc.createElement('p');p.textContent=a.date+' '+(a.startTime||'')+' · '+a.title+' · '+a.bookingStatus+(a.refundAmount!==undefined?' · Refund '+money(a.refundAmount):'');output.append(p)}
+    }catch{output.textContent='Itinerary belum dapat diverifikasi.'}finally{button.disabled=false}
+   };rows.append(button,output);
+  }
+  for(const item of data.items){const p=doc.createElement('p');p.textContent=String(item.provider)+(item.lineId?' · '+item.lineId:'')+' · Reservasi: '+item.state+' · Pembayaran: '+item.paymentState;rows.append(p);
    if(item.cancellationState==='done'||item.refundState==='done'){const note=doc.createElement('p');note.textContent='Refund simulasi: '+money(item.refundAmount||0);rows.append(note)}
    if(root.JTContract03CancelEnabled===true&&item.lineId&&(item.state==='CONFIRMED'&&item.paymentVerified===true&&item.cancellationState!=='rejected'||item.cancellationState==='requested')){
     const button=doc.createElement('button');button.type='button';button.className='btn-secondary';button.textContent=item.cancellationState==='requested'?'Periksa pembatalan layanan':'Batalkan layanan ini';
