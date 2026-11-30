@@ -2,7 +2,8 @@ import type {WorkerEnv} from './types.ts';
 import {fail,asDate,validTime,validateItem} from './core.ts';
 import {availability} from './provider.ts';
 // Read-only price review. Never accept client prices, payment fields, or customer data.
-export function discountFor(env:Pick<WorkerEnv,'CUSTOM_BUNDLE_DISCOUNT_PERCENT_2'|'CUSTOM_BUNDLE_DISCOUNT_PERCENT_3'>,types:number,subtotal:number){
+export function discountFor(env:Pick<WorkerEnv,'CUSTOM_BUNDLE_DISCOUNT_PERCENT_2'|'CUSTOM_BUNDLE_DISCOUNT_PERCENT_3'|'INTEROP_CONTRACT03_PRICING_ENABLED'>,types:number,subtotal:number){
+ if(env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')return 0;
  const raw=types===3?env.CUSTOM_BUNDLE_DISCOUNT_PERCENT_3:env.CUSTOM_BUNDLE_DISCOUNT_PERCENT_2;
  if(raw===undefined||raw==='')return 0;
  if(!/^\d{1,2}$/.test(raw)||Number(raw)>50)fail(503,'Konfigurasi diskon paket belum valid');

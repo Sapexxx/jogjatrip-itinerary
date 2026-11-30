@@ -50,7 +50,7 @@
  function open(c){clear();ctx=c;if(c?.mode==='package'){const m=marker();if(m?.id===c.id)el('jtStageKey').value=m.key}else{const p=prior();if(p?.orderId)el('jtStageKey').value=p.key}refresh()}
  async function call(path,cred,body={}){
   const response=await root.fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',headers:{'Content-Type':'application/json','Accept':'application/json','X-Checkout-Key':cred.key,'X-Interop-Token':cred.token,'X-Simulation-Approval':cred.approval},body:JSON.stringify(body)});
-  if(!response.ok)throw Error('STATUS_NOT_VERIFIED');
+  if(!response.ok){if(root.JTContract03PricingEnabled===true&&response.status===409&&path.endsWith('/customer-prepare')){let d;try{d=await response.json()}catch{}if(d?.error==='PRICE_APPROVAL_CHANGED'&&Array.isArray(d.changes)){const e=Error(d.error);e.changes=d.changes;throw e}}throw Error('STATUS_NOT_VERIFIED')}
   return response.json()
  }
  function show(data){
@@ -77,14 +77,14 @@
   const cred=credentials(),c=current(),at=generation;if(!enabled||!cred||busy||!eligible(c)||marker()||el('jtStagePrepare').disabled)return;
   const customer={name:el('ibName').value.trim(),phone:el('ibPhone').value.trim(),email:el('ibEmail').value.trim()};
   if(customer.name.length<2||customer.name.length>100||!(/^[0-9+ -]{9,20}$/).test(customer.phone)||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/).test(customer.email)||customer.email.length>120){el('jtStageResult').textContent='Lengkapi nama, nomor telepon dan email yang valid.';return}
-  const q=c.quote,body={key:cred.key,accessToken:cred.token,consent:true,approvedTotal:q.pricing.total,approvedDiscount:q.pricing.bundleDiscount,approvedItems:q.items.map(x=>x.item),customer,selection:c.selection};
+  const q=c.quote,body={key:cred.key,accessToken:cred.token,consent:true,approvedTotal:q.pricing.total,approvedDiscount:q.pricing.bundleDiscount,approvedItems:q.items.map(x=>x.item),...(root.JTContract03PricingEnabled===true?{approvedPrices:q.items.map(x=>x.amount)}:{}),customer,selection:c.selection};
   // Persist only the non-secret reference BEFORE network I/O; unknown means no retry.
   root.localStorage.setItem(pkgSlot,JSON.stringify({id:c.id,key:cred.key,state:'IN_FLIGHT'}));busy=true;refresh();
   try{
    const data=await call('/api/interop/packages/'+encodeURIComponent(c.id)+'/customer-prepare',cred,body);
    if(!/^JT-[a-f0-9]{32}$/.test(data.orderId)||data.state!=='NOT_STARTED'||data.bookingPerformed!==false)throw Error('STATUS_NOT_VERIFIED');
    root.localStorage.setItem(pkgSlot,JSON.stringify({id:c.id,key:cred.key,orderId:data.orderId,state:'PREPARED'}));await read(cred,at);
-  }catch{if(at===generation){setUnknown(cred.key);el('jtStageResult').textContent='Persiapan belum pasti. Jangan membuat checkout baru; periksa status server atau hubungi operator.'}else root.localStorage.setItem(uncertainSlot(cred.key),'1')}
+  }catch(e){if(at===generation){setUnknown(cred.key);el('jtStagePrice').checked=false;el('jtStageResult').textContent=e.message==='PRICE_APPROVAL_CHANGED'?root.JTContract03PriceChangeText?.(e.changes)||'Harga berubah; periksa kembali.':'Persiapan belum pasti. Jangan membuat checkout baru; periksa status server atau hubungi operator.'}else root.localStorage.setItem(uncertainSlot(cred.key),'1')}
   finally{busy=false;refresh()}
  };
  async function execute(action){

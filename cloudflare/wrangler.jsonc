@@ -24,7 +24,8 @@
     "TRANSPORT_API_URL": "https://jogjatrans-service.jogjawisata.workers.dev",
     "BOOKING_ENABLED": "false",
     "BOOKING_EVENT_ENABLED": "false",
-    "BOOKING_EVENT_SCOPE": "production"
+    "BOOKING_EVENT_SCOPE": "production",
+    "INTEROP_CONTRACT03_PRICING_ENABLED": "false"
   },
   "previews": {
     "d1_databases": [
@@ -42,7 +43,8 @@
       "BOOKING_ENABLED": "false",
       "INTEROP_HOLDS": "false",
       "INTEROP_PREPARE_ENABLED": "false",
-      "BOOKING_EVENT_ENABLED": "false"
+      "BOOKING_EVENT_ENABLED": "false",
+      "INTEROP_CONTRACT03_PRICING_ENABLED": "false"
     }
   },
   "triggers": {

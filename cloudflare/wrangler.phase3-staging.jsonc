@@ -35,7 +35,8 @@
     "INTEROP_SIMULATION_CUSTOMER_ENABLED": "false",
     "PHASE4_DEMO_ENABLED": "false",
     "BOOKING_EVENT_ENABLED": "false",
-    "BOOKING_EVENT_SCOPE": "staging"
+    "BOOKING_EVENT_SCOPE": "staging",
+    "INTEROP_CONTRACT03_PRICING_ENABLED": "false"
   },
   "triggers": {
     "crons": [

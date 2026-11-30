@@ -23,6 +23,12 @@
    const response=await fetch('/api/health',{cache:'no-store'});
    if(!response.ok){show('Kesiapan checkout belum dapat diverifikasi. Simpan rencana; jangan melakukan booking.');disable();return}
    const health=await response.json();
+   window.JTContract03PricingEnabled=health.contract03PricingEnabled===true;
+   window.JTContract03PriceChangeText=changes=>{
+    if(!Array.isArray(changes)||!changes.length||changes.length>9||changes.some(x=>!Number.isInteger(x.line)||x.line<1||!Number.isSafeInteger(x.previous)||x.previous<0||!Number.isSafeInteger(x.current)||x.current<0))return 'Harga belum dapat diverifikasi. Periksa harga dan status referensi sebelumnya.';
+    const idr=n=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
+    return 'Harga berubah: '+changes.map(x=>'Baris '+x.line+' '+idr(x.previous)+' → '+idr(x.current)).join('; ')+'. Tidak ada HOLD atau pembayaran baru dari pemeriksaan ini. Periksa status referensi sebelumnya, cek harga baru dan setujui ulang sebelum melanjutkan.';
+   };
    window.JTBookingEventHintsEnabled=health.bookingEventFeedEnabled===true;
    window.JTSavedPackages?.setEnabled(window.JTBookingEventHintsEnabled);
    window.JTInteropI5Mounted?.setPreparationEnabled(health.interopPreparationEnabled===true,health.simulatedPaymentPreparationEnabled===true);

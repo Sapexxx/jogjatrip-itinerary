@@ -5,6 +5,7 @@
  */
 import {authorizedPlan,claimPlan,releasePlan} from './db.ts';
 import {bookable,simulationServiceFee} from './plans.ts';
+import {assertApprovedPrices,sameApprovedPrices,validApprovedPrices} from './contract03-pricing.ts';
 import {createProviderAdapter} from './interop-adapter.ts';
 import type {AdapterPolicy,PreparedOffer} from './interop-adapter.ts';
 import {createInteropJournal,JournalError} from './interop-journal.ts';
@@ -17,7 +18,7 @@ export class PreparationError extends Error {
  readonly status:number;readonly code:string;
  constructor(code:string,status=409){super(code);this.name='PreparationError';this.code=code;this.status=status}
 }
-type PreparedInput={approvedItems?:ServiceItem[];key:string;accessToken:string;consent:true;approvedTotal:number;customer:{name:string;phone:string;email?:string};paymentMode?:'simulated'};
+type PreparedInput={approvedPrices?:number[];approvedItems?:ServiceItem[];key:string;accessToken:string;consent:true;approvedTotal:number;customer:{name:string;phone:string;email?:string};paymentMode?:'simulated'};
 // Compare only contract material fields, not browser display metadata.
 function material(item:ServiceItem){
  if(item?.type==='hotel')return [item.type,item.hotelId,item.roomId,item.checkIn,item.checkOut,item.guests];
@@ -54,6 +55,7 @@ export function createInteropPlanPreparation(
    if(!input||typeof input.key!=='string'||typeof input.accessToken!=='string'||!keyPattern.test(input.key)||!tokenPattern.test(input.accessToken)||
       input.consent!==true||!Number.isSafeInteger(input.approvedTotal)||input.approvedTotal<0||!input.customer||typeof input.customer!=='object')
     throw new PreparationError('INVALID_CHECKOUT_INPUT',400);
+   const strictPricing=env.INTEROP_CONTRACT03_PRICING_ENABLED==='true';
    if(input.paymentMode!==undefined&&(input.paymentMode!=='simulated'||options.allowSimulatedPaymentPreparation!==true))throw new PreparationError('PAYMENT_MODE_NOT_ALLOWED',409);
    // Original key/token lets the owner recover an ID after a lost HTTP response,
    // without repeating preflight or creating a second logical order.
@@ -70,7 +72,8 @@ export function createInteropPlanPreparation(
      throw new PreparationError('SOURCE_CONFLICT',409);
     if(prior.intent.paymentMode!==input.paymentMode||original.name!==input.customer.name||original.phone!==input.customer.phone||
        (original.email??undefined)!==(input.customer.email??undefined)||
-       prior.intent.items.reduce((sum,i)=>sum+i.expectedTotal,0)+(prior.intent.serviceFee??0)!==input.approvedTotal)
+       prior.intent.items.reduce((sum,i)=>sum+i.expectedTotal,0)+(prior.intent.serviceFee??0)!==input.approvedTotal||
+       (strictPricing&&!sameApprovedPrices(input.approvedPrices,prior.intent.items.map(i=>i.expectedTotal))))
      throw new PreparationError('IDEMPOTENCY_CONFLICT',409);
     if((await journal.readJournal(prior.orderId,input.accessToken)).operations.length)throw new PreparationError('CHECKOUT_ALREADY_STARTED',409);
     return {orderId:prior.orderId,created:false,state:'NOT_STARTED' as const,bookingPerformed:false};
@@ -92,6 +95,7 @@ export function createInteropPlanPreparation(
     if(selected.length>3)throw new PreparationError('TOO_MANY_PROVIDERS',409);
     const items:ServiceItem[]=selected.map((idx:number)=>plan.activities[idx].sourceItem as ServiceItem);
     matchSelection(input.approvedItems,items);
+    if(strictPricing&&(!input.approvedItems||!validApprovedPrices(input.approvedPrices,items.length)||input.approvedPrices.reduce((s,p)=>s+p,0)!==input.approvedTotal))throw new PreparationError('INVALID_LINE_PRICE_APPROVAL',400);
     if(new Set(items.map(item=>item.type)).size!==items.length)
      throw new PreparationError('DUPLICATE_PROVIDER',409);
     const adapter=createProviderAdapter(env,fetcher,trustedPolicy);
@@ -112,6 +116,7 @@ export function createInteropPlanPreparation(
     });
     // Explicit customer price acceptance is mandatory. Browser quote is not
     // an authority; exact fresh provider total must match the accepted amount.
+    if(strictPricing)assertApprovedPrices(input.approvedPrices,offers.map(o=>o.totalPrice));
     const fee=simulationServiceFee(env,items.length);
     if(fee&&input.paymentMode!=='simulated')throw new PreparationError('PAYMENT_MODE_NOT_ALLOWED',409);
     const actualTotal=offers.reduce((sum,offer)=>sum+offer.totalPrice,0)+fee;
