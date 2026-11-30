@@ -1,0 +1,94 @@
+name: Phase 1–10 main integration pre-merge (NO DEPLOY)
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  release-and-database-preflight:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/phase1-10-main-gated-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify all flags OFF, release NO-GO, offline D1 migrations, no main-push deployment workflow
+        run: python3 scripts/phase1-10-main-preflight.py
+      - name: Verify workflow has no deploy credentials or actual Cloudflare action
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          body=Path('.github/workflows/phase1-10-main-integration-gate.yml').read_text()
+          assert not re.search(r'(?m)^\s+CLOUDFLARE_API_TOKEN:\s*', body), 'Deployment secret exposed'
+          assert not re.search(r'(?m)^\s+workflow_dispatch:\s*$', body), 'Manual deploy trigger'
+          assert not re.search(r'(?m)^\s+run:\s+(?:npx\s+)?wrangler\s+d1\s+migrations\s+apply', body), 'Remote D1 migration'
+          print('PASS: no Cloudflare deploy secret, manual trigger or D1 remote mutation')
+          PY
+  go-backend-regression:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/phase1-10-main-gated-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+  worker-backend-regression:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/phase1-10-main-gated-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run typecheck
+      - name: Production config build ONLY
+        run: npx --no-install wrangler deploy --dry-run --config wrangler.jsonc
+      - name: Staging config build ONLY
+        run: npx --no-install wrangler deploy --dry-run --config wrangler.phase3-staging.jsonc
+  ui-accessibility-and-fixture-regression:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/phase1-10-main-gated-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python3 scripts/check-contrast.py
+      - run: node cloudflare/tools/check-tokens.mjs
+      - name: Responsive screenshots, keyboard/ARIA and runtime JS errors (only local synthetic fixture server)
+        env:
+          UI_REPORT_DIR: phase1-10-ui-evidence/
+        run: node --experimental-strip-types cloudflare/tools/ui-evidence.mjs
+      - name: Three checkout user journeys, denied HTTP mutations (local fixtures)
+        run: node cloudflare/tools/ui-interaction-audit.mjs cloudflare/web phase1-10-journeys/itineraries.json phase1-10-premerge
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase1-10-main-premerge-ui-evidence
+          path: |
+            phase1-10-ui-evidence/
+            phase1-10-journeys/
+          retention-days: 14

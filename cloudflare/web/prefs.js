@@ -19,6 +19,8 @@
  async function apply(v,scope,single=false){
   if(!single&&jtDraftLocked()){toast('Rencana terkunci atau sedang dipulihkan. Periksa status pesanan dahulu.');return}
   const pref=preferences();
+  if(single&&window.JTSingleServiceBuilderEnabled===true){await window.JTPhase3Package?.openSingle(scope[0],v,pref);return}
+  if(single&&scope[0]==='wisata')return;
   // Shared A1 fields already hold these preferences; do not copy or change scope for single-service browsing.
   jtInvalidateQuote();integratedResetRental(v.date,endDate(v.date,v.nights));
   if(single){page(scope[0]);if(scope[0]==='transport'){input('exploreRentStart').value=v.date;input('exploreRentEnd').value=endDate(v.date,v.nights);input('exploreRentType').value=pref.vehicle;input('exploreRentDriver').value='false';input('exploreRentCategory').value=pref.vehicle==='motor'?'matic':'all';for(const id of ['exploreRentStart','exploreRentEnd','exploreRentType','exploreRentDriver','exploreRentCategory'])window.JTUXControls?.sync(id);invalidateExploreRental();}selectCatalogTab(scope[0]);document.querySelector('#services .section-top')?.scrollIntoView({block:'start'});return;}

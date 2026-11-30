@@ -1,0 +1,81 @@
+name: Contract 0.3 client isolated staging deployment
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/src/**'
+      - 'cloudflare/tests/**'
+      - 'cloudflare/wrangler.phase3-staging.jsonc'
+      - '.github/workflows/contract-03-staging.yml'
+permissions:
+  contents: read
+concurrency:
+  group: jogjatrip-phase3-staging
+  cancel-in-progress: false
+jobs:
+  staging:
+    if: github.event.pull_request.number == 46 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/contract-03-client'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Assert exact isolated staging and disabled features
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const c=JSON.parse(fs.readFileSync('wrangler.phase3-staging.jsonc','utf8'));
+          assert.equal(c.name,'jogjatrip-phase3-staging');
+          assert.deepEqual(c.d1_databases,[{binding:'DB',database_name:'jogjatrip-phase3-staging-db',database_id:'80b97a6c-12d6-4906-940f-09af6b9aa9a8',migrations_dir:'migrations'}]);
+          assert.equal(c.vars.INTEROP_STAGING_WORKER_ORIGIN,'https://jogjatrip-phase3-staging.azzahraghania110.workers.dev');
+          assert.equal(c.vars.HOTEL_API_URL,'https://jogjastay-interop-02.jogjawisata.workers.dev');
+          assert.equal(c.vars.TRANSPORT_API_URL,'https://jogjatrans-interop-02.jogjawisata.workers.dev');
+          assert.equal(c.vars.WISATA_API_URL,'https://jogjawisata-interop-staging.vercel.app');
+          assert.equal(c.vars.BOOKING_EVENT_SCOPE,'staging');
+          for(const k of ['BOOKING_ENABLED','BOOKING_EVENT_ENABLED','INTEROP_STAGING_APPROVED','INTEROP_HOLDS','INTEROP_PREPARE_ENABLED','INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED','INTEROP_SIMULATION_EXECUTION_ENABLED','INTEROP_SIMULATION_CUSTOMER_ENABLED','PHASE4_DEMO_ENABLED'])assert.equal(c.vars[k],'false',k);
+          for(const [k,v] of Object.entries(c.vars))if(/ENABLED$/.test(k))assert.equal(v,'false',k);
+          assert.equal(c.routes,undefined);assert.equal(c.env,undefined);assert.deepEqual(c.triggers,{crons:['*/2 * * * *']});
+          console.log('PASS isolated staging configuration; all transaction/event gates OFF');
+          JS
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run typecheck
+      - name: Dry run build
+        run: npx --no-install wrangler deploy --config wrangler.phase3-staging.jsonc --dry-run --outdir contract-03-staging-build
+      - name: Deploy approved client candidate to staging only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 50c5789f4e6e123745c2fbf3004e1c44
+          CI: 'true'
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Dedicated staging deployment credential unavailable; no deployment"
+            exit 1
+          fi
+          npx --no-install wrangler deploy --config wrangler.phase3-staging.jsonc
+      - name: Read-only health smoke, all activation gates off
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin='https://jogjatrip-phase3-staging.azzahraghania110.workers.dev';
+          let r;
+          for(let attempt=1;attempt<=12;attempt++){
+            try{r=await fetch(origin+'/api/health',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});console.log('Health attempt',attempt,r.status);if(r.status===200)break;await r.body?.cancel();}catch(e){console.log('Health attempt',attempt,e.name);}
+            if(attempt<12)await new Promise(resolve=>setTimeout(resolve,5000));
+          }
+          assert.equal(r?.status,200);
+          const h=await r.json();
+          assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
+          for(const k of ['bookingEnabled','bookingEventFeedEnabled','simulationCustomerEnabled','interopPreparationEnabled','simulatedPaymentPreparationEnabled','phase4DemoEnabled'])assert.equal(h[k],false,k);
+          const page=await fetch(origin+'/',{redirect:'error',signal:AbortSignal.timeout(10000)});assert.equal(page.status,200);
+          console.log('PASS health and HTML; feature gates disabled');
+          JS

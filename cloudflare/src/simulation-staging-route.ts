@@ -4,6 +4,7 @@
  */
 import type {WorkerEnv,ProviderKind} from './types.ts';
 import {createInteropClient} from './interop.ts';
+import {providerAudit} from './interop-log.ts';
 import {createSimulatedCheckoutBridge} from './simulated-checkout-bridge.ts';
 import {createInteropJournal,JournalError} from './interop-journal.ts';
 import {projectCheckout} from './interop-gateway.ts';
@@ -11,6 +12,13 @@ import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
 import {sha256,fail,readJSON} from './core.ts';
 import {prepareSimulatedPackage} from './interop-package-preparation.ts';
 import {wisataToken} from './provider-credentials.ts';
+import {checkout03Enabled} from './contract03-checkout.ts';
+import {approvedGross} from './contract03-selection.ts';
+import {createLineCancellation,readLineCancellations} from './contract03-line-cancellation.ts';
+import {createFailureRefundService,readFailureRefunds} from './contract03-failure-refunds.ts';
+import {observePendingConfirms,readConfirmObservations} from './contract03-confirm-observer.ts';
+import {createHoldSaga} from './interop-saga.ts';
+import {maintainCheckout} from './contract03-maintenance.ts';
 const staging={hotel:'https://jogjastay-interop-02.jogjawisata.workers.dev',wisata:'https://jogjawisata-interop-staging.vercel.app',transport:'https://jogjatrans-interop-02.jogjawisata.workers.dev'} as const;
 type Config=WorkerEnv&{INTEROP_SIMULATION_EXECUTION_ENABLED?:string;INTEROP_SIMULATION_CUSTOMER_ENABLED?:string;INTEROP_STAGING_APPROVED?:string;INTEROP_STAGING_WORKER_ORIGIN?:string;INTEROP_SIMULATION_OPERATOR_TOKEN?:string;PAYMENT_MODE?:string};
 const tokenOk=(v:unknown):v is string=>typeof v==='string'&&/^[\x21-\x7e]{32,256}$/.test(v);
@@ -48,7 +56,7 @@ export async function handlePackagePreparationStaging(req:Request,env:Config,id:
  return Response.json(result,{status:result.created?201:200,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 }
 export async function handleSimulationStaging(req:Request,env:Config,orderId:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
- if(!['hold','payment','confirm'].includes(action))fail(404,'Endpoint tidak tersedia');
+ if(!['hold','payment','confirm','fail-payment'].includes(action))fail(404,'Endpoint tidak tersedia');
  const credentials=await requireOperator(req,env);
  const token=req.headers.get('X-Interop-Token')||'';
  if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^[a-f0-9]{64}$/.test(token))fail(404,'Checkout tidak ditemukan');
@@ -56,10 +64,11 @@ export async function handleSimulationStaging(req:Request,env:Config,orderId:str
  const raw=await req.text();if(raw.trim()&&raw.trim()!=='{}')fail(400,'Body simulasi harus kosong');
  return runStagingAction(env,credentials,orderId,token,action,fetcher);
 }
+function stagingClients(env:Config,credentials:ReturnType<typeof stageCredentials>,fetcher:(url:string,init:RequestInit)=>Promise<Response>){return Object.fromEntries((Object.keys(staging) as ProviderKind[]).map(provider=>[provider,createInteropClient({provider,baseUrl:staging[provider],token:credentials[provider]!,fetcher,audit:providerAudit(env,provider)})]));}
 async function runStagingAction(env:Config,credentials:ReturnType<typeof stageCredentials>,orderId:string,token:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>){
- const clients=Object.fromEntries((Object.keys(staging) as ProviderKind[]).map(provider=>[provider,createInteropClient({provider,baseUrl:staging[provider],token:credentials[provider]!,fetcher})]));
- const bridge=createSimulatedCheckoutBridge(env.DB,clients,{enabled:true,authorize:id=>id===orderId});
- const result=await (action==='hold'?bridge.hold(orderId,token):action==='payment'?bridge.createPayment(orderId,token):bridge.confirm(orderId,token));
+ const clients=stagingClients(env,credentials,fetcher);
+ const bridge=createSimulatedCheckoutBridge(env.DB,clients,{enabled:true,authorize:id=>id===orderId,auditEnabled:env.INTEROP_LOG_ENABLED==='true'});
+ const result=await (action==='hold'?bridge.hold(orderId,token):action==='payment'?bridge.createPayment(orderId,token):action==='fail-payment'?bridge.failPayment(orderId,token):bridge.confirm(orderId,token));
  return Response.json(result,{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 }
 
@@ -107,19 +116,84 @@ export async function handleCustomerPackagePreparation(req:Request,env:Config,id
 }
 export async function handleCustomerSimulation(req:Request,env:Config,orderId:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
  const auth=await requireCustomer(req,env);
- if(!['hold','payment','confirm','status'].includes(action))fail(404,'Endpoint tidak tersedia');
+ if(!['hold','payment','confirm','status','fail-payment'].includes(action))fail(404,'Endpoint tidak tersedia');
  const raw=await req.text();if(raw.trim()&&raw.trim()!=='{}')fail(400,'Body simulasi harus kosong');
  const journal=createInteropJournal(env.DB),record=await journal.lookupCheckoutByKey(auth.key,auth.token);
  if(orderId!=='recover'&&record.orderId!==orderId||orderId==='recover'&&action!=='status'||record.intent.paymentMode!=='simulated')fail(404,'Checkout tidak ditemukan');
  if(action==='status'){
-  const view=await journal.readJournal(record.orderId,auth.token),snapshot=projectCheckout(view);
-  const ledger=createSimulatedPaymentAdapter(env.DB,id=>id===record.orderId);
+  const view=await journal.readJournal(record.orderId,auth.token),snapshot=projectCheckout(view,record.intent.contractVersion==='0.3.0'?await readLineCancellations(env.DB,record.orderId,record.offers.length):[],record.intent.contractVersion==='0.3.0'?await readFailureRefunds(env.DB,record.orderId,record.offers.length):[]);
+  const ledger=createSimulatedPaymentAdapter(env.DB,id=>id===record.orderId,Date.now,record.intent.contractVersion==='0.3.0'?()=>null:undefined);
   let ledgerState='not_created';
   try{ledgerState=await ledger.status('PAY-'+record.orderId)}catch(e){if(!(e instanceof JournalError&&e.code==='PAYMENT_NOT_FOUND'))throw e}
   const gross=record.offers.reduce((n,o)=>n+o.totalPrice,0);
   const serviceFee=record.intent.serviceFee??0;
-  const pricing=record.intent.packagePricing??{gross,discount:0,serviceFee,payable:gross+serviceFee};
+  const pricing=view.selection?.accepted?{gross:approvedGross(view),discount:0,serviceFee:0,payable:approvedGross(view)}:record.intent.packagePricing??{gross,discount:0,serviceFee,payable:gross+serviceFee};
   return Response.json({...snapshot,ledgerState,pricing,source:record.intent.source},{headers:noStore});
  }
  return runStagingAction(env,auth.credentials,record.orderId,auth.token,action,fetcher);
+}
+
+export function cancellationStagingEnabled(env:Config,workerOrigin:string){return env.INTEROP_CONTRACT03_CANCEL_ENABLED==='true'&&checkout03Enabled(env)&&simulationStagingEnabled(env,workerOrigin)}
+export async function handleLineCancellation(req:Request,env:Config,id:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
+ const auth=await requireCustomer(req,env);
+ const record=await createInteropJournal(env.DB).lookupCheckoutByKey(auth.key,auth.token);
+ if(record.orderId!==id)fail(404,'Checkout tidak ditemukan');
+ const body=await readJSON(req);
+ if(!body||Object.keys(body).length!==2||body.consent!==true||!Number.isInteger(body.index)||body.index<0||body.index>=record.offers.length)fail(400,'Pilih satu layanan dan setujui pembatalan');
+ try{const result=await createLineCancellation(env.DB,stagingClients(env,auth.credentials,fetcher),(order,index)=>order===id&&index===body.index,Date.now,env.INTEROP_LOG_ENABLED==='true').cancel(id,auth.token,body.index);
+ return Response.json(result,{status:result.state==='PENDING'||result.state==='VERIFIED'?202:200,headers:noStore});}catch(e){if(e instanceof JournalError&&e.code==='CANCEL_UNSUPPORTED')return Response.json({error:'CANCEL_UNSUPPORTED'},{status:409,headers:noStore});throw e}
+}
+// Operator-only GET reconciliation through the existing fenced saga. No retry of CONFIRM.
+export async function handleConfirmReconciliation(req:Request,env:Config,id:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
+ const credentials=await requireOperator(req,env),token=req.headers.get('X-Interop-Token')||'';
+ const input=await readJSON(req);
+ if(!input||Object.keys(input).length!==2||input.quiescenceConfirmed!==true||!Number.isSafeInteger(input.expectedFence)||input.expectedFence<1)fail(400,'Bukti quiescence dan fence operator diperlukan');
+ const journal=createInteropJournal(env.DB),checkout=await journal.loadCheckout(id,token);
+ if(checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan 0.3');
+ const saga=createHoldSaga(journal,stagingClients(env,credentials,fetcher),{authorizeRecovery:order=>order===id});
+ return Response.json(await saga.reconcile(id,token,input.expectedFence,true),{headers:noStore});
+}
+
+/** Operator-only refund for a terminal unfulfilled paid line, never for an ambiguous GET. */
+export async function handleUnfulfilledRefund(req:Request,env:Config,id:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
+ const credentials=await requireOperator(req,env),token=req.headers.get('X-Interop-Token')||'';
+ const body=await readJSON(req);
+ if(!body||Object.keys(body).length!==1||!Number.isInteger(body.index)||body.index<0||body.index>8)fail(400,'Pilih indeks layanan');
+ const result=await createFailureRefundService(env.DB,stagingClients(env,credentials,fetcher),(order,index)=>order===id&&index===body.index,Date.now,false,env.INTEROP_LOG_ENABLED==='true').refund(id,token,body.index);
+ return Response.json(result,{headers:noStore});
+}
+
+/** Cron polls only known, expired-lock CONFIRM records. No new POST or financial mutation. */
+export async function observeConfirmStaging(env:Config,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(env.INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED!=='true'||!cancellationStagingEnabled(env,env.INTEROP_STAGING_WORKER_ORIGIN||''))return;
+ return observePendingConfirms(env.DB,stagingClients(env,stageCredentials(env),fetcher));
+}
+/** Operator can inspect current fence and sanitized observations, not credentials. */
+export async function handleConfirmObservations(req:Request,env:Config,id:string){
+ if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
+ await requireOperator(req,env);
+ const token=req.headers.get('X-Interop-Token')||'',checkout=await createInteropJournal(env.DB).loadCheckout(id,token);
+ if(checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan 0.3');
+ const lock=await env.DB.prepare('SELECT fence,expires_ms,purpose FROM jt_order_locks WHERE order_id=?').bind(id).first<{fence:number;expires_ms:number|null;purpose:string|null}>();
+ return Response.json({orderId:id,lock,observations:await readConfirmObservations(env.DB,id,checkout.offers.length)},{headers:noStore});
+}
+
+/** Exact customer acceptance of the server-proposed reduced selection, never a new checkout. */
+export async function handleSelectionConsent(req:Request,env:Config,id:string){
+ if(!checkout03Enabled(env))fail(404,'Endpoint tidak tersedia');
+ const auth=await requireCustomer(req,env);
+ const journal=createInteropJournal(env.DB),record=await journal.lookupCheckoutByKey(auth.key,auth.token);
+ if(record.orderId!==id)fail(404,'Checkout tidak ditemukan');
+ const body=await readJSON(req);
+ if(!body||Object.keys(body).length!==3||body.consent!==true||!Array.isArray(body.excluded)||!Number.isSafeInteger(body.payable))fail(400,'Persetujuan total dan baris yang dilepas diperlukan');
+ return Response.json(await journal.acceptSelection(id,auth.token,body.excluded,body.payable),{headers:noStore});
+}
+
+/** Only the configured, approved staging Worker may run maintenance. */
+export async function maintainCheckoutStaging(env:Config,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(env.INTEROP_CONTRACT03_MAINTENANCE_ENABLED!=='true'||!cancellationStagingEnabled(env,env.INTEROP_STAGING_WORKER_ORIGIN||''))return;
+ return maintainCheckout(env.DB,stagingClients(env,stageCredentials(env),fetcher),Date.now,env.INTEROP_LOG_ENABLED==='true');
 }

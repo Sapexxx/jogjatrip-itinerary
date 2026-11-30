@@ -15,6 +15,8 @@ export function rentalRoute(params){
  return '/api/v1/rentals/vehicles?'+new URLSearchParams({startDate:start,endDate:end,withDriver,type,category});
 }
 
+/** Strict 0.3 quotes must not turn absent/invalid amounts into Rp0. */
+export function verifiedAvailabilityAmount(env,raw:unknown){if(env.INTEROP_CONTRACT03_PRICING_ENABLED!=='true')return n(raw);if(!(typeof raw==='number'||typeof raw==='string'&&/^\d+$/.test(raw))||!Number.isSafeInteger(Number(raw))||Number(raw)<0)fail(502,'Harga provider belum terverifikasi');return Number(raw)}
 export async function availability(env,it){if(it.type==='transport'){
  const route=rentalRoute({startDate:it.startDate,endDate:it.endDate,withDriver:String(it.withDriver)});
  const result=await upstream(env,'transport','GET',route);
@@ -22,8 +24,8 @@ export async function availability(env,it){if(it.type==='transport'){
  const vehicle=result.vehicles.find(x=>txt(x.id)===txt(it.vehicleId));
  if(!vehicle||vehicle.available!==true||!Number.isFinite(Number(vehicle.unitsAvailable))||Number(vehicle.unitsAvailable)<1)fail(409,'Kendaraan tidak tersedia');
  if(!Number.isFinite(Number(vehicle.totalPrice))||Number(vehicle.totalPrice)<0)fail(502,'Harga JogjaTrans tidak valid');
- return Number(vehicle.totalPrice);
-}if(it.type==='hotel'){let p=`/api/v1/hotels/${encodeURIComponent(it.hotelId)}/availability?checkIn=${encodeURIComponent(it.checkIn)}&checkOut=${encodeURIComponent(it.checkOut)}`;let res=await upstream(env,'hotel','GET',p);let room=(res?.rooms||[]).find(x=>txt(x.roomId)===txt(it.roomId));if(!room)fail(409,'Kamar tidak tersedia');if(n(room.unitsAvailable)<1)fail(409,'Kamar penuh');if(n(room.capacity)<n(it.guests))fail(409,'Kapasitas kamar tidak cukup');return n(room.totalPrice)}let p=`/api/v1/destinations/${encodeURIComponent(it.destinationId)}/availability?date=${encodeURIComponent(it.visitDate)}&qty=${encodeURIComponent(it.quantity)}&tier=${encodeURIComponent(it.tier)}`;let x=await upstream(env,'wisata','GET',p);if(x?.available!==true)fail(409,'Tiket tidak tersedia');return n(x.total)}
+ return verifiedAvailabilityAmount(env,vehicle.totalPrice);
+}if(it.type==='hotel'){let p=`/api/v1/hotels/${encodeURIComponent(it.hotelId)}/availability?checkIn=${encodeURIComponent(it.checkIn)}&checkOut=${encodeURIComponent(it.checkOut)}`;let res=await upstream(env,'hotel','GET',p);let room=(res?.rooms||[]).find(x=>txt(x.roomId)===txt(it.roomId));if(!room)fail(409,'Kamar tidak tersedia');if(n(room.unitsAvailable)<1)fail(409,'Kamar penuh');if(n(room.capacity)<n(it.guests))fail(409,'Kapasitas kamar tidak cukup');return verifiedAvailabilityAmount(env,room.totalPrice)}let p=`/api/v1/destinations/${encodeURIComponent(it.destinationId)}/availability?date=${encodeURIComponent(it.visitDate)}&qty=${encodeURIComponent(it.quantity)}&tier=${encodeURIComponent(it.tier)}`;let x=await upstream(env,'wisata','GET',p);if(x?.available!==true)fail(409,'Tiket tidak tersedia');return verifiedAvailabilityAmount(env,x.total)}
 export async function bookProvider(env,o,index){let oi=o.items[index],it=oi.item,kind=it.type,p=provider(env,kind);if(kind!=='transport'&&!p.token)fail(503,`Token partner ${kind} belum dikonfigurasi`);let idem=o.id+'-'+index,res;
 if(kind==='transport'){
  res=await upstream(env,kind,'POST','/api/v1/rentals/bookings',{vehicleId:it.vehicleId,startDate:it.startDate,endDate:it.endDate,withDriver:it.withDriver,customerName:o.customer.name,customerPhone:o.customer.phone},idem);

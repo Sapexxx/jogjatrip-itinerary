@@ -14,7 +14,7 @@ function jtChooseSchedule({title,date,minDate,maxDate,startTime='',endTime='',in
   const name=String(title).toLowerCase();
   const suggestStart=name.includes('check-in')?'14:00':name.includes('pengambilan')?'10:00':'09:00';
   const suggestEnd=name.includes('check-in')?'15:00':name.includes('pengambilan')?'11:00':'10:00';
-  wrap.innerHTML=`<h3>Atur jadwal ${escapeHTML(title)}</h3><p>Jam contoh hanya untuk agenda pribadi, bukan slot atau jam buka penyedia yang telah dikonfirmasi. Anda dapat memilih sendiri jam lain sebelum menyimpan.</p><form method="dialog" class="jt-schedule-form"><label>Tanggal kegiatan<input name="date" type="date" required min="${escapeHTML(minDate)}" max="${escapeHTML(maxDate)}" value="${escapeHTML(date)}"></label><label>Mulai<input name="start" type="time" required value="${escapeHTML(startTime)}"></label><label>Selesai<input name="end" type="time" required value="${escapeHTML(endTime)}"></label><p class="jt-schedule-note">${escapeHTML(info||'Jam operasional belum terverifikasi dari API. Periksa ketentuan penyedia sebelum berkunjung.')}</p><div class="jt-schedule-actions"><button type="button" class="secondary" data-cancel>Batal</button><button type="button" class="outlinewide" data-suggested-time>Gunakan jam contoh (${escapeHTML(suggestStart)}–${escapeHTML(suggestEnd)}) dan simpan</button><button type="submit" class="dark">Simpan jadwal</button></div><p class="jt-schedule-error" role="alert"></p></form>`;
+  wrap.innerHTML=`<h3>Atur jadwal ${escapeHTML(title)}</h3><p>Jam contoh hanya untuk agenda pribadi, bukan slot atau jam buka penyedia yang telah dikonfirmasi. Anda dapat memilih sendiri jam lain sebelum menyimpan.</p><form method="dialog" class="jt-schedule-form"><label>Tanggal kegiatan<input name="date" type="date" required min="${escapeHTML(minDate)}" max="${escapeHTML(maxDate)}" value="${escapeHTML(date)}"></label><label>Mulai<input name="start" type="time" required value="${escapeHTML(startTime)}"></label><label>Selesai<input name="end" type="time" required value="${escapeHTML(endTime)}"></label><p class="jt-schedule-note">${escapeHTML(info||'Jam operasional belum terverifikasi dari API. Periksa ketentuan penyedia sebelum berkunjung.')}</p><div class="jt-schedule-actions"><button type="button" class="secondary" data-cancel>Batal</button><button type="button" class="outlinewide" data-suggested-time>Isi jadwal otomatis (${escapeHTML(suggestStart)}–${escapeHTML(suggestEnd)}) dan simpan</button><button type="submit" class="dark">Simpan jadwal</button></div><p class="jt-schedule-error" role="alert"></p></form>`;
   modal.append(wrap);document.body.append(modal);
   const form=wrap.querySelector('form');let finished=false;
   const finish=value=>{if(finished)return;finished=true;modal.close();modal.remove();priorFocus?.focus();resolve(value)};
@@ -180,15 +180,15 @@ function jtInvalidateQuote(){
  integrated.quote=null;integrated.quoteAt=0;const out=ie('ibQuoteResult');if(out)out.textContent='Pilihan berubah. Periksa harga & stok kembali.';const customer=ie('ibCustomer');if(customer)customer.hidden=true;window.JTPhase3Checkout?.invalidate();
 }
 function jtTimelineRefresh(){jtInvalidateQuote();integratedRender()}
-// Only checks owner-scoped hints for a quote actually issued with feed enabled.
+// Only checks owner-scoped hints when the Worker advertises the feed or issued an event-aware quote.
 let jtHintBusy=false;
 async function jtCheckBookingEventHint(){
  const q=integrated.quote,id=planState.id,token=planState.accessToken;
- if(jtHintBusy||!q?.eventFingerprint||!id||!token||document.visibilityState!=='visible'||!document.getElementById('journey')?.classList.contains('active'))return;
+ if(jtHintBusy||(!q?.eventFingerprint&&window.JTBookingEventHintsEnabled!==true)||!id||!token||document.visibilityState!=='visible'||!document.getElementById('journey')?.classList.contains('active'))return;
  jtHintBusy=true;const status=ie('jtEventHint');
  try{const r=await fetch('/api/interop/itineraries/'+encodeURIComponent(id)+'/event-hint',{headers:{'X-Plan-Token':token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error('hint unavailable');const d=await r.json();if(!/^[a-f0-9]{64}$/.test(d.fingerprint))throw Error('invalid hint');if(planState.id!==id||integrated.quote!==q)return;
- if(d.fingerprint!==q.eventFingerprint){jtInvalidateQuote();jtI5QuoteRevision++;window.JTInteropI5Mounted?.refresh('plan');if(status)status.textContent='Ada perubahan provider yang relevan. Periksa ulang harga dan ketersediaan; itinerary tidak diubah otomatis.';}
- else if(status)status.textContent='Tidak ada perubahan baru pada inbox. Ketersediaan tetap mengikuti API provider.';
+ if(q?.eventFingerprint&&d.fingerprint!==q.eventFingerprint){jtInvalidateQuote();jtI5QuoteRevision++;window.JTInteropI5Mounted?.refresh('plan');if(status)status.textContent='Ada perubahan provider yang relevan. Periksa ulang harga dan ketersediaan; itinerary tidak diubah otomatis.';}
+ else if(status)status.textContent=!q&&d.needsRecheck===true?'Perlu cek ulang harga dan ketersediaan rencana tersimpan.':q?'Tidak ada perubahan baru pada inbox. Ketersediaan tetap mengikuti API provider.':'';
  }catch{if(planState.id===id&&integrated.quote===q&&status)status.textContent='Informasi event belum dapat diperiksa. Periksa harga dan stok langsung sebelum checkout.';}
  finally{jtHintBusy=false;}
 }

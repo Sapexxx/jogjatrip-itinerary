@@ -155,3 +155,36 @@ test('official GET hold accepts null expiry after reservation, rejects missing p
  assert.equal((await response(valid).getHold('H-1')).expiresAt,null);
  for(const patch of [{paymentState:undefined},{externalRef:undefined},{voucher:undefined},{reservationState:'awaiting_payment',expiresAt:null}])await assert.rejects(response({...valid,...patch}).getHold('H-1'),err(502,'INVALID_PROVIDER_RESPONSE'));
 });
+
+test('Contract 0.3 capabilities preserve advertised version and optional flags while 0.2 still works',async()=>{
+ const m=mockProvider();
+ const wrap=patch=>make({fetcher:async(u,i)=>{const r=await m.fetcher(u,i);return new Response(JSON.stringify({...await r.json(),...patch}),{status:r.status})}});
+ for(const contract of ['0.2.0','0.3.0']){
+  const cap=await wrap({contract,paymentSupported:true,paymentMode:'simulated',bookingEvents:true,cancelSupported:false}).capabilities();
+  assert.equal(cap.contract,contract);assert.equal(cap.paymentSupported,true);assert.equal(cap.bookingEvents,true);assert.equal(cap.cancelSupported,false);
+ }
+ const legacy=await make(m).capabilities();
+ assert.equal(legacy.contract,'0.2.0');assert.equal(legacy.cancelSupported,undefined);assert.equal(legacy.bookingEvents,undefined);
+ for(const p of [{contract:'0.4.0'},{bookingEvents:'true'},{cancelSupported:1}])await assert.rejects(wrap(p).capabilities(),err(502,'INVALID_PROVIDER_RESPONSE'));
+});
+test('Contract 0.3 GET retains historical receipt and validates refund journal without breaking legacy release',async()=>{
+ const base={holdId:'H-1',offerId:'opaque',externalRef:'JT-FIXTURE-01',reservationState:'cancelled',paymentState:'unpaid',totalPrice:10000,currency:'IDR',expiresAt:null};
+ const receipt={method:'simulated',reference:'PAY-1',paidAt:'2026-12-01T00:00:00.000Z'};
+ const read=data=>make({fetcher:async()=>new Response(JSON.stringify(data))}).getHold('H-1');
+ assert.equal((await read(base)).refundAmount,undefined);
+ for(const state of ['unpaid','not_applicable'])assert.equal((await read({...base,paymentState:state,refundAmount:0})).refundAmount,0);
+ for(const [paymentState,refundAmount] of [['paid',0],['partially_refunded',5000],['refunded',10000]]){
+  const value=await read({...base,paymentState,refundAmount,payment:receipt});
+  assert.equal(value.refundAmount,refundAmount);assert.deepEqual(value.payment,receipt);
+ }
+ for(const data of [
+  {...base,refundAmount:1},{...base,refundAmount:'0'},{...base,refundAmount:-1},{...base,refundAmount:0.5},
+  {...base,paymentState:'partially_refunded',payment:receipt,refundAmount:10000},
+  {...base,paymentState:'partially_refunded',payment:receipt,refundAmount:0},
+  {...base,paymentState:'partially_refunded',payment:receipt},
+  {...base,paymentState:'refunded',payment:receipt,refundAmount:10001},
+  {...base,paymentState:'refunded',payment:receipt,refundAmount:9999},
+  {...base,paymentState:'paid',payment:receipt},
+  {...base,paymentState:'refunded',refundAmount:10000}
+ ])await assert.rejects(read(data),err(502,'INVALID_PROVIDER_RESPONSE'));
+});

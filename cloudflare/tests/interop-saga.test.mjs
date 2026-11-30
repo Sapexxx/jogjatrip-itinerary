@@ -387,7 +387,7 @@ test('candidate payment: all selected providers must advertise durable simulated
 });
 test('candidate payment: one stable reference, provider amounts from persisted quote, paid receipts preserved',async t=>{
  const f=await fixture(t,['transport','wisata'],'simulated'),a=fake('transport'),b=fake('wisata'),seen=[];
- for(const v of [a,b]){v.client.capabilities=async()=>({contract:'0.2.0',holds:true,durableStorage:true,holdTtlMinutes:15,paymentSupported:true,paymentMode:'simulated'});v.client.confirmSimulated=async(id,key,p)=>{seen.push({id,key,p});return {holdId:id,reservationState:'reserved',paymentState:'paid',voucher:{code:'V-'+id,note:'fixture'},payment:{method:'simulated',reference:p.reference,paidAt:new Date(time).toISOString()}}}}
+ for(const v of [a,b]){v.client.capabilities=async()=>({contract:v===a?'0.2.0':'0.3.0',holds:true,durableStorage:true,holdTtlMinutes:15,paymentSupported:true,paymentMode:'simulated'});v.client.confirmSimulated=async(id,key,p)=>{seen.push({id,key,p});return {holdId:id,reservationState:'reserved',paymentState:'paid',voucher:{code:'V-'+id,note:'fixture'},payment:{method:'simulated',reference:p.reference,paidAt:new Date(time).toISOString()}}}}
  const s=run(f,{transport:a.client,wisata:b.client});assert.equal((await s.hold(f.id,f.token)).status,'AWAITING_CONFIRMATION');assert.equal((await s.confirm(f.id,f.token)).status,'CONFIRMED');
  assert.equal(seen.length,2);assert.equal(seen[0].p.reference,'PAY-'+f.id);assert.equal(seen[1].p.reference,seen[0].p.reference);assert.deepEqual(seen.map(x=>x.p.amount),[10000,10000]);assert.notEqual(seen[0].key,seen[1].key);
  assert.equal((await operations(f)).filter(x=>x.operation==='CONFIRM'&&x.result?.payment?.reference===seen[0].p.reference).length,2);
@@ -402,8 +402,8 @@ test('candidate payment: unpaid or wrong receipt remains UNKNOWN; no second prov
 
 import {createSimulatedCheckoutBridge} from '../src/simulated-checkout-bridge.ts';
 async function bridgeFixture(t,opts={}){
- const f=await fixture(t,['hotel','wisata'],'simulated',opts.packagePricing?{source:{kind:'package',id:'custom'},packagePricing:opts.packagePricing}:opts.serviceFee?{source:{kind:'plan',id:'PL-FIXTURE'},serviceFee:opts.serviceFee}:{});
- for(const s of sql('0005_simulated_payments.sql').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await f.db.prepare(s).run();
+ const f=await fixture(t,['hotel','wisata'],'simulated',opts.intent??(opts.packagePricing?{source:{kind:'package',id:'custom'},packagePricing:opts.packagePricing}:opts.serviceFee?{source:{kind:'plan',id:'PL-FIXTURE'},serviceFee:opts.serviceFee}:{}));
+ for(const n of ['0005_simulated_payments.sql','0011_contract03_selection_consents.sql','0008_contract03_line_cancellations.sql','0009_contract03_failure_refunds.sql'])for(const s of sql(n).replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await f.db.prepare(s).run();
  const a=fake('hotel',{holdError:opts.hotelHoldError}),b=fake('wisata',{ttlMs:12*60000,...opts}),seen=[];
  for(const v of [a,b]){
   v.client.capabilities=async()=>({contract:'0.2.0',holds:true,durableStorage:true,holdTtlMinutes:15,paymentSupported:true,paymentMode:'simulated'});
@@ -495,4 +495,119 @@ test('Phase 3 scenario hotel rejects first CONFIRM: partial journal state; no fa
  assert.equal(status.status,'PARTIAL');assert.equal(status.paymentVerified,false);
  assert.equal(f.a.calls.release+f.b.calls.release,0);assert.equal(f.seen.length,1);
  assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');assert.equal(f.seen.length,1);
+});
+
+const candidateIntent=(optional=true)=>({contractVersion:'0.3.0',source:{kind:'package',id:'fixture'},packagePricing:{gross:20000,discount:0,payable:20000},items:[{item:items.hotel,expectedTotal:10000},{item:items.wisata,expectedTotal:10000,...(optional?{optionalAddon:true}:{})}]});
+test('0.3 optional add-on rejection requires explicit exact selection consent before payment',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(),holdError:error('wisata','hold',409,'NOT_AVAILABLE',false)});
+ const h=await f.bridge.hold(f.id,f.token);assert.equal(h.reason,'ADDON_CONSENT_REQUIRED');
+ const view=await f.journal.readJournal(f.id,f.token);assert.deepEqual(view.selection,{included:[0],excluded:[1],originalTotal:20000,payable:10000,accepted:false});
+ await assert.rejects(f.bridge.createPayment(f.id,f.token));
+ await assert.rejects(f.journal.acceptSelection(f.id,f.token,[0],10000));
+ await assert.rejects(f.journal.acceptSelection(f.id,f.token,[1],9999));
+ await assert.rejects(f.journal.acceptSelection(f.id,'d'.repeat(64),[1],10000));
+ assert.equal((await f.journal.acceptSelection(f.id,f.token,[1],10000)).accepted,true);
+ assert.equal((await f.journal.acceptSelection(f.id,f.token,[1],10000)).accepted,true);
+ await f.bridge.createPayment(f.id,f.token);f.allow();
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'CONFIRMED');
+ assert.equal(f.seen.length,1);assert.equal(f.seen[0].p.amount,10000);
+ assert.equal((await f.db.prepare('SELECT amount FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first()).amount,10000);
+ const status=await createInteropReadGateway(f.db).lookup(f.id,f.token);assert.equal(status.paymentVerified,true);assert.equal(status.items[1].state,'REJECTED');assert.equal(status.items[1].excludedFromPayment,true);assert.equal(status.items[0].excludedFromPayment,undefined);
+ const details=await createInteropReadGateway(f.db).details(f.id,f.token);assert.equal(details.items[1].amount,10000);assert.equal(details.items[1].payableAmount,0);assert.equal(details.pricing.payable,10000);
+});
+test('0.3 required component rejection releases held stock instead of proposing omission',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false),holdError:error('wisata','hold',409,'NOT_AVAILABLE',false)});
+ assert.equal((await f.bridge.hold(f.id,f.token)).status,'COMPENSATED');assert.equal(f.a.calls.release,1);
+ assert.equal((await f.journal.readJournal(f.id,f.token)).selection,undefined);
+ await assert.rejects(f.bridge.createPayment(f.id,f.token));
+});
+test('0.3 unknown add-on outcome is not eligible for omission',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(),holdError:error('wisata','hold',504,'UPSTREAM_TIMEOUT',true)});
+ assert.equal((await f.bridge.hold(f.id,f.token)).status,'UNKNOWN');
+ assert.equal((await f.journal.readJournal(f.id,f.token)).selection,undefined);
+ await assert.rejects(f.bridge.createPayment(f.id,f.token));
+});
+
+test('0.3 explicit unpaid payment failure releases every held line exactly once and blocks confirm',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);f.allow();
+ assert.equal((await f.bridge.failPayment(f.id,f.token)).status,'COMPENSATED');
+ assert.equal(f.a.calls.release,1);assert.equal(f.b.calls.release,1);
+ assert.equal((await f.bridge.failPayment(f.id,f.token)).status,'COMPENSATED');
+ assert.equal(f.a.calls.release+f.b.calls.release,2);
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');
+ assert.equal(f.seen.length,0);
+ assert.equal((await createInteropReadGateway(f.db).lookup(f.id,f.token)).status,'COMPENSATED');
+});
+test('0.3 expired unpaid ledger releases every HOLD without CONFIRM',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);f.allow();f.advance(12*60000);
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'COMPENSATED');
+ assert.equal(f.a.calls.release+f.b.calls.release,2);assert.equal(f.seen.length,0);
+});
+test('0.3 unknown RELEASE does not prevent attempting other unpaid holds; no repeat mutation',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false),releaseError:error('wisata','release',504,'UPSTREAM_TIMEOUT')});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);
+ assert.equal((await f.bridge.failPayment(f.id,f.token)).status,'UNKNOWN');
+ assert.equal(f.a.calls.release,1);assert.equal(f.b.calls.release,1);assert.equal(f.seen.length,0);
+ await assert.rejects(f.bridge.failPayment(f.id,f.token));
+ assert.equal(f.a.calls.release+f.b.calls.release,2);
+});
+test('0.3 paid ledger never authorizes unpaid abort',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);
+ await f.db.prepare("UPDATE jt_simulated_payments SET state='paid' WHERE order_id=?").bind(f.id).run();
+ assert.equal((await f.bridge.failPayment(f.id,f.token)).status,'BLOCKED');
+ assert.equal(f.a.calls.release+f.b.calls.release,0);
+});
+
+import {getPlan,syncPlan} from '../src/plans.ts';
+import {authorizedPlan} from '../src/db.ts';
+import {sha256} from '../src/core.ts';
+test('0.3 owned itinerary reflects journal after hold and confirm, preserves unrelated agenda',async t=>{
+ const id='PL-AAAAAAAAAAAA',planToken='plan-fixture-secret';
+ const f=await bridgeFixture(t,{intent:{contractVersion:'0.3.0',source:{kind:'plan',id},items:[{item:items.hotel,expectedTotal:10000,activityId:'AC-A'},{item:items.wisata,expectedTotal:10000,activityId:'AC-B'}]}});
+ const p={id,title:'Fixture',activities:[{id:'AC-C',type:'custom',title:'Agenda pribadi'},{id:'AC-B',type:'wisata',sourceItem:items.wisata},{id:'AC-A',type:'hotel',sourceItem:items.hotel}],updatedAt:new Date(time).toISOString()};
+ await f.db.prepare('INSERT INTO jt_plans(id,payload,secret_hash,order_lock,updated_at) VALUES(?,?,?,?,?)').bind(id,JSON.stringify(p),await sha256(planToken),'I5_'+await sha256('checkout_i4_hotel_wisata_0001'),p.updatedAt).run();
+ const env={DB:f.db},req=new Request('https://fixture.invalid',{headers:{'X-Plan-Token':planToken}});
+ await assert.rejects(getPlan(env,id,new Request('https://fixture.invalid')));
+ await f.bridge.hold(f.id,f.token);
+ const held=await getPlan(env,id,req);assert.equal(held.activities[1].bookingStatus,'HELD');assert.equal(held.activities[0].orderId,undefined);
+ await f.bridge.createPayment(f.id,f.token);f.allow();await f.bridge.confirm(f.id,f.token);
+ const synced=(await syncPlan(env,await authorizedPlan(env,id,req))).itinerary;
+ assert.equal(synced.activities[2].bookingStatus,'CONFIRMED');assert.equal(synced.activities[1].bookingStatus,'CONFIRMED');
+ assert.equal(synced.activities[0].title,'Agenda pribadi');assert.equal(synced.secretHash,undefined);assert.equal(synced.orderLock,undefined);
+ assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM jt_orders').first()).n,0);
+});
+
+import {maintainCheckout} from '../src/contract03-maintenance.ts';
+test('maintenance checks exact terminal provider evidence and releases all other unpaid holds, without repeat sends',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);
+ const get=f.b.client.getHold;f.b.client.getHold=async id=>({...await get(id),reservationState:'expired',paymentState:'expired',expiresAt:null});
+ assert.equal((await maintainCheckout(f.db,f.clients,f.now)).candidates,0);
+ f.advance(12*60000);
+ const r=await maintainCheckout(f.db,f.clients,f.now);
+ assert.equal(r.cleaned,1);assert.equal(f.a.calls.release,1);assert.equal(f.b.calls.release,0);
+ const v=await createInteropReadGateway(f.db).lookup(f.id,f.token);
+ assert.equal(v.status,'COMPENSATED');assert.equal(v.items[1].reservationState,'expired');assert.equal(v.items[0].state,'RELEASED');
+ assert.equal((await maintainCheckout(f.db,f.clients,f.now)).candidates,0);
+ assert.equal(f.a.calls.release,1);assert.equal(f.seen.length,0);
+});
+test('maintenance cannot claim an expired owned lock or bypass opt-in authorization',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);
+ const proof=await f.journal.claimLock(f.id,f.token);f.advance(16*60000);
+ assert.equal((await maintainCheckout(f.db,f.clients,f.now)).candidates,0);
+ await assert.rejects(f.journal.claimMaintenance(f.id));
+ assert.equal(f.a.calls.release+f.b.calls.release,0);
+ const lock=await f.db.prepare('SELECT fence FROM jt_order_locks WHERE order_id=?').bind(f.id).first();
+ assert.equal(lock.fence,proof.fence);
+});
+test('maintenance never sends RELEASE on mismatched GET proof',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);f.advance(16*60000);
+ const get=f.b.client.getHold;f.b.client.getHold=async id=>({...await get(id),externalRef:'different'});
+ const r=await maintainCheckout(f.db,f.clients,f.now);assert.equal(r.deferred,1);assert.equal(f.b.calls.release,0);assert.equal(f.a.calls.release,1);
+ assert.equal((await createInteropReadGateway(f.db).lookup(f.id,f.token)).status,'UNKNOWN');
 });

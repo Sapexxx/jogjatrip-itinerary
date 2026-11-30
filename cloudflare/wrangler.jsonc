@@ -22,7 +22,25 @@
     "HOTEL_API_URL": "https://jogjastay-hotel-service.jogjawisata.workers.dev",
     "WISATA_API_URL": "https://jogjawisata-service.vercel.app",
     "TRANSPORT_API_URL": "https://jogjatrans-service.jogjawisata.workers.dev",
-    "BOOKING_ENABLED": "false"
+    "BOOKING_ENABLED": "false",
+    "BOOKING_EVENT_ENABLED": "false",
+    "BOOKING_EVENT_SCOPE": "production",
+    "INTEROP_CONTRACT03_PRICING_ENABLED": "false",
+    "INTEROP_CONTRACT03_CHECKOUT_ENABLED": "false",
+    "INTEROP_CONTRACT03_CANCEL_ENABLED": "false",
+    "INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED": "false",
+    "INTEROP_CONTRACT03_MAINTENANCE_ENABLED": "false",
+    "SINGLE_SERVICE_BUILDER_ENABLED": "false",
+    "INTEROP_LOG_ENABLED": "false",
+    "INTEROP_MONITOR_ENABLED": "false",
+    "INTEROP_STAGING_APPROVED": "false",
+    "INTEROP_HOLDS": "false",
+    "INTEROP_PREPARE_ENABLED": "false",
+    "INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED": "false",
+    "INTEROP_SIMULATION_EXECUTION_ENABLED": "false",
+    "INTEROP_SIMULATION_CUSTOMER_ENABLED": "false",
+    "PHASE4_DEMO_ENABLED": "false",
+    "PRODUCTION_RELEASE_APPROVED": "false"
   },
   "previews": {
     "d1_databases": [
@@ -39,7 +57,27 @@
       "TRANSPORT_API_URL": "https://example.invalid",
       "BOOKING_ENABLED": "false",
       "INTEROP_HOLDS": "false",
-      "INTEROP_PREPARE_ENABLED": "false"
+      "INTEROP_PREPARE_ENABLED": "false",
+      "BOOKING_EVENT_ENABLED": "false",
+      "INTEROP_CONTRACT03_PRICING_ENABLED": "false",
+      "INTEROP_CONTRACT03_CHECKOUT_ENABLED": "false",
+      "INTEROP_CONTRACT03_CANCEL_ENABLED": "false",
+      "INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED": "false",
+      "INTEROP_CONTRACT03_MAINTENANCE_ENABLED": "false",
+      "SINGLE_SERVICE_BUILDER_ENABLED": "false",
+      "INTEROP_LOG_ENABLED": "false",
+      "INTEROP_MONITOR_ENABLED": "false",
+      "INTEROP_STAGING_APPROVED": "false",
+      "INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED": "false",
+      "INTEROP_SIMULATION_EXECUTION_ENABLED": "false",
+      "INTEROP_SIMULATION_CUSTOMER_ENABLED": "false",
+      "PHASE4_DEMO_ENABLED": "false",
+      "PRODUCTION_RELEASE_APPROVED": "false"
     }
+  },
+  "triggers": {
+    "crons": [
+      "*/2 * * * *"
+    ]
   }
 }

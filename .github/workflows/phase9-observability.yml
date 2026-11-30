@@ -1,0 +1,49 @@
+name: Phase 9 Observability four-system fixture gate
+on:
+  pull_request:
+    branches: [feat/contract-03-rollout]
+    paths:
+      - '.github/workflows/phase9-observability.yml'
+      - 'cloudflare/src/interop-log.ts'
+      - 'cloudflare/src/interop-monitor.ts'
+      - 'cloudflare/web/interop-monitor.*'
+      - 'cloudflare/tests/phase9-monitor-evidence.test.mjs'
+      - 'docs/PHASE9_OBSERVABILITY.md'
+permissions:
+  contents: read
+jobs:
+  observe-fixtures:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase9-observability-evidence'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - name: Four-system synthetic log and monitor acceptance only
+        run: node --experimental-strip-types --test tests/phase9-monitor-evidence.test.mjs tests/contract03-monitor.test.mjs tests/contract03-interop-log.test.mjs
+      - run: npm run typecheck
+      - name: All release switches remain disabled and provider acceptance deferred
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';import fs from 'node:fs';
+          const p=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8')),s=JSON.parse(fs.readFileSync('wrangler.phase3-staging.jsonc','utf8')),m=JSON.parse(fs.readFileSync('docs/contract03-release-evidence.json','utf8'));
+          assert.notEqual(p.name,s.name);assert.notEqual(p.d1_databases[0].database_id,s.d1_databases[0].database_id);
+          for(const [label,vars] of [['production',p.vars],['preview',p.previews.vars],['staging',s.vars]]){
+           const flags=Object.entries(vars).filter(([k])=>/ENABLED$|APPROVED$/.test(k)||k==='INTEROP_HOLDS');
+           assert.equal(flags.length,18,label);assert.ok(flags.every(([,v])=>v==='false'),label);
+          }
+          assert.equal(m.status,'BLOCKED');assert.equal(m.developmentDecision,'ACCEPTANCE_DEFERRED_NOT_PASS');
+          assert.equal(m.e2e.length,24);assert.ok(m.e2e.every(x=>x.status==='DEFERRED'));
+          assert.equal(m.productionExecutor.status,'PENDING');
+          console.log('PASS: all monitor/transaction switches OFF and actual provider acceptance remains DEFERRED');
+          JS
+      - run: npx --no-install wrangler deploy --dry-run --config wrangler.phase3-staging.jsonc

@@ -64,7 +64,7 @@ try{
  const call=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,[resolve,reject]);ws.send(JSON.stringify({id:n,method,params}))});
  const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
  await call('Page.enable');await call('Runtime.enable');
- for(const width of [375,768,1024,1440]){
+ for(const width of [375,390,768,1024,1440]){
   await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
   await call('Page.navigate',{url:base});
   for(let i=0;i<80;i++){if(await evaluate("document.readyState==='complete'&&typeof page==='function'").catch(()=>false))break;await wait(100)}
@@ -91,9 +91,16 @@ try{
    await fs.writeFile(path.join(out,width+'-'+name+'.png'),Buffer.from(image.data,'base64'));
    report.push({viewport:width,page:name,...info,overflow:info.scrollWidth>info.width});
   }
+  // Prompt 6: native builder selects must not collide with labels or clip their values.
+  await evaluate("page('buildPackage')");
+  const builderLayout=await evaluate("(()=>{const labels=[...document.querySelectorAll('#buildPackage .fields label')],controls=labels.map(l=>({label:l,select:l.querySelector('select')}));return controls.length===5&&controls.every(({label,select})=>{const lr=label.getBoundingClientRect(),sr=select.getBoundingClientRect();return getComputedStyle(select).display==='block'&&sr.top>lr.top+8&&sr.width>=Math.min(lr.width,360)-2&&sr.height>=44&&sr.right<=document.documentElement.clientWidth})})()");
+  checks.push({viewport:width,check:'Prompt 6 builder filters are full-width, labeled and >=44px',passed:builderLayout});
+  await evaluate("page('packages')");
+  const packageFilters=await evaluate("(()=>{const labels=[...document.querySelectorAll('#packages .fields label')].filter(l=>l.querySelector('select'));return labels.length>=5&&labels.every(l=>{const s=l.querySelector('select'),r=l.getBoundingClientRect(),b=s.getBoundingClientRect();return getComputedStyle(s).display==='block'&&b.top>r.top+8&&b.height>=44&&b.width>100&&b.width<=360&&b.right<=document.documentElement.clientWidth})})()");
+  checks.push({viewport:width,check:'Prompt 6 package filters have unclipped labeled select controls',passed:packageFilters});
   // Editorial catalog and service CTA contracts in a real browser.
   await evaluate("page('explore')");
-  checks.push({viewport:width,check:'Hero, two single-service entry points and A2 itinerary',passed:await evaluate("(()=>{const h=document.querySelector('.hero-art img');return !!h&&h.complete&&h.naturalWidth>0&&document.querySelectorAll('[data-jt-single]').length===2&&!!document.querySelector('[data-ib-tab=wisata]')&&!!document.querySelector('#heroExplore')})()")});
+  checks.push({viewport:width,check:'Hero, two single-service entry points and A2 itinerary',passed:await evaluate("(()=>{const h=document.querySelector('.hero-art img');return !!h&&h.complete&&h.naturalWidth>0&&[...document.querySelectorAll('[data-jt-single]')].filter(e=>!e.hidden&&!e.closest('[hidden]')).length===2&&!!document.querySelector('[data-ib-tab=wisata]')&&!!document.querySelector('#heroExplore')})()")});
   await evaluate("document.querySelector('[data-jt-single=transport]').click()");
   checks.push({viewport:width,check:'Transport CTA opens the shared catalog',passed:await evaluate("location.hash==='#/kendaraan'&&state.tab==='transport'&&document.querySelector('[data-tab=transport]').getAttribute('aria-pressed')==='true'")});
   await evaluate("selectCatalogTab('all');page('orders');jdRender({order:{id:'FIXTURE',status:'PARTIAL',total:200000,items:[{item:{type:'transport',vehicleId:'V1',startDate:tripDate(),endDate:endDate(tripDate(),1),withDriver:false},status:'CONFIRMED',amount:200000}]},details:[{index:0,name:'Mobil contoh',productName:'Mobil'}]})");
@@ -217,7 +224,7 @@ try{
   const siblings=await evaluate("document.querySelectorAll('#jtPhase4Detail .jd-item').length===2&&document.querySelector('#jtPhase4Detail').textContent.includes('JogjaWisata')");
   if(!packageDemo||!siblings||!await evaluate("!!document.querySelector('#jtP4Refund')"))throw Error('Phase 4 package demo failed to enter partial status');
   await evaluate("document.querySelector('#jtP4Refund').click()");
-  const refund=await accept()&&await until("document.querySelector('#jtPhase4Detail').textContent.includes('Refund sebagian (simulasi)')&&!document.querySelector('#jtP4Refund')");
+  const refund=await accept()&&await until("document.querySelector('#jtPhase4Detail').textContent.includes('Dikembalikan sebagian (simulasi)')&&!document.querySelector('#jtP4Refund')");
   checks.push({viewport:width,check:'B2 partial refund preserves confirmed sibling, recalculates discount',passed:packageDemo&&siblings&&refund&&await evaluate("document.querySelector('#jtPhase4Detail').textContent.includes('Terkonfirmasi')")});
   await evaluate("page('orders','bukti',jtActiveRoute.packageId)");
   const voucher=await until("!!document.querySelector('#jtP4Voucher svg')");

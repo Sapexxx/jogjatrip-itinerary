@@ -31,7 +31,7 @@ const safe=(v:string)=>/^[A-Za-z0-9_-]{1,60}$/.test(v);
 const price=(v:any)=>v!==null&&v!==undefined&&v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;
 function area(x:any){try{return regionFromFields(x.city,x.region,x.area)}catch{return ''}}
 function tags(d:any){return Object.entries(themeRules).filter(([,r])=>r.test([d.name,d.category,d.description].join(' '))).map(([k])=>k)}
-function pct(env:WorkerEnv){const v=env.CUSTOM_BUNDLE_DISCOUNT_PERCENT_2;return typeof v==='string'&&/^\d{1,2}$/.test(v)&&Number(v)<=50?Number(v):0}
+function pct(env:WorkerEnv){if(env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')return 0;const v=env.CUSTOM_BUNDLE_DISCOUNT_PERCENT_2;return typeof v==='string'&&/^\d{1,2}$/.test(v)&&Number(v)<=50?Number(v):0}
 export async function materializeCurated(env:WorkerEnv,hotels:any[],rooms:any[],destinations:any[],guests=2){
  if(![hotels,rooms,destinations].every(Array.isArray)||!Number.isSafeInteger(guests)||guests<1||guests>20)fail(400,'Katalog atau jumlah tamu tidak valid');
  const hId=(h:any)=>id(h.hotelId??h.id),rId=(r:any)=>id(r.roomId??r.id),rHotel=(r:any)=>id(r.hotelId??r.hotel_id);

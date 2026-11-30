@@ -5,6 +5,7 @@
 export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   first<T = Record<string, any>>(): Promise<T | null>;
+  all?<T = Record<string, any>>(): Promise<{results:T[]}>;
   run(): Promise<{ meta?: { changes?: number } }>;
 }
 export interface D1Binding {
@@ -22,6 +23,19 @@ export interface WorkerEnv {
   WISATA_NEW_PARTNER_TOKEN?: string;
   BOOKING_ENABLED?: string;
   SIMULATED_SERVICE_FEE_IDR?:string;
+  INTEROP_CONTRACT03_PRICING_ENABLED?:string;
+  INTEROP_CONTRACT03_CHECKOUT_ENABLED?:string;
+  INTEROP_CONTRACT03_CANCEL_ENABLED?:string;
+  INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED?:string;
+  INTEROP_CONTRACT03_MAINTENANCE_ENABLED?:string;
+  SINGLE_SERVICE_BUILDER_ENABLED?:string;
+  INTEROP_LOG_ENABLED?:string;
+  INTEROP_LOG_READ_TOKEN?:string;
+  INTEROP_MONITOR_ENABLED?:string;
+  PRODUCTION_RELEASE_APPROVED?:string;
+  INTEROP_LOG_HOTEL_TOKEN?:string;
+  INTEROP_LOG_TRANSPORT_TOKEN?:string;
+  INTEROP_LOG_WISATA_TOKEN?:string;
   CUSTOM_BUNDLE_DISCOUNT_PERCENT_2?:string;
   CUSTOM_BUNDLE_DISCOUNT_PERCENT_3?:string;
   // I2: opt-in only; absent is false. Not wired to production routes yet.

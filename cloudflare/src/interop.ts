@@ -1,8 +1,9 @@
-/** Contract 0.2.0 draft consumer. I1: isolated module, not wired into any Worker route.
+/** Contract 0.2.0 / 0.3.0 consumer. Additive compatibility; provider capabilities remain authoritative.
  * Master: 01_KONTRAK_INTEROP_0.2.md sections 2–10; CRS 0.1.1.
  * A provider response is not proof of payment or atomic cross-provider reservation.
  */
 import type { ProviderKind } from './types.ts';
+import type {AuditHook,CallContext} from './interop-log.ts';
 import vocabulary from '../crs-vocabulary.json' with { type: 'json' };
 
 export type InteropEntity = 'lodging' | 'tourist_attraction' | 'vehicle_rental';
@@ -10,10 +11,10 @@ export type HoldState = 'awaiting_payment' | 'reserved' | 'cancelled' | 'expired
 export type PaymentState = 'unpaid' | 'paid' | 'refunded' | 'partially_refunded' | 'expired' | 'not_applicable';
 export type CustomerField='name'|'phone'|'email';
 export interface Capabilities {
- contract: '0.2.0'; provider: ProviderKind; entityTypes: string[]; holds: boolean;
+ contract: '0.2.0'|'0.3.0'; provider: ProviderKind; entityTypes: string[]; holds: boolean;
  holdTtlMinutes: number; durableStorage: boolean; location: 'point'|'region';
  requiredCustomerFields: CustomerField[]; optionalCustomerFields: CustomerField[]; maxQuantity:number;
- paymentSupported?:boolean; paymentMode?:'none'|'simulated';
+ paymentSupported?:boolean; paymentMode?:'none'|'simulated'; bookingEvents?:boolean; cancelSupported?:boolean;
 }
 export interface OfferQuery {
  startDate: string; endDate?: string; regionId?: string; lat?: number; lng?: number;
@@ -41,27 +42,29 @@ export interface Voucher {code:string; note:string}
 export interface SimulatedPayment {method:'simulated';reference:string;amount:number}
 export interface PaymentReceipt {method:'simulated';reference:string;paidAt:string}
 export interface HoldConfirmed {holdId:string; reservationState:'reserved'; paymentState:PaymentState; voucher:Voucher; payment?:PaymentReceipt}
+export interface CancelRequest {reason:'customer_request';refund:{method:'simulated';reference:string}}
+export interface CancelResponse {reservationState:'cancelled';paymentState:'refunded'|'paid'|'partially_refunded'|'not_applicable'|'unpaid';refundAmount:number}
 export interface HoldReleased {holdId:string; reservationState:'cancelled'}
 export interface HoldSnapshot {
  holdId:string; reservationState:HoldState; paymentState?:PaymentState; voucher?:Voucher; payment?:PaymentReceipt;
- expiresAt:string|null; externalRef:string; offerId:string; totalPrice:number; currency:'IDR';
+ expiresAt:string|null; externalRef:string; offerId:string; totalPrice:number; currency:'IDR'; refundAmount?:number;
 }
 type Fetcher = (url:string, init:RequestInit)=>Promise<Response>;
 export interface InteropConfig {
  provider:ProviderKind; baseUrl:string; token:string; fetcher:Fetcher;
- timeoutMs?:number; capabilitiesTimeoutMs?:number;
+ timeoutMs?:number; capabilitiesTimeoutMs?:number; audit?:AuditHook;
 }
-export type Operation = 'capabilities'|'offers'|'hold'|'confirm'|'release'|'getHold';
+export type Operation = 'capabilities'|'offers'|'hold'|'confirm'|'release'|'cancel'|'getHold';
 const entityByProvider:Record<ProviderKind,InteropEntity>={hotel:'lodging',wisata:'tourist_attraction',transport:'vehicle_rental'};
 const regions=new Set(vocabulary.regions.map(r=>r.conceptId));
 const paymentStates=new Set<string>(vocabulary.statusMappings.paymentState.values);
 const states=new Set<string>(['awaiting_payment','reserved','cancelled','expired']);
 const priceUnits=new Set<string>(['night','ticket','day','trip','person']);
-const stableCodes=new Set(['CONSENT_REQUIRED','IDEMPOTENCY_CONFLICT','NOT_AVAILABLE','INVALID_OFFER','HOLD_EXPIRED','HOLD_RELEASED','ALREADY_CONFIRMED','UNAUTHORIZED','INVALID_TOKEN','NOT_FOUND','VALIDATION_ERROR','INVALID_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_EXTERNAL_REF','INVALID_HOLD','INVALID_CUSTOMER','INVALID_QUANTITY','BAD_JSON','IDEMPOTENCY_REQUIRED','UNSUPPORTED_MEDIA_TYPE','HOLD_NOT_ACTIVE','INTEROP_NOT_CONFIGURED']);
+const stableCodes=new Set(['CONSENT_REQUIRED','IDEMPOTENCY_CONFLICT','NOT_AVAILABLE','INVALID_OFFER','HOLD_EXPIRED','HOLD_RELEASED','ALREADY_CONFIRMED','UNAUTHORIZED','INVALID_TOKEN','NOT_FOUND','VALIDATION_ERROR','INVALID_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_EXTERNAL_REF','INVALID_HOLD','INVALID_CUSTOMER','INVALID_QUANTITY','BAD_JSON','IDEMPOTENCY_REQUIRED','UNSUPPORTED_MEDIA_TYPE','HOLD_NOT_ACTIVE','CANCEL_NOT_ALLOWED','INTEROP_NOT_CONFIGURED']);
 const idemPattern=/^[A-Za-z0-9_-]{16,100}$/;
 const externalPattern=/^[A-Za-z0-9_-]{1,64}$/;
 const maxBody=2_000_000;
-const isMutation=(op:Operation)=>op==='hold'||op==='confirm'||op==='release';
+const isMutation=(op:Operation)=>op==='hold'||op==='confirm'||op==='release'||op==='cancel';
 export class InteropError extends Error {
  readonly operation:Operation; readonly provider:ProviderKind; readonly status:number;
  readonly code:string; readonly outcomeUnknown:boolean;
@@ -109,19 +112,21 @@ function queryParams(entity:InteropEntity,input:OfferQuery):URLSearchParams{
  return p;
 }
 function parseCapabilities(x:unknown,provider:ProviderKind):Capabilities{
- const o=record(x);requireShape(o.contract==='0.2.0'&&o.provider===provider&&Array.isArray(o.entityTypes)&&o.entityTypes.length>0);
+ const o=record(x);requireShape((o.contract==='0.2.0'||o.contract==='0.3.0')&&o.provider===provider&&Array.isArray(o.entityTypes)&&o.entityTypes.length>0);
  const fields=new Set(['name','phone','email']);
  function customerFields(value:unknown,fallback:CustomerField[]):CustomerField[]{
   if(value===undefined)return fallback;
   requireShape(Array.isArray(value));
   return [...new Set(value.map(v=>oneOf<CustomerField>(v,fields)))];
  }
- return {contract:'0.2.0',provider,entityTypes:(o.entityTypes as unknown[]).map(v=>oneOf<InteropEntity>(v,new Set(Object.values(entityByProvider)))),holds:bool(o.holds),
+ return {contract:o.contract,provider,entityTypes:(o.entityTypes as unknown[]).map(v=>oneOf<InteropEntity>(v,new Set(Object.values(entityByProvider)))),holds:bool(o.holds),
  holdTtlMinutes:integer(o.holdTtlMinutes,1),durableStorage:bool(o.durableStorage),location:oneOf<'point'|'region'>(o.location,new Set(['point','region'])),
  requiredCustomerFields:customerFields(o.requiredCustomerFields,['name','phone']),optionalCustomerFields:customerFields(o.optionalCustomerFields,[]),
  maxQuantity:o.maxQuantity===undefined?1:integer(o.maxQuantity,1),
  ...(o.paymentSupported===undefined?{}:{paymentSupported:bool(o.paymentSupported)}),
- ...(o.paymentMode===undefined?{}:{paymentMode:oneOf<'none'|'simulated'>(o.paymentMode,new Set(['none','simulated']))})};
+ ...(o.paymentMode===undefined?{}:{paymentMode:oneOf<'none'|'simulated'>(o.paymentMode,new Set(['none','simulated']))}),
+ ...(o.bookingEvents===undefined?{}:{bookingEvents:bool(o.bookingEvents)}),
+ ...(o.cancelSupported===undefined?{}:{cancelSupported:bool(o.cancelSupported)})};
 }
 function parseOffers(x:unknown,provider:ProviderKind,query:URLSearchParams):Offers{
  const o=record(x),entity=entityByProvider[provider];
@@ -176,6 +181,13 @@ function parseConfirmed(x:unknown,id:string,expected?:SimulatedPayment):HoldConf
  if(expected)requireShape(result.paymentState==='paid'&&result.payment?.reference===expected.reference);
  return result;
 }
+function parseCancelled(x:unknown):CancelResponse{
+ const o=record(x);requireShape(Object.keys(o).length===3&&o.reservationState==='cancelled');
+ const paymentState=oneOf<CancelResponse['paymentState']>(o.paymentState,new Set(['refunded','paid','partially_refunded','not_applicable','unpaid']));
+ const refundAmount=integer(o.refundAmount);
+ requireShape(paymentState==='refunded'||(paymentState==='partially_refunded'?refundAmount>0:refundAmount===0));
+ return {reservationState:'cancelled',paymentState,refundAmount};
+}
 function parseReleased(x:unknown,id:string):HoldReleased{
  const o=matching(x,id);requireShape(o.reservationState==='cancelled');return {holdId:id,reservationState:'cancelled'};
 }
@@ -186,7 +198,21 @@ function parseSnapshot(x:unknown,id:string):HoldSnapshot{
  const result:HoldSnapshot={holdId:holdIdentifier(id),reservationState:state,paymentState:payment(o.paymentState),
   externalRef:external(o.externalRef),offerId:str(o.offerId),totalPrice:integer(o.totalPrice),currency:idr(o.currency),expiresAt};
  if(o.voucher!==undefined)result.voucher=voucher(o.voucher);
- if(o.payment!==undefined){result.payment=receipt(o.payment);requireShape(result.paymentState==='paid')}
+ if(o.payment!==undefined){
+  result.payment=receipt(o.payment);
+  requireShape(result.paymentState==='paid'||(state==='cancelled'&&(result.paymentState==='refunded'||result.paymentState==='partially_refunded')));
+ }
+ if(o.refundAmount!==undefined){
+  const amount=integer(o.refundAmount,0,result.totalPrice);
+  requireShape(state==='cancelled');
+  if(result.paymentState==='partially_refunded')requireShape(!!result.payment&&amount>0&&amount<result.totalPrice);
+  else if(result.paymentState==='refunded')requireShape(!!result.payment&&amount===result.totalPrice);
+  else requireShape(['unpaid','not_applicable','paid'].includes(result.paymentState!)&&amount===0);
+  result.refundAmount=amount;
+ }
+ // A CANCEL with a historical receipt must expose the journal; old RELEASE need not.
+ if(state==='cancelled'&&result.payment)requireShape(result.refundAmount!==undefined);
+ if(result.paymentState==='partially_refunded')requireShape(state==='cancelled'&&!!result.payment&&result.refundAmount!==undefined);
  requireShape(state!=='reserved'||result.voucher!==undefined);
  return result;
 }
@@ -205,17 +231,19 @@ function errorCode(x:unknown):string{
 }
 /** Explicit fetch injection is required: I1 tests use fixture HTTP only. No retry or legacy fallback here. */
 export function createInteropClient(config:InteropConfig){
- const provider=config.provider,token=config.token,fetcher=config.fetcher;
+ const provider=config.provider,token=config.token,fetcher=config.fetcher;let version:'0.2.0'|'0.3.0'='0.2.0';
  if(!Object.hasOwn(entityByProvider,provider))throw Error('Invalid provider configuration');
  let origin:string;try{const u=new URL(config.baseUrl);requireShape(u.protocol==='https:'&&!u.username&&!u.password&&u.pathname==='/'&&!u.search&&!u.hash);origin=u.origin}catch{throw Error('Invalid HTTPS provider origin')}
  const timeout=config.timeoutMs??12000,capTimeout=config.capabilitiesTimeoutMs??3000;
  if(typeof fetcher!=='function'||!Number.isSafeInteger(timeout)||timeout<1||timeout>60000||!Number.isSafeInteger(capTimeout)||capTimeout<1||capTimeout>60000)throw Error('Invalid client configuration');
  function local<T>(op:Operation,fn:()=>T):T{try{return fn()}catch{throw new InteropError(provider,op,400,'INVALID_REQUEST')}}
- async function call<T>(op:Operation,path:string,method:'GET'|'POST',allowed:number[],parse:(x:unknown)=>T,body?:HoldRequest|{payment:SimulatedPayment},key?:string):Promise<T>{
+ async function call<T>(op:Operation,path:string,method:'GET'|'POST',allowed:number[],parse:(x:unknown)=>T,body?:HoldRequest|{payment:SimulatedPayment}|CancelRequest,key?:string):Promise<T>{
   if(typeof token!=='string'||token.length<24||!/^[-A-Za-z0-9._~+/]+=*$/.test(token))throw new InteropError(provider,op,401,'UNAUTHORIZED');
   const mut=isMutation(op),headers:Record<string,string>={Accept:'application/json',Authorization:'Bearer '+token};
   if(body!==undefined)headers['Content-Type']='application/json';
   if(key!==undefined)headers['Idempotency-Key']=key;
+  let audit:CallContext|undefined,actualStatus:number|null=null,parsed:unknown=null,auditError:string|null=null;const started=Date.now();
+  if(config.audit)try{const match=/^\/holds\/([^/]+)(?:\/|$)/.exec(path);audit=await config.audit.start(op,key,match?decodeURIComponent(match[1]):undefined);headers.traceparent=audit.traceparent;}catch{}
   const ctrl=new AbortController();
   let timer:ReturnType<typeof setTimeout>;
   const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{ctrl.abort();reject(new InteropError(provider,op,504,'UPSTREAM_TIMEOUT',mut))},op==='capabilities'?capTimeout:timeout)});
@@ -223,17 +251,18 @@ export function createInteropClient(config:InteropConfig){
    let response:Response;
    try{response=await fetcher(origin+'/api/v1/interop'+path,{method,headers,redirect:'manual',signal:ctrl.signal,...(body===undefined?{}:{body:JSON.stringify(body)})})}
    catch{throw new InteropError(provider,op,ctrl.signal.aborted?504:502,ctrl.signal.aborted?'UPSTREAM_TIMEOUT':'UPSTREAM_UNREACHABLE',mut)}
+   actualStatus=response.status;
    if(response.status>=300&&response.status<400)throw new InteropError(provider,op,502,'UPSTREAM_HTTP_ERROR',mut);
    if(!response.ok){
     let code='UPSTREAM_HTTP_ERROR';try{code=errorCode(await boundedJson(response))}catch{}
     // An unknown/malformed rejection or conflicting existing key needs reconciliation.
-    const definite=response.status===401||(response.status===400&&['CONSENT_REQUIRED','VALIDATION_ERROR','INVALID_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_EXTERNAL_REF','INVALID_HOLD','INVALID_CUSTOMER','INVALID_QUANTITY','BAD_JSON','IDEMPOTENCY_REQUIRED'].includes(code))||(response.status===409&&['NOT_AVAILABLE','HOLD_EXPIRED','HOLD_RELEASED','ALREADY_CONFIRMED','HOLD_NOT_ACTIVE'].includes(code))||(response.status===415&&code==='UNSUPPORTED_MEDIA_TYPE')||(response.status===503&&code==='INTEROP_NOT_CONFIGURED')||(response.status===422&&code==='INVALID_OFFER');
+    const definite=response.status===401||(response.status===400&&['CONSENT_REQUIRED','VALIDATION_ERROR','INVALID_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_EXTERNAL_REF','INVALID_HOLD','INVALID_CUSTOMER','INVALID_QUANTITY','BAD_JSON','IDEMPOTENCY_REQUIRED'].includes(code))||(response.status===409&&['NOT_AVAILABLE','HOLD_EXPIRED','HOLD_RELEASED','ALREADY_CONFIRMED','HOLD_NOT_ACTIVE'].includes(code)||response.status===409&&op==='cancel'&&code==='CANCEL_NOT_ALLOWED')||(response.status===415&&code==='UNSUPPORTED_MEDIA_TYPE')||(response.status===503&&code==='INTEROP_NOT_CONFIGURED')||(response.status===422&&code==='INVALID_OFFER');
     throw new InteropError(provider,op,response.status,code,mut&&!definite);
    }
-   try{requireShape(allowed.includes(response.status));return parse(await boundedJson(response))}
+   try{requireShape(allowed.includes(response.status));const value=parse(await boundedJson(response));parsed=value;if(op==='capabilities')version=(value as Capabilities).contract;return value}
    catch{throw new InteropError(provider,op,502,'INVALID_PROVIDER_RESPONSE',mut)}
   };
-  try{return await Promise.race([work(),deadline])}finally{clearTimeout(timer!);ctrl.abort()}
+  try{return await Promise.race([work(),deadline])}catch(e){auditError=e instanceof InteropError?e.code:'UPSTREAM_HTTP_ERROR';throw e}finally{clearTimeout(timer!);ctrl.abort();if(audit&&config.audit)try{await config.audit.finish(audit,op,actualStatus,parsed,auditError,Date.now()-started,version)}catch{}}
  }
  function pathFor(op:Operation,id:string,suffix=''){return local(op,()=>{const s=holdIdentifier(id);return '/holds/'+encodeURIComponent(s)+suffix})}
  function optionalKey(op:Operation,key?:string){if(key!==undefined)local(op,()=>requireShape(typeof key==='string'&&idemPattern.test(key)));return key}
@@ -246,6 +275,11 @@ export function createInteropClient(config:InteropConfig){
   confirm:(id:string,key?:string)=>call('confirm',pathFor('confirm',id,'/confirm'),'POST',[200],x=>parseConfirmed(x,id),undefined,optionalKey('confirm',key)),
   confirmSimulated:(id:string,key:string,p:SimulatedPayment)=>{const body=local('confirm',()=>paymentBody(p));local('confirm',()=>requireShape(typeof key==='string'&&idemPattern.test(key)));return call('confirm',pathFor('confirm',id,'/confirm'),'POST',[200],x=>parseConfirmed(x,id,body.payment),body,key)},
   release:(id:string,key?:string)=>call('release',pathFor('release',id,'/release'),'POST',[200],x=>parseReleased(x,id),undefined,optionalKey('release',key)),
+  cancel:(id:string,key:string,reference:string)=>{
+   const body=local('cancel',():CancelRequest=>({reason:'customer_request',refund:{method:'simulated',reference:external(reference)}}));
+   local('cancel',()=>requireShape(typeof key==='string'&&idemPattern.test(key)));
+   return call('cancel',pathFor('cancel',id,'/cancel'),'POST',[200],parseCancelled,body,key);
+  },
   getHold:(id:string)=>call('getHold',pathFor('getHold',id),'GET',[200],x=>parseSnapshot(x,id))
  });
 }

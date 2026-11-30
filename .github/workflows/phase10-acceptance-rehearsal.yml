@@ -1,0 +1,72 @@
+name: Phase 10 24-case internal staging acceptance rehearsal
+on:
+  pull_request:
+    branches: [feat/contract-03-rollout]
+    paths:
+      - '.github/workflows/phase10-acceptance-rehearsal.yml'
+      - 'cloudflare/tools/phase10-acceptance-rehearsal.mjs'
+      - 'cloudflare/tests/phase10-acceptance-24.test.mjs'
+      - 'docs/PHASE10_INTERNAL_ACCEPTANCE_24.md'
+      - 'docs/PHASE9_OBSERVABILITY.md'
+permissions:
+  contents: read
+jobs:
+  simulate-24-without-provider-network:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase10-internal-acceptance-24'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - name: Test 24 origin-scoped simulated acceptance cases and negative release gates
+        run: node --experimental-strip-types --test tests/phase10-acceptance-24.test.mjs
+      - name: Execute all 24 cases and write sanitized JSON and CSV evidence
+        run: node --experimental-strip-types tools/phase10-acceptance-rehearsal.mjs
+      - name: Validate report results cannot masquerade as real provider acceptance
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('phase10-report/simulation-results.json','utf8'));
+          const m=JSON.parse(fs.readFileSync('docs/contract03-release-evidence.json','utf8'));
+          assert.equal(r.reportKind,'PHASE10_INTERNAL_REHEARSAL_NOT_ACCEPTANCE');
+          assert.equal(r.results.length,24);assert.equal(new Set(r.results.map(x=>x.id)).size,24);
+          assert.equal(r.totals.simulatedPassed,24);assert.equal(r.totals.realProviderPassed,0);
+          assert.equal(r.totals.realProviderDeferred,24);assert.equal(r.totals.productionRelease,'NO_GO');
+          assert.ok(r.results.every(x=>x.execution==='SIMULATED_PASS'&&x.originatingApplicationExecuted===false&&x.providerStagingCalled===false&&x.providerProductionCalled===false&&x.liveProviderMutationCount===0));
+          assert.equal(m.status,'BLOCKED');assert.equal(m.developmentDecision,'ACCEPTANCE_DEFERRED_NOT_PASS');
+          assert.equal(m.e2e.length,24);assert.ok(m.e2e.every(x=>x.status==='DEFERRED'));
+          assert.ok(m.independence.every(x=>x.status==='PENDING'));assert.equal(m.productionExecutor.status,'PENDING');
+          for(const [name,vars] of Object.entries({prod:JSON.parse(fs.readFileSync('wrangler.jsonc')).vars,
+              preview:JSON.parse(fs.readFileSync('wrangler.jsonc')).previews.vars,staging:JSON.parse(fs.readFileSync('wrangler.phase3-staging.jsonc')).vars})){
+            const flags=Object.entries(vars).filter(([k])=>/ENABLED$|APPROVED$/.test(k)||k==='INTEROP_HOLDS');
+            assert.equal(flags.length,18,name);
+            assert.ok(flags.every(([,v])=>v==='false'),name);
+          }
+          console.log('PASS: 24 SIMULATED, 0 real provider PASS, 24 real provider DEFERRED, production NO-GO, all flags OFF');
+          JS
+      - name: Read-only health check at JogjaTrip staging (no secrets, no provider calls)
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const url='https://jogjatrip-phase3-staging.azzahraghania110.workers.dev/api/health';
+          const res=await fetch(url,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+          assert.equal(res.status,200);const body=await res.json();
+          assert.equal(body.service,'JogjaTrip');assert.equal(body.status,'ok');
+          for(const k of ['bookingEnabled','contract03CheckoutEnabled','simulationCustomerEnabled','productionReleaseReady'])assert.equal(body[k],false,k);
+          console.log('PASS: GET only staging health; no checkout flags enabled');
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase10-24-internal-simulation-only
+          path: cloudflare/phase10-report/
+          retention-days: 14

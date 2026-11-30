@@ -17,10 +17,12 @@ function canonical(v){
 }
 function inspect({scope,items,quote}){
  if(!/^(cart|plan:[A-Za-z0-9_-]{1,128})$/.test(scope||''))return 'Simpan itinerary terlebih dahulu sebelum menyiapkan referensi.';
- if(!Array.isArray(items)||!items.length||items.length>3)return 'Contract 0.2 memerlukan 1–3 pilihan provider yang berbeda.';
+ const multi=root.JTContract03CheckoutEnabled===true;
+ if(!Array.isArray(items)||!items.length||items.length>(multi?9:3))return multi?'Maksimal sembilan layanan per checkout.':'Contract 0.2 memerlukan 1–3 pilihan provider yang berbeda.';
  const allowed=new Set(['hotel','wisata','transport']);
- if(items.some(x=>!x||!allowed.has(x.type))||new Set(items.map(x=>x.type)).size!==items.length)
-  return 'Satu provider hanya boleh muncul satu kali; perbaiki pilihan terlebih dahulu.';
+ if(items.some(x=>!x||!allowed.has(x.type))||(!multi&&new Set(items.map(x=>x.type)).size!==items.length))
+  return 'Pilihan provider tidak valid; perbaiki pilihan terlebih dahulu.';
+ if(multi&&['hotel','transport'].some(k=>items.filter(i=>i.type===k).length>3))return 'Maksimal tiga kamar dan tiga kendaraan per checkout.';
  if(!quote||!Number.isSafeInteger(quote.total)||quote.total<0||quote.available===false||
     !Array.isArray(quote.items)||quote.items.length<items.length)
   return 'Periksa harga dan stok untuk pilihan terbaru terlebih dahulu.';
@@ -78,6 +80,8 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
   assert(!LOCKED.has(get(scope)?.state),'CHECKOUT_STATE_LOCKED');
   // Copy the exact reviewed selection before awaiting crypto/storage.
   const approvedItems=JSON.parse(JSON.stringify(input.items));
+  const approvedPrices=approval.strictPricing===true?input.quote.items.map(r=>r.amount):undefined;
+  if(approvedPrices)assert(approvedPrices.every(v=>Number.isSafeInteger(v)&&v>=0)&&approvedPrices.reduce((a,b)=>a+b,0)===approval.approvedTotal,'INVALID_LINE_PRICE_APPROVAL');
   const draft=await prepare({...input,items:approvedItems});
   assert(!LOCKED.has(get(scope)?.state),'CHECKOUT_STATE_LOCKED');
   const accessToken=approval.accessToken??createToken();assert(typeof accessToken==='string'&&/^[a-f0-9]{64}$/.test(accessToken),'INVALID_CHECKOUT_TOKEN');
@@ -89,13 +93,14 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
    const response=await fetcher('/api/interop/itineraries/'+encodeURIComponent(scope.slice(5))+'/prepare',{
     method:'POST',credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',
     headers:{'Content-Type':'application/json','Accept':'application/json','X-Plan-Token':approval.planToken},
-    body:JSON.stringify({key:draft.key,accessToken,consent:true,approvedTotal:approval.approvedTotal,approvedItems,customer,...(approval.paymentMode==='simulated'?{paymentMode:'simulated'}:{})})
+    body:JSON.stringify({key:draft.key,accessToken,consent:true,approvedTotal:approval.approvedTotal,approvedItems,...(approvedPrices?{approvedPrices}:{}),customer,...(approval.paymentMode==='simulated'?{paymentMode:'simulated'}:{})})
    });
    if(!response.ok){
     // These exact server-side pre-insert failures establish no checkout was created.
     // Do not unlock on generic 409, network error, malformed response or unknown result.
     if(approval.paymentMode==='simulated'&&response.status===409){
-     let reason;try{reason=(await response.json()).error}catch{}
+     let reason,details;try{details=await response.json();reason=details.error}catch{}
+     if(approval.strictPricing===true&&reason==='PRICE_APPROVAL_CHANGED'&&Array.isArray(details?.changes)){const e=Error(reason);e.changes=details.changes;throw e}
      if(reason==='PAYMENT_CAPABILITY_NOT_READY'){
       transition(scope,'BLOCKED');reset(scope);throw Error(reason);
      }
@@ -241,9 +246,9 @@ function mount(){
     const customer={name:doc.getElementById('ibName')?.value,phone:doc.getElementById('ibPhone')?.value,email:doc.getElementById('ibEmail')?.value};
     prep.busy=true;submit.disabled=true;
     try{
-     const result=await manager.prepareServer(input,{consent:consent.checked,priceAccepted:price.checked,approvedTotal:input.quote.total,planToken:live.planToken,accessToken:prep.token,customer,...(simulatedPaymentEnabled&&prep.payMode.checked?{paymentMode:'simulated'}:{})},root.fetch.bind(root),token=>{tokenInput.value=token;orderInput.value=''});
+     const result=await manager.prepareServer(input,{consent:consent.checked,priceAccepted:price.checked,approvedTotal:input.quote.total,strictPricing:root.JTContract03PricingEnabled===true,planToken:live.planToken,accessToken:prep.token,customer,...(simulatedPaymentEnabled&&prep.payMode.checked?{paymentMode:'simulated'}:{})},root.fetch.bind(root),token=>{tokenInput.value=token;orderInput.value=''});
      orderInput.value=result.orderId;out.textContent='Checkout '+result.orderId+' tersimpan. Belum ada booking. Simpan token akses pada kolom status.';
-    }catch(e){out.textContent=e.message==='PAYMENT_CAPABILITY_NOT_READY'?'Pembayaran simulasi bersama belum didukung seluruh provider terpilih. Tidak ada HOLD atau pembayaran. Periksa pilihan; jangan beralih mode tanpa persetujuan.':e.message==='PAYMENT_MODE_NOT_ALLOWED'?'Mode pembayaran simulasi belum diizinkan server. Tidak ada checkout baru dari permintaan ini; periksa status referensi sebelumnya sebelum mengulang.':'Persiapan belum dapat diverifikasi. Periksa status atau minta bantuan operator; jangan ulangi jika hasil belum pasti.'}
+    }catch(e){out.textContent=e.message==='PRICE_APPROVAL_CHANGED'?root.JTContract03PriceChangeText?.(e.changes)||'Harga berubah; periksa kembali.':e.message==='PAYMENT_CAPABILITY_NOT_READY'?'Pembayaran simulasi bersama belum didukung seluruh provider terpilih. Tidak ada HOLD atau pembayaran. Periksa pilihan; jangan beralih mode tanpa persetujuan.':e.message==='PAYMENT_MODE_NOT_ALLOWED'?'Mode pembayaran simulasi belum diizinkan server. Tidak ada checkout baru dari permintaan ini; periksa status referensi sebelumnya sebelum mengulang.':'Persiapan belum dapat diverifikasi. Periksa status atau minta bantuan operator; jangan ulangi jika hasil belum pasti.'}
     finally{prep.busy=false;prep.token=null;prep.saved.checked=false;consent.checked=false;price.checked=false;refresh('plan')}
    });
   }else el.append(heading,detail,action,note,statusForm);

@@ -1,0 +1,312 @@
+{
+  "schemaVersion": 1,
+  "contract": "0.3.0",
+  "status": "BLOCKED",
+  "developmentDecision": "ACCEPTANCE_DEFERRED_NOT_PASS",
+  "providers": {
+    "hotel": {
+      "productionReadonly": "PENDING",
+      "stagingMutation": "PENDING",
+      "durableStorage": "PENDING",
+      "partnerTokenInstalled": false,
+      "evidenceUrl": null,
+      "ownerApprovalUrl": null
+    },
+    "transport": {
+      "productionReadonly": "PENDING",
+      "stagingMutation": "PENDING",
+      "durableStorage": "PENDING",
+      "partnerTokenInstalled": false,
+      "evidenceUrl": null,
+      "ownerApprovalUrl": null
+    },
+    "wisata": {
+      "productionReadonly": "PENDING",
+      "stagingMutation": "PENDING",
+      "durableStorage": "PENDING",
+      "partnerTokenInstalled": false,
+      "evidenceUrl": null,
+      "ownerApprovalUrl": null
+    }
+  },
+  "dualConsumers": {
+    "hotel": {
+      "status": "PENDING",
+      "evidenceUrl": null
+    },
+    "transport": {
+      "status": "PENDING",
+      "evidenceUrl": null
+    },
+    "wisata": {
+      "status": "PENDING",
+      "evidenceUrl": null
+    },
+    "itinerary": {
+      "status": "PENDING",
+      "evidenceUrl": null
+    }
+  },
+  "e2e": [
+    {
+      "origin": "hotel",
+      "case": "E1",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "hotel",
+      "case": "E2",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "hotel",
+      "case": "E3",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "hotel",
+      "case": "E4",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "hotel",
+      "case": "E5",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "hotel",
+      "case": "E6",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "transport",
+      "case": "E1",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "transport",
+      "case": "E2",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "transport",
+      "case": "E3",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "transport",
+      "case": "E4",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "transport",
+      "case": "E5",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "transport",
+      "case": "E6",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "wisata",
+      "case": "E1",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "wisata",
+      "case": "E2",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "wisata",
+      "case": "E3",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "wisata",
+      "case": "E4",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "wisata",
+      "case": "E5",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "wisata",
+      "case": "E6",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "itinerary",
+      "case": "E1",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "itinerary",
+      "case": "E2",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "itinerary",
+      "case": "E3",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "itinerary",
+      "case": "E4",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "itinerary",
+      "case": "E5",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "itinerary",
+      "case": "E6",
+      "status": "DEFERRED",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    }
+  ],
+  "independence": [
+    {
+      "origin": "hotel",
+      "case": "E1_TRIP_OFF",
+      "status": "PENDING",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "transport",
+      "case": "E1_TRIP_OFF",
+      "status": "PENDING",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    },
+    {
+      "origin": "wisata",
+      "case": "E1_TRIP_OFF",
+      "status": "PENDING",
+      "correlationId": null,
+      "at": null,
+      "screenshotUrl": null,
+      "logUrl": null
+    }
+  ],
+  "observation": {
+    "status": "PENDING",
+    "hours": null,
+    "workersP95Minutes": null,
+    "wisataActualLagMinutes": null,
+    "evidenceUrl": null
+  },
+  "productionExecutor": {
+    "status": "PENDING",
+    "evidenceUrl": null
+  },
+  "approvals": {
+    "pm": null,
+    "owner": null
+  }
+}

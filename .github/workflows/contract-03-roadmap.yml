@@ -1,0 +1,51 @@
+name: Contract 0.3 staged roadmap validation
+on:
+  pull_request:
+    branches: [feat/contract-03-cancel-proof, feat/contract-03-single-service, feat/contract-03-transaction-log, feat/contract-03-monitor, feat/contract-03-rollout, feat/contract-03-final-internal-audit, feat/contract-03-integration-candidate]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npx --no-install wrangler deploy --dry-run
+      - run: npx --no-install wrangler deploy --dry-run --config wrangler.phase3-staging.jsonc
+      - name: Verify deferred evidence remains NO-GO
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {releaseBlockers} from './tools/check-contract03-release.mjs';
+          const m=JSON.parse(fs.readFileSync('docs/contract03-release-evidence.json'));
+          assert.equal(m.status,'BLOCKED');assert.equal(m.developmentDecision,'ACCEPTANCE_DEFERRED_NOT_PASS');assert.ok(releaseBlockers(m).length>0);
+          JS
+      - name: Verify flags off
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          for(const file of ['wrangler.jsonc','wrangler.phase3-staging.jsonc']){
+           const c=JSON.parse(fs.readFileSync(file));
+           const staging=file.includes('phase3-staging');
+           assert.equal(c.name,staging?'jogjatrip-phase3-staging':'jogjatrip-itinerary');
+           assert.equal(c.d1_databases.length,1);assert.equal(c.d1_databases[0].binding,'DB');assert.equal(c.d1_databases[0].database_id,staging?'80b97a6c-12d6-4906-940f-09af6b9aa9a8':'7fa5e947-232d-4cb1-b856-4b194fe16a5b');
+           assert.deepEqual(c.triggers.crons,['*/2 * * * *']);assert.equal(c.vars.BOOKING_EVENT_SCOPE,staging?'staging':'production');
+           if(staging){assert.equal(c.preview_urls,false);assert.equal(c.vars.PAYMENT_MODE,'simulated');assert.equal(c.vars.INTEROP_STAGING_WORKER_ORIGIN,'https://jogjatrip-phase3-staging.azzahraghania110.workers.dev');assert.ok(!c.routes&&!c.route);}
+           else{assert.equal(c.previews.d1_databases[0].database_id,'64c6f73b-af78-4ea7-b127-8bdfe3fab241');for(const k of ['HOTEL_API_URL','WISATA_API_URL','TRANSPORT_API_URL'])assert.equal(c.previews.vars[k],'https://example.invalid');}
+           for(const vars of [c.vars,c.previews?.vars].filter(Boolean))for(const [k,v] of Object.entries(vars))if(/ENABLED$/.test(k)||k==='INTEROP_HOLDS'||k==='INTEROP_STAGING_APPROVED'||k==='PRODUCTION_RELEASE_APPROVED')assert.equal(v,'false',k);
+          }
+          JS

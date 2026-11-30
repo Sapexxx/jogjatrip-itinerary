@@ -5,21 +5,26 @@
 import type {D1Binding,ServiceItem,ProviderKind} from './types.ts';
 import type {PreparedOffer} from './interop-adapter.ts';
 import {itemToOfferQuery} from './interop-adapter.ts';
-import type {HoldRequest,HoldCreated,HoldConfirmed,HoldReleased,SimulatedPayment} from './interop.ts';
+import type {HoldRequest,HoldCreated,HoldConfirmed,HoldReleased,SimulatedPayment,HoldSnapshot} from './interop.ts';
 import {sha256,accessToken,hex,asDate,validTime} from './core.ts';
 
+import {correlationFor,lineRef,operationKey,validLineLimits} from './contract03-checkout.ts';
+import {terminalUnfulfilled} from './contract03-terminal-proof.ts';
+import type {TerminalHoldEvidence} from './contract03-terminal-proof.ts';
+import {selectionProposal,activeIndexes} from './contract03-selection.ts';
 export type JournalOperation='HOLD'|'CONFIRM'|'RELEASE';
 export type JournalState='IN_FLIGHT'|'SUCCEEDED'|'REJECTED'|'UNKNOWN';
 type Purpose='EXECUTE'|'RECONCILE';
 export type CheckoutIntent={
  customer:{name:string;phone:string;email?:string};consent:true;
+ contractVersion?:'0.3.0';
  /** Immutable explicit payment choice, only persisted after trusted server policy and capability validation. */
  paymentMode?:'simulated';
  /** Server-derived immutable package subsidy; providers retain gross quoted amounts. */
  packagePricing?:{gross:number;discount:number;payable:number};
  /** Explicit server-configured simulation fee, separate from provider offer amounts. */
  serviceFee?:number;
- items:{item:ServiceItem;expectedTotal:number}[];
+ items:{item:ServiceItem;expectedTotal:number;optionalAddon?:true;activityId?:string}[];
  source:{kind:'cart'|'plan'|'package';id?:string};
 };
 export interface CheckoutRecord {
@@ -30,7 +35,7 @@ export interface LockProof {orderId:string;owner:string;fence:number;purpose:Pur
 export interface JournalRecord {
  orderId:string;itemIndex:number;provider:ProviderKind;operation:JournalOperation;
  idempotencyKey:string;requestHash:string;holdId:string|null;state:JournalState;
- result:HoldCreated|HoldConfirmed|HoldReleased|null;errorCode:string|null;httpStatus:number|null;
+ result:HoldCreated|HoldConfirmed|HoldReleased|TerminalHoldEvidence|null;errorCode:string|null;httpStatus:number|null;
  revision:number;createdAt:string;updatedAt:string;
 }
 export type Outcome={state:'SUCCEEDED';result:HoldCreated|HoldConfirmed|HoldReleased}
@@ -66,14 +71,21 @@ function normalizeItem(input:ServiceItem):ServiceItem{
  return {type:'transport',vehicleId:it.vehicleId,startDate:it.startDate,endDate:it.endDate,withDriver:it.withDriver,...schedule};
 }
 function normalizeIntent(input:CheckoutIntent):CheckoutIntent{
- demand(input&&input.consent===true,'CONSENT_REQUIRED');demand(input.customer&&input.source&&Array.isArray(input.items)&&input.items.length>=1&&input.items.length<=3);
+ demand(input&&input.consent===true,'CONSENT_REQUIRED');demand(input.contractVersion===undefined||input.contractVersion==='0.3.0');const multi=input.contractVersion==='0.3.0';
+ demand(input.customer&&input.source&&Array.isArray(input.items)&&input.items.length>=1&&input.items.length<=(multi?9:3));
  const customer={name:text(input.customer.name,100),phone:text(input.customer.phone,20),...(input.customer.email===undefined?{}:{email:text(input.customer.email,120)})};
  demand(customer.name.length>=2&&/^[0-9+\- ]{9,20}$/.test(customer.phone),'INVALID_CUSTOMER',400);
  demand(['cart','plan','package'].includes(input.source.kind));
  const source={kind:input.source.kind,...(input.source.id===undefined?{}:{id:text(input.source.id,128)})};
  demand(source.kind==='cart'||'id' in source);
- const items=input.items.map(x=>({item:normalizeItem(x.item),expectedTotal:int(x.expectedTotal)}));
- demand(new Set(items.map(x=>x.item.type)).size===items.length,'DUPLICATE_PROVIDER',409);
+ const items=input.items.map(x=>{
+  demand(x.optionalAddon===undefined||multi&&source.kind==='package'&&x.optionalAddon===true,'INVALID_ADDON_POLICY');
+  demand(x.activityId===undefined||multi&&source.kind==='plan'&&typeof x.activityId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x.activityId),'INVALID_ACTIVITY_ID');
+  return {item:normalizeItem(x.item),expectedTotal:int(x.expectedTotal),...(x.optionalAddon===true?{optionalAddon:true as const}:{}),...(x.activityId?{activityId:x.activityId}:{})};
+ });
+ demand(new Set(items.filter(x=>x.activityId).map(x=>x.activityId)).size===items.filter(x=>x.activityId).length,'DUPLICATE_ACTIVITY_ID');
+ if(multi)demand(validLineLimits(items.map(x=>x.item))&&input.paymentMode==='simulated'&&(input.serviceFee??0)===0&&(input.packagePricing?.discount??0)===0,'CONTRACT03_POLICY_VIOLATION',409);
+ else demand(new Set(items.map(x=>x.item.type)).size===items.length,'DUPLICATE_PROVIDER',409);
  demand(input.paymentMode===undefined||input.paymentMode==='simulated');
  const fee=input.serviceFee;
  if(fee!==undefined){demand(source.kind==='plan'&&input.paymentMode==='simulated','SERVICE_FEE_NOT_ALLOWED',409);int(fee);demand(Number.isSafeInteger(items.reduce((n,x)=>n+x.expectedTotal,0)+fee),'SERVICE_FEE_INVALID',409)}
@@ -83,7 +95,7 @@ function normalizeIntent(input:CheckoutIntent):CheckoutIntent{
   const gross=int(pricing.gross),discount=int(pricing.discount),payable=int(pricing.payable);
   demand(gross===items.reduce((n,x)=>n+x.expectedTotal,0)&&discount<=gross&&payable===gross-discount,'PACKAGE_PRICE_MISMATCH',409);
  }
- return {customer,consent:true,source,items,...(input.paymentMode===undefined?{}:{paymentMode:input.paymentMode}),...(pricing===undefined?{}:{packagePricing:{gross:pricing.gross,discount:pricing.discount,payable:pricing.payable}}),...(fee===undefined?{}:{serviceFee:fee})};
+ return {customer,consent:true,source,items,...(multi?{contractVersion:'0.3.0' as const}:{}),...(input.paymentMode===undefined?{}:{paymentMode:input.paymentMode}),...(pricing===undefined?{}:{packagePricing:{gross:pricing.gross,discount:pricing.discount,payable:pricing.payable}}),...(fee===undefined?{}:{serviceFee:fee})};
 }
 function normalizeOffers(intent:CheckoutIntent,offers:readonly PreparedOffer[]|undefined):PreparedOffer[]{
  demand(Array.isArray(offers)&&offers.length===intent.items.length,'PREFLIGHT_REQUIRED',409);
@@ -94,12 +106,13 @@ function normalizeOffers(intent:CheckoutIntent,offers:readonly PreparedOffer[]|u
   return {provider:o.provider,entityType:o.entityType,resourceId:text(o.resourceId),offerId:text(o.offerId,400),quantity:int(o.quantity,1),period:{startDate:period.startDate,endDate:period.endDate},totalPrice:int(o.totalPrice),currency:'IDR',generatedAt:utc(o.generatedAt),...(o.expiresAt===undefined?{}:{expiresAt:utc(o.expiresAt)})};
  });
 }
-function rowCheckout(row:any):CheckoutRecord{return {orderId:row.order_id,externalRef:row.order_id,mode:row.execution_mode,intent:JSON.parse(row.intent_json),offers:JSON.parse(row.offers_json),createdAt:row.created_at}}
+function rowCheckout(row:any):CheckoutRecord{const intent:CheckoutIntent=JSON.parse(row.intent_json);return {orderId:row.order_id,externalRef:intent.contractVersion==='0.3.0'?correlationFor(row.order_id):row.order_id,mode:row.execution_mode,intent,offers:JSON.parse(row.offers_json),createdAt:row.created_at}}
+export function checkoutLineRef(c:CheckoutRecord,index:number){return c.intent.contractVersion==='0.3.0'?lineRef(c.externalRef,index):c.externalRef}
 function rowOperation(row:any):JournalRecord{return {orderId:row.order_id,itemIndex:row.item_index,provider:row.provider,operation:row.operation,idempotencyKey:row.idempotency_key,requestHash:row.request_hash,holdId:row.hold_id,state:row.state,result:row.result_json?JSON.parse(row.result_json):null,errorCode:row.error_code,httpStatus:row.http_status,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at}}
 const changed=(r:{meta?:{changes?:number}})=>r.meta?.changes===1;
 const unresolved="state IN ('IN_FLIGHT','UNKNOWN')";
 /** Local clock injected in tests; production must use server time, never caller time. */
-export function createInteropJournal(db:D1Binding,options:{now?:()=>number;leaseMs?:number}={}){
+export function createInteropJournal(db:D1Binding,options:{now?:()=>number;leaseMs?:number;authorizeMaintenance?:(id:string)=>boolean|Promise<boolean>}={}){
  const now=options.now??Date.now,leaseMs=options.leaseMs??60000;
  demand(Number.isSafeInteger(leaseMs)&&leaseMs>=1000&&leaseMs<=300000);
  const iso=()=>new Date(now()).toISOString();
@@ -134,12 +147,24 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
  }
  async function lockRow(id:string){return db.prepare('SELECT * FROM jt_order_locks WHERE order_id=?').bind(id).first()}
  async function claimLock(id:string,token:string):Promise<LockProof>{
-  await auth(id,token);
+  await auth(id,token);return claimAvailableLock(id);
+ }
+ async function claimAvailableLock(id:string):Promise<LockProof>{
   const owner=accessToken(),hash=await sha256(owner),expires=now()+leaseMs;
   // Never steal an expired owner. CAS via single SQL write, no read-then-write claim.
   await db.prepare('INSERT INTO jt_order_locks(order_id,owner_hash,fence,purpose,expires_ms) VALUES(?,?,1,?,?) ON CONFLICT(order_id) DO UPDATE SET owner_hash=excluded.owner_hash,fence=jt_order_locks.fence+1,purpose=excluded.purpose,expires_ms=excluded.expires_ms WHERE jt_order_locks.owner_hash IS NULL AND NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=excluded.order_id AND '+unresolved+')').bind(id,hash,'EXECUTE',expires).run();
   const row=await lockRow(id);demand(row&&row.owner_hash===hash,'ORDER_LOCKED',409);
   return {orderId:id,owner,fence:row.fence,purpose:'EXECUTE'};
+ }
+ /** Server-only maintenance cannot steal an expired lock or recover ambiguous remote calls. */
+ async function claimMaintenance(id:string){
+  demand(options.authorizeMaintenance&&await options.authorizeMaintenance(id)===true,'MAINTENANCE_NOT_AUTHORIZED',403);
+  const row=await read(id);demand(row,'NOT_FOUND',404);
+  const c=rowCheckout(row);demand(c.intent.contractVersion==='0.3.0'&&c.intent.paymentMode==='simulated','MAINTENANCE_SCOPE_INVALID',409);
+  return claimAvailableLock(id);
+ }
+ async function readLockedCheckout(proof:LockProof){
+  await requireLock(proof);const row=await read(proof.orderId);demand(row,'NOT_FOUND',404);return readView(rowCheckout(row));
  }
  async function proofHash(proof:LockProof){
   demand(proof&&orderPattern.test(proof.orderId)&&/^[a-f0-9]{48}$/.test(proof.owner)&&Number.isSafeInteger(proof.fence)&&proof.fence>0&&['EXECUTE','RECONCILE'].includes(proof.purpose),'LOCK_LOST',409);
@@ -174,9 +199,9 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
  async function operationRequest(proof:LockProof,index:number,operation:JournalOperation){
   await requireLock(proof);int(index);demand(opNames.has(operation));
   const row=await read(proof.orderId);demand(row,'NOT_FOUND',404);const c=rowCheckout(row),offer=c.offers[index];demand(offer,'INVALID_ITEM');
-  const key='JT_'+await sha256(c.orderId+':'+index+':'+operation);
+  const key=c.intent.contractVersion==='0.3.0'?operationKey(c.externalRef,index,operation):'JT_'+await sha256(c.orderId+':'+index+':'+operation);
   let holdId:string|null=null,body:HoldRequest|undefined;
-  if(operation==='HOLD')body={offerId:offer.offerId,quantity:offer.quantity,customer:c.intent.customer,externalRef:c.externalRef,consent:true};
+  if(operation==='HOLD')body={offerId:offer.offerId,quantity:offer.quantity,customer:c.intent.customer,externalRef:checkoutLineRef(c,index),consent:true};
   else{
    const h=await readOp(c.orderId,index,'HOLD');demand(h?.state==='SUCCEEDED'&&h.hold_id,'HOLD_NOT_RECORDED',409);holdId=h.hold_id;
   }
@@ -192,14 +217,22 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   if(prior){demand(prior.request_hash===req.requestHash,'OPERATION_CONFLICT',409);return {created:false,operation:rowOperation(prior)}}
   // Prevent contradictory confirm/release for same item; I4 handles compensation of other items.
   // Confirm can start only when all holds have durable successes.
+  const rawCheckout=await read(proof.orderId);demand(rawCheckout,'NOT_FOUND',404);
+  const c=rowCheckout(rawCheckout),releaseBatch=operation==='RELEASE'&&c.intent.contractVersion==='0.3.0';
+  let expectedHolds:number|null=null;
+  if(operation==='CONFIRM'){
+   const v=await readView(c);
+   demand(!v.selection||v.selection.accepted,'SELECTION_CONSENT_REQUIRED',409);
+   const active=activeIndexes(v);demand(active.includes(index),'EXCLUDED_LINE',409);expectedHolds=active.length;
+  }
   const at=iso();
   const r=await db.prepare('INSERT INTO jt_interop_operations(order_id,item_index,provider,operation,idempotency_key,request_hash,hold_id,state,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?, ?,? WHERE '+liveLock+
-   ' AND NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND '+unresolved+')'+
+   ' AND NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND '+unresolved+" AND (?=0 OR operation<>'RELEASE'))"+
    " AND (?='HOLD' OR EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND item_index=? AND operation='HOLD' AND state='SUCCEEDED'))"+
-   " AND (?<>'CONFIRM' OR (SELECT COUNT(*) FROM jt_interop_operations WHERE order_id=? AND operation='HOLD' AND state='SUCCEEDED')=(SELECT json_array_length(offers_json) FROM jt_checkout_requests WHERE order_id=?))"+
+   " AND (?<>'CONFIRM' OR (SELECT COUNT(*) FROM jt_interop_operations WHERE order_id=? AND operation='HOLD' AND state='SUCCEEDED')=?)"+
    " AND (?<>'CONFIRM' OR NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND operation='RELEASE'))"+
    " AND (?='HOLD' OR NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND item_index=? AND operation IN ('CONFIRM','RELEASE') AND operation<>?))"+
-   ' ON CONFLICT(order_id,item_index,operation) DO NOTHING').bind(proof.orderId,index,req.provider,operation,req.key,req.requestHash,req.holdId,'IN_FLIGHT',at,at,proof.orderId,hash,proof.fence,proof.purpose,now(),proof.orderId,operation,proof.orderId,index,operation,proof.orderId,proof.orderId,operation,proof.orderId,operation,proof.orderId,index,operation).run();
+   ' ON CONFLICT(order_id,item_index,operation) DO NOTHING').bind(proof.orderId,index,req.provider,operation,req.key,req.requestHash,req.holdId,'IN_FLIGHT',at,at,proof.orderId,hash,proof.fence,proof.purpose,now(),proof.orderId,releaseBatch?1:0,operation,proof.orderId,index,operation,proof.orderId,expectedHolds,operation,proof.orderId,operation,proof.orderId,index,operation).run();
   const row=await readOp(proof.orderId,index,operation);
   demand(row&&row.request_hash===req.requestHash,'OPERATION_BLOCKED',409);return {created:changed(r),operation:rowOperation(row)};
  }
@@ -214,9 +247,9 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   const holdId=text(input.holdId,100);demand(/^[A-Za-z0-9_-]{1,100}$/.test(holdId));
   if(op.operation==='HOLD'){
    const offer=checkout.offers[op.itemIndex];
-   demand(input.offerId===offer.offerId&&input.externalRef===checkout.externalRef&&input.reservationState==='awaiting_payment'&&input.currency==='IDR'&&payment.has(input.paymentState));
+   demand(input.offerId===offer.offerId&&input.externalRef===checkoutLineRef(checkout,op.itemIndex)&&input.reservationState==='awaiting_payment'&&input.currency==='IDR'&&payment.has(input.paymentState));
    // Preserve a changed price truthfully for I4 to compare and release; never hide a successful hold.
-   return {holdId,offerId:offer.offerId,externalRef:checkout.externalRef,reservationState:'awaiting_payment',paymentState:input.paymentState,totalPrice:int(input.totalPrice),currency:'IDR',expiresAt:utc(input.expiresAt)};
+   return {holdId,offerId:offer.offerId,externalRef:checkoutLineRef(checkout,op.itemIndex),reservationState:'awaiting_payment',paymentState:input.paymentState,totalPrice:int(input.totalPrice),currency:'IDR',expiresAt:utc(input.expiresAt)};
   }
   demand(holdId===op.holdId);
   if(op.operation==='CONFIRM'){
@@ -249,10 +282,62 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   demand(changed(r),'REVISION_OR_LOCK_CONFLICT',409);
   return rowOperation(await readOp(proof.orderId,index,operation));
  }
- async function readJournal(id:string,token:string){
-  const checkout=await auth(id,token),operations:JournalRecord[]=[];
-  for(let i=0;i<checkout.offers.length;i++)for(const op of ['HOLD','CONFIRM','RELEASE'] as const){const row=await readOp(id,i,op);if(row)operations.push(rowOperation(row))}
-  return {checkout,operations};
+ /** Trusted read-only recovery proof: no synthetic HTTP code and no new provider mutation. */
+ async function recordTerminalConfirmFailure(proof:LockProof,index:number,revision:number,snapshot:HoldSnapshot){
+  const hash=await requireLock(proof);demand(proof.purpose==='RECONCILE','RECONCILE_ONLY',409);
+  const row=await read(proof.orderId);demand(row,'NOT_FOUND',404);const checkout=rowCheckout(row),offer=checkout.offers[index];
+  const raw=await readOp(proof.orderId,index,'CONFIRM');demand(raw&&offer&&checkout.intent.contractVersion==='0.3.0'&&checkout.intent.paymentMode==='simulated'&&raw.revision===revision&&['IN_FLIGHT','UNKNOWN'].includes(raw.state)&&raw.hold_id,'REVISION_CONFLICT',409);
+  const evidence=terminalUnfulfilled({holdId:raw.hold_id,offerId:offer.offerId,externalRef:checkoutLineRef(checkout,index),totalPrice:offer.totalPrice},snapshot);
+  demand(evidence,'TERMINAL_PROOF_REQUIRED',409);
+  const r=await db.prepare("UPDATE jt_interop_operations SET state='REJECTED',error_code='HOLD_TERMINAL_UNFULFILLED',http_status=NULL,result_json=?,revision=revision+1,updated_at=? WHERE order_id=? AND item_index=? AND operation='CONFIRM' AND revision=? AND "+unresolved+' AND '+liveLock).bind(canonical(evidence),iso(),proof.orderId,index,revision,proof.orderId,hash,proof.fence,proof.purpose,now()).run();
+  demand(changed(r),'REVISION_OR_LOCK_CONFLICT',409);
  }
- return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,readJournal});
+ /** RELEASE may already be expired at the provider. Record the exact terminal GET, not a fabricated cancelled response. */
+ async function recordTerminalRelease(proof:LockProof,index:number,revision:number,snapshot:HoldSnapshot){
+  const hash=await requireLock(proof);
+  const row=await read(proof.orderId);demand(row,'NOT_FOUND',404);const c=rowCheckout(row),offer=c.offers[index];
+  const raw=await readOp(proof.orderId,index,'RELEASE');
+  demand(c.intent.contractVersion==='0.3.0'&&raw&&offer&&raw.revision===revision&&['IN_FLIGHT','UNKNOWN'].includes(raw.state)&&raw.hold_id,'REVISION_CONFLICT',409);
+  const h=await readOp(proof.orderId,index,'HOLD');demand(h?.state==='SUCCEEDED'&&h.result_json,'HOLD_NOT_RECORDED',409);
+  const actual=JSON.parse(h.result_json).totalPrice;
+  const evidence=terminalUnfulfilled({holdId:raw.hold_id,offerId:offer.offerId,externalRef:checkoutLineRef(c,index),totalPrice:actual},snapshot);
+  demand(evidence,'TERMINAL_PROOF_REQUIRED',409);
+  const r=await db.prepare("UPDATE jt_interop_operations SET state='SUCCEEDED',result_json=?,error_code=NULL,http_status=NULL,revision=revision+1,updated_at=? WHERE order_id=? AND item_index=? AND operation='RELEASE' AND revision=? AND "+unresolved+' AND '+liveLock).bind(canonical(evidence),iso(),proof.orderId,index,revision,proof.orderId,hash,proof.fence,proof.purpose,now()).run();
+  demand(changed(r),'REVISION_OR_LOCK_CONFLICT',409);
+ }
+ async function readView(checkout:CheckoutRecord){
+  const id=checkout.orderId,operations:JournalRecord[]=[];
+  for(let i=0;i<checkout.offers.length;i++)for(const op of ['HOLD','CONFIRM','RELEASE'] as const){const row=await readOp(id,i,op);if(row)operations.push(rowOperation(row))}
+  const proposal=selectionProposal(checkout,operations);
+  if(!proposal)return {checkout,operations};
+  const row=await db.prepare('SELECT proposal_json FROM jt_checkout_selection_consents WHERE order_id=?').bind(id).first<{proposal_json:string}>();
+  if(row)demand(row.proposal_json===canonical(proposal),'SELECTION_JOURNAL_CONFLICT',409);
+  return {checkout,operations,selection:{...proposal,accepted:!!row}};
+ }
+ async function readJournal(id:string,token:string){return readView(await auth(id,token))}
+ /** Internal plan-owner path only. Caller MUST authenticate the plan first. */
+ async function readPlanCheckout(planId:string,lock:string){
+  if(!/^I5_[a-f0-9]{64}$/.test(lock))return null;
+  const row=await db.prepare('SELECT * FROM jt_checkout_requests WHERE key_hash=?').bind(lock.slice(3)).first();
+  if(!row)return null;const checkout=rowCheckout(row);
+  if(checkout.intent.contractVersion!=='0.3.0'||checkout.intent.source.kind!=='plan'||checkout.intent.source.id!==planId)return null;
+  return readView(checkout);
+ }
+ async function acceptSelection(id:string,token:string,excluded:unknown,payable:unknown){
+  const proof=await claimLock(id,token);
+  try{
+   const v=await readJournal(id,token),p=v.selection;
+   demand(p&&Array.isArray(excluded)&&excluded.length===p.excluded.length&&excluded.every((x,i)=>x===p.excluded[i])&&payable===p.payable,'SELECTION_APPROVAL_MISMATCH',409);
+   demand(!v.operations.some(o=>o.operation!=='HOLD'||o.state==='UNKNOWN'||o.state==='IN_FLIGHT'),'SELECTION_ALREADY_CLOSED',409);
+   if(p.accepted)return p;
+   const payment=await db.prepare('SELECT state FROM jt_simulated_payments WHERE order_id=?').bind(id).first();
+   demand(!payment,'PAYMENT_ALREADY_CREATED',409);
+   demand(v.operations.filter(o=>o.state==='SUCCEEDED').every(o=>o.result&&'expiresAt' in o.result&&Date.parse(o.result.expiresAt)>now()+120000),'HOLD_EXPIRED',409);
+   const {accepted,...proposal}=p;
+   await requireLock(proof);
+   await db.prepare('INSERT INTO jt_checkout_selection_consents(order_id,proposal_json,accepted_at) VALUES(?,?,?) ON CONFLICT(order_id) DO NOTHING').bind(id,canonical(proposal),iso()).run();
+   return (await readJournal(id,token)).selection;
+  }finally{await releaseLock(proof)}
+ }
+ return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,recordTerminalConfirmFailure,readJournal,acceptSelection,readPlanCheckout,claimMaintenance,readLockedCheckout,recordTerminalRelease});
 }
