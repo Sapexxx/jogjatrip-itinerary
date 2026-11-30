@@ -199,7 +199,9 @@ test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFI
   throw Error('unexpected fixture fetch '+path);
  };
  let heldSnapshot=null;
- const window={document:doc,localStorage,fetch:fetcher,crypto:globalThis.crypto,navigator:{clipboard:{writeText:async()=>{}}},setInterval(){},JTUXStatus:{reservation:v=>v,payment:v=>v},JTUXDialog:{confirm:async()=>true},JTPhase3Checkout:{simulationContext:()=>context,showVerifiedHold:v=>{heldSnapshot=v}}};
+ const window={document:doc,localStorage,fetch:fetcher,crypto:globalThis.crypto,navigator:{clipboard:{writeText:async()=>{}}},setInterval(){},JTUXDialog:{confirm:async()=>true},JTPhase3Checkout:{simulationContext:()=>context,showVerifiedHold:v=>{heldSnapshot=v}}};
+ // Use the actual Prompt 6 status vocabulary rather than incomplete mocks.
+ vm.runInNewContext(readFileSync(new URL('../web/order-status.js',import.meta.url),'utf8'),{window});
  vm.runInNewContext(src,{window,Date,Response,JSON,money:n=>String(n)});
  window.JTPhase3SimulationUI.open(context);
  window.JTPhase3SimulationUI.setEnabled(true);
