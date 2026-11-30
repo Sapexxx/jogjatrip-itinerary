@@ -11,11 +11,27 @@
   return {hold:fresh&&snapshot.status==='NOT_STARTED'&&snapshot.ledgerState==='not_created',payment:liveHold&&snapshot.ledgerState==='not_created',confirm:liveHold&&snapshot.ledgerState==='unpaid'};
  }
  root.JTPhase3StageActions=actionsFor;
+ // Recovered D1 journal status may unlock a checkout after a lost HTTP response.
+ // UNKNOWN/IN_FLIGHT/PARTIAL must never authorize another mutation.
+ function recoveryVerified(data,now=Date.now()){
+  if(data?.verifiedBy!=='D1_JOURNAL'||data.paymentMode!=='simulated'||!Array.isArray(data.items)||!data.items.length)return false;
+  const active=data.items.filter(x=>!x.excludedFromPayment);
+  if(!active.length||active.some(x=>!x||typeof x!=='object'||['UNKNOWN','IN_FLIGHT'].includes(x.state)))return false;
+  if(data.status==='NOT_STARTED')return data.ledgerState==='not_created'&&active.every(x=>x.state==='NOT_STARTED');
+  if(data.status==='AWAITING_CONFIRMATION'){
+   const expiry=Date.parse(data.holdExpiresAt);
+   return ['not_created','unpaid'].includes(data.ledgerState)&&Number.isFinite(expiry)&&expiry>now+120000&&
+    active.every(x=>x.state==='HELD'&&x.reservationState==='awaiting_payment'&&x.paymentState==='unpaid');
+  }
+  return data.status==='CONFIRMED'&&data.ledgerState==='paid'&&data.paymentVerified===true&&
+   active.every(x=>x.state==='CONFIRMED'&&x.reservationState==='reserved'&&x.paymentState==='paid'&&x.paymentVerified===true);
+ }
+ root.JTPhase3StageRecoveryVerified=recoveryVerified;
  if(!root.document)return;
  const doc=root.document,el=id=>doc.getElementById(id),anchor=el('jtPlanCheckoutPanel');
  if(!anchor)return;
  const panel=doc.createElement('section');panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Pembayaran simulasi staging');
- panel.innerHTML='<h3>Pembayaran simulasi · staging</h3><p>Ini uji integrasi dengan persetujuan operator, bukan pembayaran uang nyata. Tidak ada transfer atau QRIS sungguhan.</p><p id="jtStageGuide" role="status"></p><button type="button" class="btn-secondary" id="jtStageReference">Siapkan referensi staging</button><label>Kunci referensi<input id="jtStageKey" readonly autocomplete="off"></label><label>Sidik jari token untuk operator<input id="jtStageHash" readonly autocomplete="off"></label><label>Kode rahasia checkout<input id="jtStageToken" type="password" autocomplete="off" spellcheck="false"></label><button type="button" class="btn-secondary" id="jtStageCopy">Salin kode rahasia</button><label>Kode persetujuan staging dari operator<input id="jtStageApproval" type="password" autocomplete="off" spellcheck="false"></label><div id="jtStagePackageConsent" hidden><label><input id="jtStageConsent" type="checkbox"> Saya setuju nama, email dan nomor telepon dibagikan kepada penyedia layanan terpilih.</label><label><input id="jtStagePrice" type="checkbox"> Saya menyetujui harga dan diskon yang ditampilkan.</label><label><input id="jtStageSaved" type="checkbox"> Saya telah menyimpan kode rahasia secara aman.</label><button type="button" class="primary" id="jtStagePrepare">Siapkan pesanan (simulasi)</button></div><button type="button" class="btn-secondary" id="jtStageStatus">Periksa status server</button><p id="jtStageResult" role="status" aria-live="polite"></p><div id="jtStageItems"></div><button type="button" class="primary" id="jtStageHold" hidden>Lanjut ke pembayaran</button><button type="button" class="primary" id="jtStagePayment" hidden>Siapkan pembayaran simulasi</button><button type="button" class="primary" id="jtStagePay" hidden>Bayar (simulasi)</button>';
+ panel.innerHTML='<h3>Pembayaran simulasi · staging</h3><p>Ini uji integrasi dengan persetujuan operator, bukan pembayaran uang nyata. Tidak ada transfer atau QRIS sungguhan.</p><p id="jtStageGuide" role="status"></p><button type="button" class="btn-secondary" id="jtStageReference">Siapkan referensi staging</button><label>Kunci referensi<input id="jtStageKey" readonly autocomplete="off"></label><label>Sidik jari token untuk operator<input id="jtStageHash" readonly autocomplete="off"></label><label>Kode rahasia checkout<input id="jtStageToken" type="password" autocomplete="off" spellcheck="false"></label><button type="button" class="btn-secondary" id="jtStageCopy">Salin kode rahasia</button><label>Kode persetujuan staging dari operator<input id="jtStageApproval" type="password" autocomplete="off" spellcheck="false"></label><div id="jtStagePackageConsent" hidden><label><input id="jtStageConsent" type="checkbox"> Saya setuju nama, email dan nomor telepon dibagikan kepada penyedia layanan terpilih.</label><label><input id="jtStagePrice" type="checkbox"> Saya menyetujui harga dan diskon yang ditampilkan.</label><label><input id="jtStageSaved" type="checkbox"> Saya telah menyimpan kode rahasia secara aman.</label><button type="button" class="primary" id="jtStagePrepare">Siapkan pesanan (simulasi)</button></div><button type="button" class="btn-secondary" id="jtStageStatus">Periksa status server</button><p id="jtStageResult" role="status" aria-live="polite"></p><div id="jtStageItems"></div><button type="button" class="primary" id="jtStageHold" hidden>1. Tahan stok (HOLD)</button><button type="button" class="primary" id="jtStagePayment" hidden>2. Siapkan pembayaran simulasi</button><button type="button" class="primary" id="jtStagePay" hidden>3. Bayar dan konfirmasi (simulasi)</button>';
  anchor.append(panel);
  const pkgSlot='jt_phase3_package_pending_v1';
  const uncertainSlot=key=>'jt_phase3_stage_uncertain_'+key;
@@ -56,6 +72,7 @@
  function show(data){
   const c=current();
   if(!c||data?.verifiedBy!=='D1_JOURNAL'||data.paymentMode!=='simulated'||data.source?.kind!==c.mode||data.source.id!==c.id||!statuses.has(data.status)||!/^JT-[a-f0-9]{32}$/.test(data.orderId)||!['not_created','unpaid','paid','expired','refunded','partially_refunded'].includes(data.ledgerState)||!Number.isSafeInteger(data.pricing?.payable)||!Array.isArray(data.items))throw Error('STATUS_NOT_VERIFIED');
+  if(recoveryVerified(data)){const key=el('jtStageKey').value;if(keyOk(key))root.localStorage.removeItem(uncertainSlot(key));uncertain=false}
   snapshot=data;el('jtStageResult').textContent='Referensi '+(data.correlationId||data.orderId)+' · '+(data.orderStatus==='pending_confirmation'?'Sedang dipastikan':data.orderStatus==='partially_fulfilled'?'Sebagian terkonfirmasi':data.status)+' · Pembayaran: '+root.JTUXStatus.payment(data.ledgerState)+' · Total (simulasi) '+money(data.pricing.payable)+(data.pricing.discount?' · Diskon '+money(data.pricing.discount):'')+(data.paymentVerified?' · Semua pembayaran provider terverifikasi':' · Konfirmasi pembayaran seluruh provider belum terverifikasi');
   const rows=el('jtStageItems');rows.replaceChildren();const detail=doc.createElement('button');detail.type='button';detail.className='btn-secondary';detail.textContent='Lihat status pesanan';detail.onclick=()=>root.JTPhase4Orders?.openJournal(data.orderId,el('jtStageToken').value.trim());rows.append(detail);
   if(root.JTContract03CheckoutEnabled===true&&data.correlationId){
@@ -70,7 +87,7 @@
     }catch{output.textContent='Itinerary belum dapat diverifikasi.'}finally{button.disabled=false}
    };rows.append(button,output);
   }
-  for(const item of data.items){const p=doc.createElement('p');p.textContent=({hotel:'JogjaStay',transport:'JogjaTrans',wisata:'JogjaWisata'}[item.provider]||'Penyedia')+(item.lineId?' · '+item.lineId:'')+(item.excludedFromPayment?' · Add-on tidak disertakan · Tidak ditagih (Rp 0)':' · Reservasi: '+root.JTUXStatus.reservation(item.reservationState)+' · Pembayaran: '+root.JTUXStatus.payment(item.paymentState));rows.append(p);if(item.voucher?.code&&item.state==='CONFIRMED'){const voucher=doc.createElement('p');voucher.textContent='Voucher dari '+({hotel:'JogjaStay',transport:'JogjaTrans',wisata:'JogjaWisata'}[item.provider]||'penyedia')+': '+item.voucher.code;rows.append(voucher)}
+  for(const item of data.items){const p=doc.createElement('p');p.textContent=({hotel:'JogjaStay',transport:'JogjaTrans',wisata:'JogjaWisata'}[item.provider]||'Penyedia')+(item.lineId?' · '+item.lineId:'')+(item.excludedFromPayment?' · Add-on tidak disertakan · Tidak ditagih (Rp 0)':' · Reservasi: '+root.JTUXStatus.reservation(item.reservationState)+' · Pembayaran: '+root.JTUXStatus.payment(item.paymentState));rows.append(p);if(item.voucher?.code&&item.state==='CONFIRMED'&&item.paymentVerified===true&&item.paymentState==='paid'){const voucher=doc.createElement('p');voucher.textContent='Voucher dari '+({hotel:'JogjaStay',transport:'JogjaTrans',wisata:'JogjaWisata'}[item.provider]||'penyedia')+': '+item.voucher.code;rows.append(voucher)}
    if(item.refundPolicy){const policy=doc.createElement('p');policy.className='help-text';policy.textContent=item.refundPolicy.text;rows.append(policy)}
    if(item.cancellationState==='done'||item.refundState==='done'){const note=doc.createElement('p');note.textContent='Refund simulasi: '+money(item.refundAmount||0);rows.append(note)}
    if(root.JTContract03CancelEnabled===true&&item.lineId&&(item.state==='CONFIRMED'&&item.paymentVerified===true&&item.cancellationState!=='rejected'||item.cancellationState==='requested')){
