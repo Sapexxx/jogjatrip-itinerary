@@ -56,7 +56,7 @@ export async function prepareSimulatedPackage(env:WorkerEnv,id:string,input:any,
   return {orderId:prior.orderId,created:false,state:'NOT_STARTED',bookingPerformed:false};
  }
  const q=await quoteFor();
- require(q?.primaryKind===primary,'INVALID_SINGLE_SERVICE_SELECTION');
+ require((q&&'primaryKind' in q?q.primaryKind:undefined)===primary,'INVALID_SINGLE_SERVICE_SELECTION');
  const approval=validatePackageApproval(q,input,strictPricing,multi,single);
  const preflight=await createProviderAdapter(env,fetcher,policy).prepareCheckout({items:approval.items,requestedMode:'CONTRACT_0_2'});
  require(preflight.preflightComplete&&preflight.decision.mode==='CONTRACT_0_2'&&preflight.decision.capabilities.every(c=>c.capabilities?.paymentSupported===true&&c.capabilities.paymentMode==='simulated'&&c.capabilities.holdTtlMinutes===15),'PREFLIGHT_NOT_VERIFIED');
