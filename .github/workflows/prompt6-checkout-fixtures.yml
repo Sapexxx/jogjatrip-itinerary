@@ -1,0 +1,43 @@
+name: Prompt 6 checkout E2E fixtures (no provider calls)
+on:
+  pull_request:
+    branches: [feat/contract-03-integration-candidate]
+    paths:
+      - 'cloudflare/src/**'
+      - 'cloudflare/web/checkout-simulation.js'
+      - 'cloudflare/tests/prompt6-checkout-e2e.test.mjs'
+      - 'cloudflare/tests/fixtures/**'
+      - '.github/workflows/prompt6-checkout-fixtures.yml'
+permissions:
+  contents: read
+jobs:
+  checkout-e2e:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/prompt6-internal-checkout-e2e'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - name: Exercise real HTTP adapters against Miniflare D1 and injected synthetic provider clients
+        run: node --experimental-strip-types --test tests/prompt6-checkout-e2e.test.mjs
+      - name: Verify staging transaction gates remain OFF in candidate
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const c=JSON.parse(fs.readFileSync('wrangler.phase3-staging.jsonc','utf8'));
+          assert.equal(c.name,'jogjatrip-phase3-staging');
+          assert.equal(c.vars.PAYMENT_MODE,'simulated');
+          for(const [k,v] of Object.entries(c.vars))
+            if(/ENABLED$|APPROVED$/.test(k)||k==='INTEROP_HOLDS')assert.equal(v,'false',k);
+          assert.ok(!c.route&&!c.routes);
+          JS

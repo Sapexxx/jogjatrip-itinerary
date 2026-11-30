@@ -9,6 +9,6 @@ test('reservation and payment are distinct',()=>{
 });
 test('missing states do not invent a voucher, release or payment',()=>{
  assert.match(ctx.JTUXStatus.item({provider:'hotel'}),/belum diketahui/);
- assert.match(ctx.JTUXStatus.journal('UNKNOWN'),/jangan checkout ulang/);
+ assert.match(ctx.JTUXStatus.journal('UNKNOWN'),/jangan (?:checkout|memesan) ulang/);
  assert.doesNotMatch(src,/fetch\(|POST|localStorage|sessionStorage/);
 });

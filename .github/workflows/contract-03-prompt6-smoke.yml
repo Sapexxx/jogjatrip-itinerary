@@ -1,0 +1,43 @@
+name: Read-only staging smoke and Prompt 6 validation
+on:
+  pull_request:
+    branches: [feat/contract-03-integration-candidate]
+permissions:
+  contents: read
+jobs:
+  staging-readonly:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/contract-03-prompt6-ux'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify deployed staging without deployment or provider calls
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin='https://jogjatrip-phase3-staging.azzahraghania110.workers.dev';
+          async function asset(path,type){
+            let u=new URL(path,origin);
+            for(let n=0;n<3;n++){
+              const r=await fetch(u,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
+              console.log(path,'HTTP',r.status);
+              if([301,302,307,308].includes(r.status)){
+                const loc=r.headers.get('location');assert.ok(loc);const next=new URL(loc,u);
+                assert.equal(next.origin,origin);assert.ok(!next.search&&!next.hash);
+                assert.ok([path,path.replace(/\.html$/,''),path.replace(/\.html$/,'/')].includes(next.pathname),'Unexpected static redirect: '+next.pathname);
+                await r.body?.cancel();u=next;continue;
+              }
+              assert.equal(r.status,200,path);assert.ok((r.headers.get('content-type')||'').includes(type),path);
+              await r.body?.cancel();return;
+            }
+            assert.fail('Too many redirects '+path);
+          }
+          const r=await fetch(origin+'/api/health',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});assert.equal(r.status,200);
+          const h=await r.json();assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
+          for(const k of ['bookingEnabled','bookingEventFeedEnabled','simulationCustomerEnabled','interopPreparationEnabled','simulatedPaymentPreparationEnabled','phase4DemoEnabled','contract03PricingEnabled','contract03CheckoutEnabled','contract03CancelEnabled','productionReleaseReady','productionPrerequisitesConfigured','interopMonitorEnabled','singleServiceBuilderEnabled'])assert.equal(h[k],false,k);
+          await asset('/','text/html');await asset('/interop-monitor.html','text/html');
+          for(const p of ['/package-builder.js','/saved-packages.js','/checkout-simulation.js'])await asset(p,'javascript');
+          for(const p of ['/api/v1/interop/log','/api/v1/interop/monitor']){const r=await fetch(origin+p,{redirect:'error',signal:AbortSignal.timeout(10000)});assert.equal(r.status,404,p);await r.body?.cancel();}
+          console.log('PASS deployed staging health and assets; staff endpoints disabled; no provider calls');
+          JS
