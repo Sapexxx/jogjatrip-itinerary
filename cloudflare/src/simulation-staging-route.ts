@@ -17,6 +17,7 @@ import {createLineCancellation,readLineCancellations} from './contract03-line-ca
 import {createFailureRefundService,readFailureRefunds} from './contract03-failure-refunds.ts';
 import {observePendingConfirms,readConfirmObservations} from './contract03-confirm-observer.ts';
 import {createHoldSaga} from './interop-saga.ts';
+import {maintainCheckout} from './contract03-maintenance.ts';
 const staging={hotel:'https://jogjastay-interop-02.jogjawisata.workers.dev',wisata:'https://jogjawisata-interop-staging.vercel.app',transport:'https://jogjatrans-interop-02.jogjawisata.workers.dev'} as const;
 type Config=WorkerEnv&{INTEROP_SIMULATION_EXECUTION_ENABLED?:string;INTEROP_SIMULATION_CUSTOMER_ENABLED?:string;INTEROP_STAGING_APPROVED?:string;INTEROP_STAGING_WORKER_ORIGIN?:string;INTEROP_SIMULATION_OPERATOR_TOKEN?:string;PAYMENT_MODE?:string};
 const tokenOk=(v:unknown):v is string=>typeof v==='string'&&/^[\x21-\x7e]{32,256}$/.test(v);
@@ -188,4 +189,10 @@ export async function handleSelectionConsent(req:Request,env:Config,id:string){
  const body=await readJSON(req);
  if(!body||Object.keys(body).length!==3||body.consent!==true||!Array.isArray(body.excluded)||!Number.isSafeInteger(body.payable))fail(400,'Persetujuan total dan baris yang dilepas diperlukan');
  return Response.json(await journal.acceptSelection(id,auth.token,body.excluded,body.payable),{headers:noStore});
+}
+
+/** Only the configured, approved staging Worker may run maintenance. */
+export async function maintainCheckoutStaging(env:Config,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(env.INTEROP_CONTRACT03_MAINTENANCE_ENABLED!=='true'||!cancellationStagingEnabled(env,env.INTEROP_STAGING_WORKER_ORIGIN||''))return;
+ return maintainCheckout(env.DB,stagingClients(stageCredentials(env),fetcher));
 }

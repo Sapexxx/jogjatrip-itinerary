@@ -112,7 +112,7 @@ function rowOperation(row:any):JournalRecord{return {orderId:row.order_id,itemIn
 const changed=(r:{meta?:{changes?:number}})=>r.meta?.changes===1;
 const unresolved="state IN ('IN_FLIGHT','UNKNOWN')";
 /** Local clock injected in tests; production must use server time, never caller time. */
-export function createInteropJournal(db:D1Binding,options:{now?:()=>number;leaseMs?:number}={}){
+export function createInteropJournal(db:D1Binding,options:{now?:()=>number;leaseMs?:number;authorizeMaintenance?:(id:string)=>boolean|Promise<boolean>}={}){
  const now=options.now??Date.now,leaseMs=options.leaseMs??60000;
  demand(Number.isSafeInteger(leaseMs)&&leaseMs>=1000&&leaseMs<=300000);
  const iso=()=>new Date(now()).toISOString();
@@ -147,12 +147,24 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
  }
  async function lockRow(id:string){return db.prepare('SELECT * FROM jt_order_locks WHERE order_id=?').bind(id).first()}
  async function claimLock(id:string,token:string):Promise<LockProof>{
-  await auth(id,token);
+  await auth(id,token);return claimAvailableLock(id);
+ }
+ async function claimAvailableLock(id:string):Promise<LockProof>{
   const owner=accessToken(),hash=await sha256(owner),expires=now()+leaseMs;
   // Never steal an expired owner. CAS via single SQL write, no read-then-write claim.
   await db.prepare('INSERT INTO jt_order_locks(order_id,owner_hash,fence,purpose,expires_ms) VALUES(?,?,1,?,?) ON CONFLICT(order_id) DO UPDATE SET owner_hash=excluded.owner_hash,fence=jt_order_locks.fence+1,purpose=excluded.purpose,expires_ms=excluded.expires_ms WHERE jt_order_locks.owner_hash IS NULL AND NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=excluded.order_id AND '+unresolved+')').bind(id,hash,'EXECUTE',expires).run();
   const row=await lockRow(id);demand(row&&row.owner_hash===hash,'ORDER_LOCKED',409);
   return {orderId:id,owner,fence:row.fence,purpose:'EXECUTE'};
+ }
+ /** Server-only maintenance cannot steal an expired lock or recover ambiguous remote calls. */
+ async function claimMaintenance(id:string){
+  demand(options.authorizeMaintenance&&await options.authorizeMaintenance(id)===true,'MAINTENANCE_NOT_AUTHORIZED',403);
+  const row=await read(id);demand(row,'NOT_FOUND',404);
+  const c=rowCheckout(row);demand(c.intent.contractVersion==='0.3.0'&&c.intent.paymentMode==='simulated','MAINTENANCE_SCOPE_INVALID',409);
+  return claimAvailableLock(id);
+ }
+ async function readLockedCheckout(proof:LockProof){
+  await requireLock(proof);const row=await read(proof.orderId);demand(row,'NOT_FOUND',404);return readView(rowCheckout(row));
  }
  async function proofHash(proof:LockProof){
   demand(proof&&orderPattern.test(proof.orderId)&&/^[a-f0-9]{48}$/.test(proof.owner)&&Number.isSafeInteger(proof.fence)&&proof.fence>0&&['EXECUTE','RECONCILE'].includes(proof.purpose),'LOCK_LOST',409);
@@ -280,6 +292,19 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   const r=await db.prepare("UPDATE jt_interop_operations SET state='REJECTED',error_code='HOLD_TERMINAL_UNFULFILLED',http_status=NULL,result_json=?,revision=revision+1,updated_at=? WHERE order_id=? AND item_index=? AND operation='CONFIRM' AND revision=? AND "+unresolved+' AND '+liveLock).bind(canonical(evidence),iso(),proof.orderId,index,revision,proof.orderId,hash,proof.fence,proof.purpose,now()).run();
   demand(changed(r),'REVISION_OR_LOCK_CONFLICT',409);
  }
+ /** RELEASE may already be expired at the provider. Record the exact terminal GET, not a fabricated cancelled response. */
+ async function recordTerminalRelease(proof:LockProof,index:number,revision:number,snapshot:HoldSnapshot){
+  const hash=await requireLock(proof);
+  const row=await read(proof.orderId);demand(row,'NOT_FOUND',404);const c=rowCheckout(row),offer=c.offers[index];
+  const raw=await readOp(proof.orderId,index,'RELEASE');
+  demand(c.intent.contractVersion==='0.3.0'&&raw&&offer&&raw.revision===revision&&['IN_FLIGHT','UNKNOWN'].includes(raw.state)&&raw.hold_id,'REVISION_CONFLICT',409);
+  const h=await readOp(proof.orderId,index,'HOLD');demand(h?.state==='SUCCEEDED'&&h.result_json,'HOLD_NOT_RECORDED',409);
+  const actual=JSON.parse(h.result_json).totalPrice;
+  const evidence=terminalUnfulfilled({holdId:raw.hold_id,offerId:offer.offerId,externalRef:checkoutLineRef(c,index),totalPrice:actual},snapshot);
+  demand(evidence,'TERMINAL_PROOF_REQUIRED',409);
+  const r=await db.prepare("UPDATE jt_interop_operations SET state='SUCCEEDED',result_json=?,error_code=NULL,http_status=NULL,revision=revision+1,updated_at=? WHERE order_id=? AND item_index=? AND operation='RELEASE' AND revision=? AND "+unresolved+' AND '+liveLock).bind(canonical(evidence),iso(),proof.orderId,index,revision,proof.orderId,hash,proof.fence,proof.purpose,now()).run();
+  demand(changed(r),'REVISION_OR_LOCK_CONFLICT',409);
+ }
  async function readView(checkout:CheckoutRecord){
   const id=checkout.orderId,operations:JournalRecord[]=[];
   for(let i=0;i<checkout.offers.length;i++)for(const op of ['HOLD','CONFIRM','RELEASE'] as const){const row=await readOp(id,i,op);if(row)operations.push(rowOperation(row))}
@@ -314,5 +339,5 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
    return (await readJournal(id,token)).selection;
   }finally{await releaseLock(proof)}
  }
- return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,recordTerminalConfirmFailure,readJournal,acceptSelection,readPlanCheckout});
+ return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,recordTerminalConfirmFailure,readJournal,acceptSelection,readPlanCheckout,claimMaintenance,readLockedCheckout,recordTerminalRelease});
 }

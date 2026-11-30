@@ -578,3 +578,35 @@ test('0.3 owned itinerary reflects journal after hold and confirm, preserves unr
  assert.equal(synced.activities[0].title,'Agenda pribadi');assert.equal(synced.secretHash,undefined);assert.equal(synced.orderLock,undefined);
  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM jt_orders').first()).n,0);
 });
+
+import {maintainCheckout} from '../src/contract03-maintenance.ts';
+test('maintenance checks exact terminal provider evidence and releases all other unpaid holds, without repeat sends',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);
+ const get=f.b.client.getHold;f.b.client.getHold=async id=>({...await get(id),reservationState:'expired',paymentState:'expired',expiresAt:null});
+ assert.equal((await maintainCheckout(f.db,f.clients,f.now)).candidates,0);
+ f.advance(12*60000);
+ const r=await maintainCheckout(f.db,f.clients,f.now);
+ assert.equal(r.cleaned,1);assert.equal(f.a.calls.release,1);assert.equal(f.b.calls.release,0);
+ const v=await createInteropReadGateway(f.db).lookup(f.id,f.token);
+ assert.equal(v.status,'COMPENSATED');assert.equal(v.items[1].reservationState,'expired');assert.equal(v.items[0].state,'RELEASED');
+ assert.equal((await maintainCheckout(f.db,f.clients,f.now)).candidates,0);
+ assert.equal(f.a.calls.release,1);assert.equal(f.seen.length,0);
+});
+test('maintenance cannot claim an expired owned lock or bypass opt-in authorization',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);
+ const proof=await f.journal.claimLock(f.id,f.token);f.advance(16*60000);
+ assert.equal((await maintainCheckout(f.db,f.clients,f.now)).candidates,0);
+ await assert.rejects(f.journal.claimMaintenance(f.id));
+ assert.equal(f.a.calls.release+f.b.calls.release,0);
+ const lock=await f.db.prepare('SELECT fence FROM jt_order_locks WHERE order_id=?').bind(f.id).first();
+ assert.equal(lock.fence,proof.fence);
+});
+test('maintenance never sends RELEASE on mismatched GET proof',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);f.advance(16*60000);
+ const get=f.b.client.getHold;f.b.client.getHold=async id=>({...await get(id),externalRef:'different'});
+ const r=await maintainCheckout(f.db,f.clients,f.now);assert.equal(r.deferred,1);assert.equal(f.b.calls.release,0);assert.equal(f.a.calls.release,1);
+ assert.equal((await createInteropReadGateway(f.db).lookup(f.id,f.token)).status,'UNKNOWN');
+});

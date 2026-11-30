@@ -4,7 +4,7 @@ import {createInteropJournal,checkoutLineRef,JournalError} from './interop-journ
 import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
 import {terminalUnfulfilled} from './contract03-terminal-proof.ts';
 import type {TerminalHoldEvidence} from './contract03-terminal-proof.ts';
-import {approvedGross} from './contract03-selection.ts';
+import {activeIndexes,approvedGross} from './contract03-selection.ts';
 type Client=Pick<ReturnType<typeof createInteropClient>,'getHold'>;
 type Row={item_index:number;refund_key:string;evidence_json:string;refund_amount:number;state:'VERIFIED'|'DONE'};
 export type FailureRefund={index:number;state:Row['state'];refundAmount:number|null;reservationState:'expired'|'cancelled';providerPaymentState:'unpaid'|'expired'|'not_applicable'};
@@ -18,16 +18,16 @@ export async function readFailureRefunds(db:D1Binding,id:string,count:number){
  for(let i=0;i<count;i++){const r=await db.prepare('SELECT * FROM jt_line_failure_refunds WHERE order_id=? AND item_index=?').bind(id,i).first<Row>();if(r)rows.push(project(r))}
  return rows;
 }
-export function createFailureRefundService(db:D1Binding,clients:Partial<Record<ProviderKind,Client>>,authorize:(id:string,index:number)=>boolean|Promise<boolean>,now=Date.now){
- const journal=createInteropJournal(db);
+export function createFailureRefundService(db:D1Binding,clients:Partial<Record<ProviderKind,Client>>,authorize:(id:string,index:number)=>boolean|Promise<boolean>,now=Date.now,maintenance=false){
+ const journal=createInteropJournal(db,{now,authorizeMaintenance:maintenance?(id=>authorize(id,-1)):undefined});
  const read=(id:string,i:number)=>db.prepare('SELECT * FROM jt_line_failure_refunds WHERE order_id=? AND item_index=?').bind(id,i).first<Row>();
  return Object.freeze({
-  async refund(id:string,token:string,index:number){
+  async refund(id:string,token:string|null,index:number){
    if(!Number.isInteger(index)||index<0||index>8||await authorize(id,index)!==true)throw new JournalError('REFUND_NOT_AUTHORIZED',403);
-   const proof=await journal.claimLock(id,token);
+   const proof=token===null&&maintenance?await journal.claimMaintenance(id):await journal.claimLock(id,token??'');
    try{
-    const v=await journal.readJournal(id,token),c=v.checkout,o=c.offers[index];
-    assert(c.intent.contractVersion==='0.3.0'&&c.intent.paymentMode==='simulated'&&o,'REFUND_SCOPE_INVALID');
+    const v=await journal.readLockedCheckout(proof),c=v.checkout,o=c.offers[index];
+    assert(c.intent.contractVersion==='0.3.0'&&c.intent.paymentMode==='simulated'&&o&&activeIndexes(v).includes(index),'REFUND_SCOPE_INVALID');
     assert(v.operations.some(op=>op.operation==='CONFIRM')&&!v.operations.some(op=>op.state==='IN_FLIGHT'||op.state==='UNKNOWN'),'CONFIRM_RECONCILIATION_REQUIRED');
     assert(!v.operations.some(op=>op.itemIndex===index&&op.operation==='CONFIRM'&&op.state==='SUCCEEDED'),'CONFIRMED_LINE_REQUIRES_CANCEL');
     const hold=v.operations.find(op=>op.itemIndex===index&&op.operation==='HOLD'&&op.state==='SUCCEEDED');

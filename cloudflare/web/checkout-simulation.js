@@ -71,11 +71,12 @@
    };rows.append(button,output);
   }
   for(const item of data.items){const p=doc.createElement('p');p.textContent=String(item.provider)+(item.lineId?' · '+item.lineId:'')+' · Reservasi: '+item.state+' · Pembayaran: '+item.paymentState;rows.append(p);
+   if(item.refundPolicy){const policy=doc.createElement('p');policy.className='help-text';policy.textContent=item.refundPolicy.text;rows.append(policy)}
    if(item.cancellationState==='done'||item.refundState==='done'){const note=doc.createElement('p');note.textContent='Refund simulasi: '+money(item.refundAmount||0);rows.append(note)}
    if(root.JTContract03CancelEnabled===true&&item.lineId&&(item.state==='CONFIRMED'&&item.paymentVerified===true&&item.cancellationState!=='rejected'||item.cancellationState==='requested')){
     const button=doc.createElement('button');button.type='button';button.className='btn-secondary';button.textContent=item.cancellationState==='requested'?'Periksa pembatalan layanan':'Batalkan layanan ini';
     button.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||!current()||snapshot?.orderId!==data.orderId)return;
-     if(item.cancellationState!=='requested'&&!await root.JTUXDialog.confirm('Batalkan '+item.provider+' '+item.lineId+'? Besaran refund simulasi mengikuti kebijakan provider; layanan lain tidak dibatalkan.'))return;
+     if(item.cancellationState!=='requested'&&!await root.JTUXDialog.confirm('Batalkan '+item.provider+' '+item.lineId+'? '+(item.refundPolicy?.text||'Refund mengikuti kebijakan provider dan belum terverifikasi.')+' Layanan lain tidak dibatalkan.'))return;
      if(at!==generation||busy||snapshot?.orderId!==data.orderId)return;
      busy=true;button.disabled=true;refresh();try{await call('/api/interop/checkouts/'+data.orderId+'/cancel-line',cred,{index:item.index,consent:true});await read(cred,at)}catch{if(at===generation)el('jtStageResult').textContent='Pembatalan belum terverifikasi. Periksa status; jangan membuat pesanan baru.'}finally{busy=false;button.disabled=false;refresh()}
     };rows.append(button);

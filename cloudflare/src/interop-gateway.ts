@@ -12,11 +12,12 @@ import type {LineCancellation} from './contract03-line-cancellation.ts';
 import {readFailureRefunds} from './contract03-failure-refunds.ts';
 import type {FailureRefund} from './contract03-failure-refunds.ts';
 import {activeIndexes,approvedGross} from './contract03-selection.ts';
+import {refundPolicyNotice} from './contract03-refund-policy.ts';
 import type {SelectionView,SelectionProposal} from './contract03-selection.ts';
 
 export type ReadStatus='NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'AWAITING_CONFIRMATION'|'CONFIRMED'|'COMPENSATED'|'PARTIAL'|'BLOCKED';
 export interface PublicItemStatus {
- index:number;provider:string;lineId?:string;cancellationState?:'none'|'requested'|'done'|'rejected';refundState?:'none'|'pending'|'done';refundAmount?:number;providerPaymentState?:'unpaid'|'expired'|'not_applicable';paymentVerified:boolean;voucher?:{code:string};reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED'|'CANCELLED';
+ index:number;provider:string;refundPolicy?:ReturnType<typeof refundPolicyNotice>;lineId?:string;cancellationState?:'none'|'requested'|'done'|'rejected';refundState?:'none'|'pending'|'done';refundAmount?:number;providerPaymentState?:'unpaid'|'expired'|'not_applicable';paymentVerified:boolean;voucher?:{code:string};reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED'|'CANCELLED';
 }
 export interface PublicCheckoutStatus {
  orderId:string;selection?:SelectionProposal&{accepted:boolean};correlationId?:string;orderStatus?:'draft'|'awaiting_payment'|'paid'|'partially_fulfilled'|'cancelled'|'pending_confirmation';status:ReadStatus;totalItems:number;items:PublicItemStatus[];
@@ -54,6 +55,7 @@ export function projectCheckout(view:View,cancellations:LineCancellation[]=[],fa
   }
   return {index,provider:offer.provider,state,...(cancellation?.state==='REJECTED'?{cancellationState:'rejected' as const,refundState:'none' as const}:{}),...(checkout.intent.contractVersion==='0.3.0'?{lineId:checkoutLineRef(checkout,index)}:{}),...recorded,paymentVerified:verified,...(voucher?{voucher}:{})};
  });
+ if(checkout.intent.contractVersion==='0.3.0')for(const item of items)item.refundPolicy=refundPolicyNotice(item.provider);
  const active=activeIndexes(view),effective=items.filter(i=>active.includes(i.index));
  const count=(s:PublicItemStatus['state'])=>effective.filter(i=>i.state===s).length;
  let status:ReadStatus='BLOCKED';

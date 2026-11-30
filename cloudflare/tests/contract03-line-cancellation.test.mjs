@@ -133,3 +133,20 @@ test('checkout itinerary follows cancellation/refund immediately; invalid owner 
  assert.equal(after.activities[0].bookingStatus,'CANCELLED');assert.equal(after.activities[0].refundAmount,40000);assert.equal(after.activities[0].voucherCode,undefined);
  assert.equal(after.activities[1].bookingStatus,'CONFIRMED');assert.equal(after.activities[1].voucherCode,'VOUCHER1');
 });
+
+import {maintainCheckout} from '../src/contract03-maintenance.ts';
+test('maintenance refunds only proven terminal paid line, exactly once; paid companion stays confirmed',async t=>{
+ const f=await fixture(t,{terminal:true}),now=()=>Date.parse(expiry)+1000;
+ const result=await maintainCheckout(f.db,{transport:f.client},now);
+ assert.equal(result.refunded,1);assert.equal(await f.refundSum(),100000);assert.equal(f.posts(),0);
+ assert.equal((await maintainCheckout(f.db,{transport:f.client},now)).refunded,0);
+ const v=await createInteropReadGateway(f.db).lookup(f.c.orderId,token);
+ assert.equal(v.items[0].state,'CONFIRMED');assert.equal(v.items[1].refundAmount,100000);
+ assert.equal(v.items[0].refundPolicy.verified,false);assert.match(v.items[0].refundPolicy.text,/JogjaTrans/);
+});
+test('maintenance never steals uncertain confirmation lock or refunds active hold',async t=>{
+ const unknown=await fixture(t,{unknown:true}),active=await fixture(t,{active:true}),now=()=>Date.parse(expiry)+1000;
+ assert.equal((await maintainCheckout(unknown.db,{transport:unknown.client},now)).candidates,0);
+ assert.equal((await maintainCheckout(active.db,{transport:active.client},now)).deferred,1);
+ assert.equal(await unknown.refundSum(),0);assert.equal(await active.refundSum(),0);
+});

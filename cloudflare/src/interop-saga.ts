@@ -36,13 +36,23 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
  async function paymentReady(providers:ProviderKind[]){try{for(const p of new Set(providers)){const c=client(p);if(!c.capabilities||!c.confirmSimulated)return false;const cap=await c.capabilities();if((cap.contract!=='0.2.0'&&cap.contract!=='0.3.0')||cap.holdTtlMinutes!==15||cap.paymentSupported!==true||cap.paymentMode!=='simulated'||cap.durableStorage!==true||cap.holds!==true)return false;}return true;}catch{return false;}}
  const result=(orderId:string,status:SagaStatus,reason:string,completed:number,total:number):SagaResult=>({orderId,status,reason,completed,total});
  const expiryOk=(hold:HoldCreated)=>Number.isFinite(Date.parse(hold.expiresAt))&&Date.parse(hold.expiresAt)>now()+minimum;
- async function releaseSaved(proof:Awaited<ReturnType<Journal['claimLock']>>,holds:{index:number;provider:ProviderKind;holdId:string}[],continueOnUnknown=false){
+ async function releaseSaved(proof:Awaited<ReturnType<Journal['claimLock']>>,holds:{index:number;provider:ProviderKind;holdId:string}[],continueOnUnknown=false,terminalRead=false){
   let complete=true;
   for(const h of [...holds].reverse()){
    const started=await journal.beginOperation(proof,h.index,'RELEASE');
    // A previously persisted operation never authorizes a second POST.
    if(!started.created){if(continueOnUnknown){if(started.operation.state!=='SUCCEEDED')complete=false;continue;}return false;}
    try{
+    if(terminalRead){
+     try{const snapshot=await client(h.provider).getHold(h.holdId);
+      if(snapshot.reservationState==='expired'||snapshot.reservationState==='cancelled'){
+       await journal.recordTerminalRelease(proof,h.index,started.operation.revision,snapshot);continue;
+      }
+      const v=await journal.readLockedCheckout(proof),offer=v.checkout.offers[h.index],hold=v.operations.find(o=>o.itemIndex===h.index&&o.operation==='HOLD')?.result;
+      if(!hold||!('totalPrice' in hold)||snapshot.holdId!==h.holdId||snapshot.offerId!==offer.offerId||snapshot.externalRef!==checkoutLineRef(v.checkout,h.index)||snapshot.totalPrice!==hold.totalPrice||snapshot.currency!=='IDR'||snapshot.reservationState!=='awaiting_payment'||snapshot.paymentState!=='unpaid'||snapshot.payment||snapshot.voucher)throw Error('HOLD_NOT_UNPAID');
+      await journal.renewLock(proof);
+     }catch(e){await journal.recordOutcome(proof,h.index,'RELEASE',started.operation.revision,{state:'UNKNOWN',code:codeOf(e),httpStatus:httpOf(e)});complete=false;continue;}
+    }
     const released=await client(h.provider).release(h.holdId,started.operation.idempotencyKey);
     await journal.recordOutcome(proof,h.index,'RELEASE',started.operation.revision,{state:'SUCCEEDED',result:released});
    }catch(e){
@@ -156,16 +166,25 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
   if(!options.authorizeAbort||await options.authorizeAbort(orderId)!==true||!options.verifyUnpaid)throw Error('ABORT_POLICY_REQUIRED');
   const proof=await journal.claimLock(orderId,token);
   try{
-   const v=await journal.readJournal(orderId,token),total=v.checkout.offers.length;
-   if(v.checkout.intent.contractVersion!=='0.3.0'||v.checkout.intent.paymentMode!=='simulated'||v.operations.some(o=>o.operation==='CONFIRM'||o.state==='UNKNOWN'||o.state==='IN_FLIGHT')||await options.verifyUnpaid(orderId)!==true)return result(orderId,'BLOCKED','PAYMENT_OR_PROVIDER_STATE_UNCERTAIN',0,total);
+   return await abortLocked(proof,false);
+  }finally{try{await journal.releaseLock(proof)}catch{}}
+ }
+ async function abortLocked(proof:Awaited<ReturnType<Journal['claimLock']>>,maintenance:boolean){
+   const orderId=proof.orderId,v=await journal.readLockedCheckout(proof),total=v.checkout.offers.length;
+   if(v.checkout.intent.contractVersion!=='0.3.0'||v.checkout.intent.paymentMode!=='simulated'||v.operations.some(o=>o.operation==='CONFIRM'||o.state==='UNKNOWN'||o.state==='IN_FLIGHT')||await options.verifyUnpaid!(orderId)!==true)return result(orderId,'BLOCKED','PAYMENT_OR_PROVIDER_STATE_UNCERTAIN',0,total);
    const holds=v.operations.filter(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED'&&o.holdId).map(o=>({index:o.itemIndex,provider:o.provider,holdId:o.holdId!}));
    if(!holds.length)return result(orderId,'BLOCKED','NO_RECORDED_HOLDS',0,total);
+   if(maintenance&&!v.operations.some(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED'&&o.result&&'expiresAt' in o.result&&Date.parse(o.result.expiresAt)<=now()))return result(orderId,'BLOCKED','HOLD_NOT_EXPIRED',0,total);
    holds.forEach(h=>client(h.provider));
-   const ok=await releaseSaved(proof,holds,true);
-   const after=await journal.readJournal(orderId,token);
+   const ok=await releaseSaved(proof,holds,true,maintenance);
+   const after=await journal.readLockedCheckout(proof);
    const done=after.operations.filter(o=>o.operation==='RELEASE'&&o.state==='SUCCEEDED').length;
    return result(orderId,ok?'COMPENSATED':'UNKNOWN',ok?'UNPAID_HOLDS_RELEASED':'RELEASE_RECONCILIATION_REQUIRED',done,holds.length);
-  }finally{try{await journal.releaseLock(proof)}catch{}}
+ }
+ async function cleanupExpiredUnpaid(orderId:string){
+  if(!options.authorizeAbort||await options.authorizeAbort(orderId)!==true||!options.verifyUnpaid)throw Error('ABORT_POLICY_REQUIRED');
+  const proof=await journal.claimMaintenance(orderId);
+  try{return await abortLocked(proof,true)}finally{try{await journal.releaseLock(proof)}catch{}}
  }
  /** Recovery is operator-only. Requires positive, externally established quiescence.
   * No replay of HOLD (no known hold ID), no remote mutation and no automatic takeover.
@@ -197,7 +216,9 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
       done++;
      }else if(op.operation==='CONFIRM'&&view.checkout.intent.contractVersion==='0.3.0'&&terminalUnfulfilled({holdId:op.holdId,offerId:offer.offerId,externalRef:checkoutLineRef(view.checkout,op.itemIndex),totalPrice:offer.totalPrice},snapshot)){
       await journal.recordTerminalConfirmFailure(proof,op.itemIndex,request.operation.revision,snapshot);done++;
-     }else if(op.operation==='RELEASE'&&snapshot.reservationState==='cancelled'){
+     }else if(op.operation==='RELEASE'&&view.checkout.intent.contractVersion==='0.3.0'&&terminalUnfulfilled({holdId:op.holdId,offerId:offer.offerId,externalRef:checkoutLineRef(view.checkout,op.itemIndex),totalPrice:offer.totalPrice},snapshot)){
+      await journal.recordTerminalRelease(proof,op.itemIndex,request.operation.revision,snapshot);done++;
+     }else if(op.operation==='RELEASE'&&view.checkout.intent.contractVersion!=='0.3.0'&&snapshot.reservationState==='cancelled'){
       await journal.recordOutcome(proof,op.itemIndex,'RELEASE',request.operation.revision,
        {state:'SUCCEEDED',result:{holdId:op.holdId,reservationState:'cancelled'}});
       done++;
@@ -214,5 +235,5 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
    return result(orderId,done===pending.length?'PARTIAL':'UNKNOWN',done===pending.length?'RECONCILED_VERIFY_FINAL_ORDER':'RECONCILIATION_INCOMPLETE',done,total);
   }finally{try{await journal.releaseLock(proof)}catch{}}
  }
- return Object.freeze({hold,confirm,reconcile,abortUnpaid});
+ return Object.freeze({hold,confirm,reconcile,abortUnpaid,cleanupExpiredUnpaid});
 }
