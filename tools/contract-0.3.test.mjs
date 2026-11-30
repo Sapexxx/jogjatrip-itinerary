@@ -21,7 +21,7 @@ const error=(res,status,code)=>response(res,status,{code,message:'fixture reject
 async function serverFor(t,version,broken=false,partialRefund=false,options={}){
  const m=mockProvider('hotel',8,{simulatedPayment:version==='0.3.0'&&!options.noPaymentCapability});
  m.advance(Date.now()-Date.parse('2026-12-01T03:00:00Z'));
- const modern=version==='0.3.0',cancelled=new Map(),replay=new Map(),calls=[];
+ const modern=version==='0.3.0',cancelled=new Map(),replay=new Map(),replayed=new Set(),calls=[];
  const snapshot=h=>modern&&options.notApplicable&&h.reservationState==='reserved'&&!h.payment?{...h,paymentState:'not_applicable'}:h;
  const server=createServer(async(req,res)=>{
   try{
@@ -52,14 +52,33 @@ async function serverFor(t,version,broken=false,partialRefund=false,options={}){
     const [,id,op]=match,route='/holds/'+id,g=await fetcher(route),h=snapshot(await g.json());
     if(g.status!==200)return response(res,g.status,h);
     const prior=cancelled.get(id);
-    if(!op)return response(res,200,prior?{...h,reservationState:'cancelled',paymentState:options.badGet&&!h.payment?'paid':prior.paymentState}:h);
+    if(!op){
+     if(!prior)return response(res,200,h);
+     const result={...h,reservationState:'cancelled',paymentState:options.badGet&&!h.payment?'paid':prior.paymentState,refundAmount:prior.refundAmount};
+     if((options.refundFaultTarget==='unpaid'&&!h.payment)||(options.refundFaultTarget!=='unpaid'&&h.payment)){
+      if(options.refundFault==='missing')delete result.refundAmount;
+      if(options.refundFault==='wrong')result.refundAmount=prior.refundAmount===0?1:prior.refundAmount-1;
+      if(options.refundFault==='string')result.refundAmount=String(prior.refundAmount);
+      if(options.refundFault==='negative')result.refundAmount=-1;
+      if(options.refundFault==='fraction')result.refundAmount=0.5;
+      if(options.refundFault==='unsafe')result.refundAmount=Number.MAX_SAFE_INTEGER+1;
+      if(options.refundFault==='overpaid')result.refundAmount=h.totalPrice+1;
+      if(options.refundFault==='receipt'&&h.payment)result.payment={...h.payment,paidAt:'2020-01-01T00:00:00.000Z'};
+      if(options.refundFault==='after-replay'&&replayed.has(id))result.refundAmount=prior.refundAmount+1;
+     }
+     return response(res,200,result);
+    }
     if(req.method==='POST'&&op&&key){
      const rkey=auth+':'+id+':'+op+':'+key,r=replay.get(rkey),serialized=JSON.stringify(body);
-     if(r)return serialized===r.body?response(res,200,r.result):error(res,409,'IDEMPOTENCY_CONFLICT');
+     if(r){
+      if(serialized!==r.body)return error(res,409,'IDEMPOTENCY_CONFLICT');
+      if(op==='cancel'&&prior&&options.refundFault==='after-replay')replayed.add(id);
+      return response(res,200,r.result);
+     }
      if(op==='cancel'){
       if(!modern||h.reservationState!=='reserved'||prior)return error(res,409,'CANCEL_NOT_ALLOWED');
       const paid=h.paymentState==='paid'&&!!h.payment;
-      const refundAmount=paid?(partialRefund?Math.floor(h.totalPrice/2):h.totalPrice):options.fakeRefund?h.totalPrice:0;
+      const refundAmount=paid?(options.zeroRefund?0:partialRefund?Math.floor(h.totalPrice/2):h.totalPrice):options.fakeRefund?h.totalPrice:0;
       const result={reservationState:'cancelled',paymentState:paid||options.fakeRefund?(refundAmount===h.totalPrice?'refunded':refundAmount===0?'paid':'partially_refunded'):h.paymentState,refundAmount};cancelled.set(id,result);replay.set(rkey,{body:serialized,result});return response(res,200,result);
      }
      if(op==='confirm'&&body?.payment&&body.payment.amount!==h.totalPrice)return error(res,400,'INVALID_PAYMENT');
@@ -134,7 +153,19 @@ test('schemas reject invalid payment, event and cancellation shape and keep 0.2 
  assert.equal(result({reservationState:'cancelled',paymentState:'partially_refunded',refundAmount:-1}),false);
  const page=schema('booking-event-page');assert.ok(page({events:[{...e,status:'cancelled',paymentState:'partially_refunded'}],nextCursor:1,hasMore:false}));
  const log=schema('interop-log-response');assert.ok(log({logs:[],nextCursor:null,hasMore:false}));assert.equal(log({logs:[]}),false);
- const hold=schema('hold-response');assert.ok(hold({holdId:'H1',offerId:'O',externalRef:'REF',reservationState:'cancelled',paymentState:'partially_refunded',totalPrice:10,currency:'IDR',expiresAt:null}));
+ const hold=schema('hold-response');
+ const base={holdId:'H1',offerId:'O',externalRef:'REF',reservationState:'cancelled',paymentState:'unpaid',totalPrice:10,currency:'IDR',expiresAt:null};
+ const payment={method:'simulated',reference:'PAY-1',paidAt:'2026-12-01T00:00:00.000Z'};
+ assert.ok(hold(base)); // legacy release, no new required field
+ assert.ok(hold({...base,refundAmount:0}));
+ assert.ok(hold({...base,paymentState:'partially_refunded',payment,refundAmount:5}));
+ assert.equal(hold({...base,paymentState:'partially_refunded',payment}),false);
+ assert.equal(hold({...base,paymentState:'refunded',payment}),false);
+ assert.equal(hold({...base,paymentState:'paid',payment}),false);
+ assert.ok(hold({...base,paymentState:'paid',payment,refundAmount:0}));
+ for(const refundAmount of [-1,0.5,'0',null,Number.MAX_SAFE_INTEGER+1])assert.equal(hold({...base,refundAmount}),false);
+ assert.equal(hold({...base,refundAmount:1}),false);
+ assert.equal(hold({...base,reservationState:'awaiting_payment',refundAmount:0}),false);
 });
 
 test('PM refund policy: partial refund checker accepts correct state and idempotent replay',async t=>{
@@ -166,4 +197,30 @@ test('checker rejects fictitious refund after empty confirm, even when refund re
  const s=await serverFor(t,'0.3.0',false,false,{badGet:true});
  const r=await checker(file,s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
  assert.notEqual(r.code,0,r.out);assert.match(r.out,/FAIL  13 empty-confirm cancellation reconciles via GET/);
+});
+
+test('refund journal GET: full, partial and zero paid refund survive replay and conflict',async t=>{
+ const file=join(root,'tools/interop-contract-check.mjs');
+ for(const [partialRefund,zeroRefund] of [[false,false],[true,false],[false,true]]){
+  const s=await serverFor(t,'0.3.0',false,partialRefund,{zeroRefund});
+  const r=await checker(file,s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
+  assert.equal(r.code,0,r.out);
+  assert.match(r.out,/PASS  13 reserved cancellation reconciles via GET/);
+  assert.match(r.out,/PASS  13 reserved GET unchanged after replay and conflict/);
+ }
+});
+test('refund journal GET rejects missing, incorrect, malformed, unsafe or excessive amounts and altered receipt',async t=>{
+ const file=join(root,'tools/interop-contract-check.mjs');
+ for(const refundFault of ['missing','wrong','string','negative','fraction','unsafe','overpaid','receipt','after-replay']){
+  const s=await serverFor(t,'0.3.0',false,true,{refundFault});
+  const r=await checker(file,s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
+  assert.notEqual(r.code,0,r.out);
+  assert.ok(r.out.includes('FAIL  13 reserved '+(refundFault==='after-replay'?'GET unchanged after replay and conflict':'cancellation reconciles via GET')),refundFault+'\n'+r.out);
+ }
+ for(const refundFault of ['missing','wrong']){
+  const s=await serverFor(t,'0.3.0',false,false,{refundFault,refundFaultTarget:'unpaid'});
+  const r=await checker(file,s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
+  assert.notEqual(r.code,0,r.out);
+  assert.match(r.out,/FAIL  13 empty-confirm cancellation reconciles via GET/);
+ }
 });

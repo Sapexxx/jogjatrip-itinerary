@@ -835,6 +835,11 @@ components:
           - 'null'
           format: date-time
           description: Hold deadline. May be null once the hold is reserved or cancelled.
+        refundAmount:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: Persisted CANCEL refund in IDR, including zero. Required on GET after supported CANCEL; optional for legacy wire without cancellation journal.
         payment:
           type: object
           required:
@@ -852,7 +857,7 @@ components:
               type: string
               format: date-time
           additionalProperties: true
-          description: Present when the confirm carried a payment. paymentState is then `paid`.
+          description: Present when confirm carried a payment; historical receipt remains available after CANCEL, including refunded states.
         voucher:
           $ref: '#/components/schemas/Voucher'
       additionalProperties: true
@@ -866,6 +871,56 @@ components:
         then:
           required:
           - voucher
+      - if:
+          properties:
+            reservationState:
+              const: cancelled
+          required:
+          - reservationState
+          - payment
+        then:
+          required:
+          - refundAmount
+      - if:
+          properties:
+            paymentState:
+              const: partially_refunded
+          required:
+          - paymentState
+        then:
+          required:
+          - payment
+          - refundAmount
+          properties:
+            reservationState:
+              const: cancelled
+      - if:
+          required:
+          - refundAmount
+        then:
+          properties:
+            reservationState:
+              const: cancelled
+      - if:
+          properties:
+            paymentState:
+              enum: [unpaid, not_applicable, paid]
+          required:
+          - paymentState
+        then:
+          properties:
+            refundAmount:
+              const: 0
+      - if:
+          properties:
+            paymentState:
+              const: partially_refunded
+          required:
+          - paymentState
+        then:
+          properties:
+            refundAmount:
+              minimum: 1
     BookingEventPage:
       $ref: './json-schema/booking-event-page.schema.json'
     CancelRequest:

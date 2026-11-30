@@ -73,13 +73,17 @@ async function verifyCancellation(route,id,expectedReceipt,expectedTotal,tag) {
       d.refundAmount===h.totalPrice?d.paymentState==='refunded':d.paymentState==='partially_refunded'):
       d.refundAmount===0&&d.paymentState===h.paymentState);
   check('13 '+tag+' cancellation with refund policy',correct,'invalid cancellation response or refund without payment');
+  const matchesGet=(get)=>correct&&get.status===200&&V.hold(get.data)&&get.data.holdId===id&&
+    get.data.reservationState==='cancelled'&&get.data.paymentState===d.paymentState&&
+    get.data.totalPrice===h.totalPrice&&Number.isSafeInteger(get.data.refundAmount)&&get.data.refundAmount===d.refundAmount&&
+    (paid?get.data.payment?.method===h.payment.method&&get.data.payment?.reference===h.payment.reference&&get.data.payment?.paidAt===h.payment.paidAt:!get.data.payment);
+  // GET must expose the journal before any replay; a lost CANCEL response is recoverable.
+  check('13 '+tag+' cancellation reconciles via GET',matchesGet(await call(route)),'missing/mismatched persisted refund, state or receipt');
   const replay=await call(route+'/cancel',{method:'POST',key:k,body});
   check('13 '+tag+' cancel replay unchanged',correct&&replay.status===200&&V.cancel(replay.data)&&replay.data.refundAmount===d.refundAmount&&replay.data.paymentState===d.paymentState,'refund replay mismatch');
   const conflict=await call(route+'/cancel',{method:'POST',key:k,body:{...body,refund:{...body.refund,reference:ref+'-other'}}});
   check('13 '+tag+' conflicting cancellation replay rejected',conflict.status===409&&conflict.data?.code==='IDEMPOTENCY_CONFLICT','expected conflict');
-  const get=await call(route);
-  check('13 '+tag+' cancellation reconciles via GET',correct&&get.status===200&&V.hold(get.data)&&get.data.holdId===id&&get.data.reservationState==='cancelled'&&get.data.paymentState===d.paymentState&&get.data.totalPrice===h.totalPrice&&
-    (paid?get.data.payment?.reference===expectedReceipt&&!!get.data.payment?.paidAt:!get.data.payment),'reservation/payment state mismatch');
+  check('13 '+tag+' GET unchanged after replay and conflict',matchesGet(await call(route)),'replay/conflict changed persisted refund, state or receipt');
 }
 
 try {
