@@ -4,6 +4,7 @@ import {createInteropJournal,checkoutLineRef,JournalError} from './interop-journ
 import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
 import {terminalUnfulfilled} from './contract03-terminal-proof.ts';
 import type {TerminalHoldEvidence} from './contract03-terminal-proof.ts';
+import {approvedGross} from './contract03-selection.ts';
 type Client=Pick<ReturnType<typeof createInteropClient>,'getHold'>;
 type Row={item_index:number;refund_key:string;evidence_json:string;refund_amount:number;state:'VERIFIED'|'DONE'};
 export type FailureRefund={index:number;state:Row['state'];refundAmount:number|null;reservationState:'expired'|'cancelled';providerPaymentState:'unpaid'|'expired'|'not_applicable'};
@@ -32,7 +33,7 @@ export function createFailureRefundService(db:D1Binding,clients:Partial<Record<P
     const hold=v.operations.find(op=>op.itemIndex===index&&op.operation==='HOLD'&&op.state==='SUCCEEDED');
     assert(hold?.holdId,'HOLD_PROOF_REQUIRED');
     const payment=await db.prepare('SELECT amount,state FROM jt_simulated_payments WHERE order_id=?').bind(id).first<{amount:number;state:string}>();
-    const gross=c.offers.reduce((n,x)=>n+x.totalPrice,0);assert(Number.isSafeInteger(gross)&&payment?.state==='paid'&&payment.amount===gross,'LEDGER_NOT_VERIFIED');
+    const gross=approvedGross(v);assert(Number.isSafeInteger(gross)&&payment?.state==='paid'&&payment.amount===gross,'LEDGER_NOT_VERIFIED');
     const key=checkoutLineRef(c,index)+'-UNFULFILLED',expected={holdId:hold!.holdId!,offerId:o.offerId,externalRef:checkoutLineRef(c,index),totalPrice:o.totalPrice};
     let row=await read(id,index);
     if(row?.state==='DONE')return project(row);

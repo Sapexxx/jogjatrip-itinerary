@@ -12,6 +12,7 @@ import {sha256,fail,readJSON} from './core.ts';
 import {prepareSimulatedPackage} from './interop-package-preparation.ts';
 import {wisataToken} from './provider-credentials.ts';
 import {checkout03Enabled} from './contract03-checkout.ts';
+import {approvedGross} from './contract03-selection.ts';
 import {createLineCancellation,readLineCancellations} from './contract03-line-cancellation.ts';
 import {createFailureRefundService,readFailureRefunds} from './contract03-failure-refunds.ts';
 import {observePendingConfirms,readConfirmObservations} from './contract03-confirm-observer.ts';
@@ -124,7 +125,7 @@ export async function handleCustomerSimulation(req:Request,env:Config,orderId:st
   try{ledgerState=await ledger.status('PAY-'+record.orderId)}catch(e){if(!(e instanceof JournalError&&e.code==='PAYMENT_NOT_FOUND'))throw e}
   const gross=record.offers.reduce((n,o)=>n+o.totalPrice,0);
   const serviceFee=record.intent.serviceFee??0;
-  const pricing=record.intent.packagePricing??{gross,discount:0,serviceFee,payable:gross+serviceFee};
+  const pricing=view.selection?.accepted?{gross:approvedGross(view),discount:0,serviceFee:0,payable:approvedGross(view)}:record.intent.packagePricing??{gross,discount:0,serviceFee,payable:gross+serviceFee};
   return Response.json({...snapshot,ledgerState,pricing,source:record.intent.source},{headers:noStore});
  }
  return runStagingAction(env,auth.credentials,record.orderId,auth.token,action,fetcher);
@@ -176,4 +177,15 @@ export async function handleConfirmObservations(req:Request,env:Config,id:string
  if(checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan 0.3');
  const lock=await env.DB.prepare('SELECT fence,expires_ms,purpose FROM jt_order_locks WHERE order_id=?').bind(id).first<{fence:number;expires_ms:number|null;purpose:string|null}>();
  return Response.json({orderId:id,lock,observations:await readConfirmObservations(env.DB,id,checkout.offers.length)},{headers:noStore});
+}
+
+/** Exact customer acceptance of the server-proposed reduced selection, never a new checkout. */
+export async function handleSelectionConsent(req:Request,env:Config,id:string){
+ if(!checkout03Enabled(env))fail(404,'Endpoint tidak tersedia');
+ const auth=await requireCustomer(req,env);
+ const journal=createInteropJournal(env.DB),record=await journal.lookupCheckoutByKey(auth.key,auth.token);
+ if(record.orderId!==id)fail(404,'Checkout tidak ditemukan');
+ const body=await readJSON(req);
+ if(!body||Object.keys(body).length!==3||body.consent!==true||!Array.isArray(body.excluded)||!Number.isSafeInteger(body.payable))fail(400,'Persetujuan total dan baris yang dilepas diperlukan');
+ return Response.json(await journal.acceptSelection(id,auth.token,body.excluded,body.payable),{headers:noStore});
 }

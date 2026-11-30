@@ -11,6 +11,7 @@ import {sha256,accessToken,hex,asDate,validTime} from './core.ts';
 import {correlationFor,lineRef,operationKey,validLineLimits} from './contract03-checkout.ts';
 import {terminalUnfulfilled} from './contract03-terminal-proof.ts';
 import type {TerminalHoldEvidence} from './contract03-terminal-proof.ts';
+import {selectionProposal,activeIndexes} from './contract03-selection.ts';
 export type JournalOperation='HOLD'|'CONFIRM'|'RELEASE';
 export type JournalState='IN_FLIGHT'|'SUCCEEDED'|'REJECTED'|'UNKNOWN';
 type Purpose='EXECUTE'|'RECONCILE';
@@ -23,7 +24,7 @@ export type CheckoutIntent={
  packagePricing?:{gross:number;discount:number;payable:number};
  /** Explicit server-configured simulation fee, separate from provider offer amounts. */
  serviceFee?:number;
- items:{item:ServiceItem;expectedTotal:number}[];
+ items:{item:ServiceItem;expectedTotal:number;optionalAddon?:true;activityId?:string}[];
  source:{kind:'cart'|'plan'|'package';id?:string};
 };
 export interface CheckoutRecord {
@@ -77,7 +78,12 @@ function normalizeIntent(input:CheckoutIntent):CheckoutIntent{
  demand(['cart','plan','package'].includes(input.source.kind));
  const source={kind:input.source.kind,...(input.source.id===undefined?{}:{id:text(input.source.id,128)})};
  demand(source.kind==='cart'||'id' in source);
- const items=input.items.map(x=>({item:normalizeItem(x.item),expectedTotal:int(x.expectedTotal)}));
+ const items=input.items.map(x=>{
+  demand(x.optionalAddon===undefined||multi&&source.kind==='package'&&x.optionalAddon===true,'INVALID_ADDON_POLICY');
+  demand(x.activityId===undefined||multi&&source.kind==='plan'&&typeof x.activityId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x.activityId),'INVALID_ACTIVITY_ID');
+  return {item:normalizeItem(x.item),expectedTotal:int(x.expectedTotal),...(x.optionalAddon===true?{optionalAddon:true as const}:{}),...(x.activityId?{activityId:x.activityId}:{})};
+ });
+ demand(new Set(items.filter(x=>x.activityId).map(x=>x.activityId)).size===items.filter(x=>x.activityId).length,'DUPLICATE_ACTIVITY_ID');
  if(multi)demand(validLineLimits(items.map(x=>x.item))&&input.paymentMode==='simulated'&&(input.serviceFee??0)===0&&(input.packagePricing?.discount??0)===0,'CONTRACT03_POLICY_VIOLATION',409);
  else demand(new Set(items.map(x=>x.item.type)).size===items.length,'DUPLICATE_PROVIDER',409);
  demand(input.paymentMode===undefined||input.paymentMode==='simulated');
@@ -199,14 +205,21 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   if(prior){demand(prior.request_hash===req.requestHash,'OPERATION_CONFLICT',409);return {created:false,operation:rowOperation(prior)}}
   // Prevent contradictory confirm/release for same item; I4 handles compensation of other items.
   // Confirm can start only when all holds have durable successes.
+  let expectedHolds:number|null=null;
+  if(operation==='CONFIRM'){
+   const rawCheckout=await read(proof.orderId);demand(rawCheckout,'NOT_FOUND',404);
+   const v=await readView(rowCheckout(rawCheckout));
+   demand(!v.selection||v.selection.accepted,'SELECTION_CONSENT_REQUIRED',409);
+   const active=activeIndexes(v);demand(active.includes(index),'EXCLUDED_LINE',409);expectedHolds=active.length;
+  }
   const at=iso();
   const r=await db.prepare('INSERT INTO jt_interop_operations(order_id,item_index,provider,operation,idempotency_key,request_hash,hold_id,state,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?, ?,? WHERE '+liveLock+
    ' AND NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND '+unresolved+')'+
    " AND (?='HOLD' OR EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND item_index=? AND operation='HOLD' AND state='SUCCEEDED'))"+
-   " AND (?<>'CONFIRM' OR (SELECT COUNT(*) FROM jt_interop_operations WHERE order_id=? AND operation='HOLD' AND state='SUCCEEDED')=(SELECT json_array_length(offers_json) FROM jt_checkout_requests WHERE order_id=?))"+
+   " AND (?<>'CONFIRM' OR (SELECT COUNT(*) FROM jt_interop_operations WHERE order_id=? AND operation='HOLD' AND state='SUCCEEDED')=?)"+
    " AND (?<>'CONFIRM' OR NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND operation='RELEASE'))"+
    " AND (?='HOLD' OR NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND item_index=? AND operation IN ('CONFIRM','RELEASE') AND operation<>?))"+
-   ' ON CONFLICT(order_id,item_index,operation) DO NOTHING').bind(proof.orderId,index,req.provider,operation,req.key,req.requestHash,req.holdId,'IN_FLIGHT',at,at,proof.orderId,hash,proof.fence,proof.purpose,now(),proof.orderId,operation,proof.orderId,index,operation,proof.orderId,proof.orderId,operation,proof.orderId,operation,proof.orderId,index,operation).run();
+   ' ON CONFLICT(order_id,item_index,operation) DO NOTHING').bind(proof.orderId,index,req.provider,operation,req.key,req.requestHash,req.holdId,'IN_FLIGHT',at,at,proof.orderId,hash,proof.fence,proof.purpose,now(),proof.orderId,operation,proof.orderId,index,operation,proof.orderId,expectedHolds,operation,proof.orderId,operation,proof.orderId,index,operation).run();
   const row=await readOp(proof.orderId,index,operation);
   demand(row&&row.request_hash===req.requestHash,'OPERATION_BLOCKED',409);return {created:changed(r),operation:rowOperation(row)};
  }
@@ -266,10 +279,31 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   const r=await db.prepare("UPDATE jt_interop_operations SET state='REJECTED',error_code='HOLD_TERMINAL_UNFULFILLED',http_status=NULL,result_json=?,revision=revision+1,updated_at=? WHERE order_id=? AND item_index=? AND operation='CONFIRM' AND revision=? AND "+unresolved+' AND '+liveLock).bind(canonical(evidence),iso(),proof.orderId,index,revision,proof.orderId,hash,proof.fence,proof.purpose,now()).run();
   demand(changed(r),'REVISION_OR_LOCK_CONFLICT',409);
  }
- async function readJournal(id:string,token:string){
-  const checkout=await auth(id,token),operations:JournalRecord[]=[];
+ async function readView(checkout:CheckoutRecord){
+  const id=checkout.orderId,operations:JournalRecord[]=[];
   for(let i=0;i<checkout.offers.length;i++)for(const op of ['HOLD','CONFIRM','RELEASE'] as const){const row=await readOp(id,i,op);if(row)operations.push(rowOperation(row))}
-  return {checkout,operations};
+  const proposal=selectionProposal(checkout,operations);
+  if(!proposal)return {checkout,operations};
+  const row=await db.prepare('SELECT proposal_json FROM jt_checkout_selection_consents WHERE order_id=?').bind(id).first<{proposal_json:string}>();
+  if(row)demand(row.proposal_json===canonical(proposal),'SELECTION_JOURNAL_CONFLICT',409);
+  return {checkout,operations,selection:{...proposal,accepted:!!row}};
  }
- return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,recordTerminalConfirmFailure,readJournal});
+ async function readJournal(id:string,token:string){return readView(await auth(id,token))}
+ async function acceptSelection(id:string,token:string,excluded:unknown,payable:unknown){
+  const proof=await claimLock(id,token);
+  try{
+   const v=await readJournal(id,token),p=v.selection;
+   demand(p&&Array.isArray(excluded)&&excluded.length===p.excluded.length&&excluded.every((x,i)=>x===p.excluded[i])&&payable===p.payable,'SELECTION_APPROVAL_MISMATCH',409);
+   demand(!v.operations.some(o=>o.operation!=='HOLD'||o.state==='UNKNOWN'||o.state==='IN_FLIGHT'),'SELECTION_ALREADY_CLOSED',409);
+   if(p.accepted)return p;
+   const payment=await db.prepare('SELECT state FROM jt_simulated_payments WHERE order_id=?').bind(id).first();
+   demand(!payment,'PAYMENT_ALREADY_CREATED',409);
+   demand(v.operations.filter(o=>o.state==='SUCCEEDED').every(o=>o.result&&'expiresAt' in o.result&&Date.parse(o.result.expiresAt)>now()+120000),'HOLD_EXPIRED',409);
+   const {accepted,...proposal}=p;
+   await requireLock(proof);
+   await db.prepare('INSERT INTO jt_checkout_selection_consents(order_id,proposal_json,accepted_at) VALUES(?,?,?) ON CONFLICT(order_id) DO NOTHING').bind(id,canonical(proposal),iso()).run();
+   return (await readJournal(id,token)).selection;
+  }finally{await releaseLock(proof)}
+ }
+ return Object.freeze({reserveCheckout,lookupCheckoutByKey,loadCheckout:auth,claimLock,renewLock,recoverExpiredLock,releaseLock,beginOperation,getOperationRequest,recordOutcome,recordTerminalConfirmFailure,readJournal,acceptSelection});
 }

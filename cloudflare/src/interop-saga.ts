@@ -8,6 +8,7 @@ import type {HoldCreated} from './interop.ts';
 import {createInteropJournal,checkoutLineRef} from './interop-journal.ts';
 import type {ProviderKind} from './types.ts';
 import {terminalUnfulfilled} from './contract03-terminal-proof.ts';
+import {activeIndexes} from './contract03-selection.ts';
 
 type Journal=ReturnType<typeof createInteropJournal>;
 type Client=Pick<ReturnType<typeof createInteropClient>,'hold'|'confirm'|'release'|'getHold'>&Partial<Pick<ReturnType<typeof createInteropClient>,'capabilities'|'confirmSimulated'>>;
@@ -80,6 +81,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
      const definitive=verifiedReject(e);
      await journal.recordOutcome(proof,i,'HOLD',started.operation.revision,{state:definitive?'REJECTED':'UNKNOWN',code:codeOf(e),httpStatus:httpOf(e)});
      if(!definitive)return result(orderId,'UNKNOWN','HOLD_RESULT_UNCERTAIN',done,total);
+     if(checkout.intent.contractVersion==='0.3.0'&&checkout.intent.items[i].optionalAddon===true&&e instanceof InteropError&&e.status===409&&e.code==='NOT_AVAILABLE')continue;
      const compensated=await releaseSaved(proof,held);
      return result(orderId,compensated?'COMPENSATED':'UNKNOWN',compensated?'HOLD_REJECTED_AND_COMPENSATED':'COMPENSATION_UNCERTAIN',done,total);
     }
@@ -92,6 +94,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
      return result(orderId,compensated?'COMPENSATED':'UNKNOWN',compensated?'PRICE_OR_TTL_UNACCEPTABLE':'COMPENSATION_UNCERTAIN',done,total);
     }
    }
+   if(checkout.intent.contractVersion==='0.3.0'&&done!==total)return result(orderId,done?'BLOCKED':'COMPENSATED',done?'ADDON_CONSENT_REQUIRED':'NO_AVAILABLE_LINES',done,total);
    return result(orderId,'AWAITING_CONFIRMATION','ALL_HOLDS_RECORDED_NO_PAYMENT_ASSUMED',done,total);
   }finally{
    // UNKNOWN/IN_FLIGHT deliberately prevent unlock in I3. Do not mask original results.
@@ -110,10 +113,12 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
    total=view.checkout.offers.length;
    view.checkout.offers.forEach(o=>client(o.provider));
    if(view.checkout.intent.paymentMode==='simulated'&&!await paymentReady(view.checkout.offers.map(o=>o.provider)))return result(orderId,'BLOCKED','PAYMENT_CAPABILITY_NOT_READY',0,total);
+   const active=activeIndexes(view);
+   if(view.selection&&!view.selection.accepted)return result(orderId,'BLOCKED','ADDON_CONSENT_REQUIRED',0,total);
    // Strict all-holds and no-compensation gate before the first CONFIRM.
    if(view.operations.some(o=>o.operation==='RELEASE'||o.state==='UNKNOWN'||o.state==='IN_FLIGHT'))
     return result(orderId,'BLOCKED','UNRESOLVED_OR_COMPENSATING',0,total);
-   for(let i=0;i<total;i++){
+   for(const i of active){
     const h=view.operations.find(o=>o.itemIndex===i&&o.operation==='HOLD');
     const offer=view.checkout.offers[i];
     if(h?.state!=='SUCCEEDED'||!h.holdId||!h.result||!('expiresAt' in h.result)||
@@ -126,7 +131,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
    // Optional trusted server ledger gate, under the same order lock and after all HOLD checks.
    if(view.checkout.intent.paymentMode==='simulated'&&options.verifySimulatedPayment&&await options.verifySimulatedPayment(view)!==true)
     return result(orderId,'BLOCKED','PAYMENT_NOT_VERIFIED',0,total);
-   for(let i=0;i<total;i++){
+   for(const i of active){
     const offer=view.checkout.offers[i],started=await journal.beginOperation(proof,i,'CONFIRM');
     if(!started.created)return result(orderId,'BLOCKED','CONFIRM_ALREADY_EXISTS',done,total);
     const request=await journal.getOperationRequest(proof,i,'CONFIRM');
@@ -142,7 +147,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
      return result(orderId,definitive?'PARTIAL':'UNKNOWN',definitive?'CONFIRM_REJECTED_MANUAL_REVIEW':'CONFIRM_UNCERTAIN_RECONCILE',done,total);
     }
    }
-   return result(orderId,'CONFIRMED','ALL_PROVIDER_CONFIRMATIONS_RECORDED_PAYMENT_NOT_INFERRED',done,total);
+   return result(orderId,'CONFIRMED','ALL_PROVIDER_CONFIRMATIONS_RECORDED_PAYMENT_NOT_INFERRED',done,active.length);
   }finally{try{await journal.releaseLock(proof)}catch{}}
  }
  /** Recovery is operator-only. Requires positive, externally established quiescence.
@@ -186,7 +191,7 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
    }
    if(done===pending.length&&view.checkout.intent.contractVersion==='0.3.0'){
     const final=await journal.readJournal(orderId,token);
-    const allConfirmed=final.checkout.offers.every((_,index)=>final.operations.some(o=>o.itemIndex===index&&o.operation==='CONFIRM'&&o.state==='SUCCEEDED'));
+    const allConfirmed=activeIndexes(final).every(index=>final.operations.some(o=>o.itemIndex===index&&o.operation==='CONFIRM'&&o.state==='SUCCEEDED'));
     return result(orderId,allConfirmed?'CONFIRMED':'PARTIAL',allConfirmed?'ALL_CONFIRMATIONS_VERIFIED':'RECONCILED_REQUIRES_LINE_RESOLUTION',done,total);
    }
    return result(orderId,done===pending.length?'PARTIAL':'UNKNOWN',done===pending.length?'RECONCILED_VERIFY_FINAL_ORDER':'RECONCILIATION_INCOMPLETE',done,total);

@@ -15,7 +15,7 @@ import {authorizedPlan,authorizedOrder} from './db.ts';
 import {templates,getPackage,expand,bookPackage,planFromOrder} from './packages.ts';
 import {quoteCustomPackage} from './custom-package.ts';
 import {verifiedCurated,getVerifiedCurated} from './curated-catalog.ts';
-import {handleSimulationStaging,handlePackagePreparationStaging,simulationCustomerEnabled,issueSimulationApproval,handleCustomerPackagePreparation,handleCustomerSimulation,handleLineCancellation,handleConfirmReconciliation,cancellationStagingEnabled,handleUnfulfilledRefund,observeConfirmStaging,handleConfirmObservations} from './simulation-staging-route.ts';
+import {handleSimulationStaging,handlePackagePreparationStaging,simulationCustomerEnabled,issueSimulationApproval,handleCustomerPackagePreparation,handleCustomerSimulation,handleLineCancellation,handleConfirmReconciliation,cancellationStagingEnabled,handleUnfulfilledRefund,observeConfirmStaging,handleConfirmObservations,handleSelectionConsent} from './simulation-staging-route.ts';
 import {quotePackageWithSwap,packageHotelAlternatives,calendarPackageDay} from './package-swap.ts';
 function parts(path: string){return path.split('/').filter(Boolean)}
 async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB)fail(503,'Binding Cloudflare D1 belum dikonfigurasi');let u=new URL(req.url),p=parts(u.pathname),method=req.method;
@@ -58,6 +58,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  // Phase 3: scoped operator-approved customer flow; never active on production.
  if(p.length===4&&p[1]==='interop'&&p[2]==='simulation'&&p[3]==='approval'&&method==='POST')return issueSimulationApproval(req,env);
  if(p.length===5&&p[1]==='interop'&&p[2]==='packages'&&p[4]==='customer-prepare'&&method==='POST')return handleCustomerPackagePreparation(req,env,p[3]);
+ if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='accept-selection'&&method==='POST')return handleSelectionConsent(req,env,p[3]);
  if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='cancel-line'&&method==='POST')return handleLineCancellation(req,env,p[3]);
  if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='reconcile-confirm'&&method==='POST')return handleConfirmReconciliation(req,env,p[3]);
  if(p.length===5&&p[1]==='interop'&&p[2]==='checkouts'&&p[4]==='refund-unfulfilled'&&method==='POST')return handleUnfulfilledRefund(req,env,p[3]);

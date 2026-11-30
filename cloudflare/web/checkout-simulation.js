@@ -68,6 +68,15 @@
     };rows.append(button);
    }
   }
+  if(root.JTContract03CheckoutEnabled===true&&data.selection&&!data.selection.accepted&&data.status==='BLOCKED'&&data.ledgerState==='not_created'){
+   const p=doc.createElement('p');p.textContent='Layanan tidak tersedia: '+data.selection.excluded.map(i=>'Baris '+(i+1)).join(', ')+'. Total lama '+money(data.selection.originalTotal)+'; total baru '+money(data.selection.payable)+'. Tidak ada tagihan untuk baris gagal.';rows.append(p);
+   const b=doc.createElement('button');b.type='button';b.className='btn-secondary';b.textContent='Setujui checkout tanpa layanan tersebut';
+   b.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||snapshot?.orderId!==data.orderId)return;
+    if(!await root.JTUXDialog.confirm('Lanjutkan tanpa '+data.selection.excluded.length+' layanan dengan total '+money(data.selection.payable)+'?'))return;
+    if(at!==generation||busy||snapshot?.orderId!==data.orderId)return;
+    busy=true;refresh();try{await call('/api/interop/checkouts/'+data.orderId+'/accept-selection',cred,{excluded:data.selection.excluded,payable:data.selection.payable,consent:true});await read(cred,at)}catch{if(at===generation)el('jtStageResult').textContent='Persetujuan belum terverifikasi. Periksa status server.'}finally{busy=false;refresh()}
+   };rows.append(b);
+  }
   if(['UNKNOWN','IN_FLIGHT'].includes(data.status))setUnknown(el('jtStageKey').value);
   root.JTPhase3Checkout?.showVerifiedHold(data);
  }
@@ -103,7 +112,7 @@
   if(action==='confirm'&&!await root.JTUXDialog.confirm('Bayar '+money(snapshot.pricing.payable)+' dalam simulasi staging? Tidak ada uang nyata.'))return;
   if(at!==generation||busy||!current()||snapshot?.orderId!==id)return;
   busy=true;refresh();
-  try{const data=await call('/api/interop/checkouts/'+id+'/customer-simulation/'+action,cred);if(action!=='payment'&&!['AWAITING_CONFIRMATION','CONFIRMED'].includes(data.status)){setUnknown(cred.key)}await read(cred,at)}
+  try{const data=await call('/api/interop/checkouts/'+id+'/customer-simulation/'+action,cred);if(action!=='payment'&&!['AWAITING_CONFIRMATION','CONFIRMED'].includes(data.status)&&data.reason!=='ADDON_CONSENT_REQUIRED'){setUnknown(cred.key)}await read(cred,at)}
   catch{if(at===generation){setUnknown(cred.key);el('jtStageResult').textContent='Hasil belum pasti. Jangan bayar atau pesan ulang. Periksa status server.'}else root.localStorage.setItem(uncertainSlot(cred.key),'1')}
   finally{busy=false;refresh()}
  }

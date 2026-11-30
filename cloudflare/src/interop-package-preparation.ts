@@ -57,6 +57,6 @@ export async function prepareSimulatedPackage(env:WorkerEnv,id:string,input:any,
  const offers:PreparedOffer[]=preflight.offers.map((o,i)=>{if(!o.ok||(!strictPricing&&o.offer.totalPrice!==q.items[i].amount))throw new JournalError('PRICE_CHANGED',409);return o.offer});
  if(strictPricing)assertApprovedPrices(input.approvedPrices,offers.map(o=>o.totalPrice));
  const {gross,discount,payable}=approval;
- const saved=await journal.reserveCheckout(input.key,input.accessToken,{source:{kind:'package',id},customer:input.customer,consent:true,paymentMode:'simulated',...(multi?{contractVersion:'0.3.0' as const}:{}),packagePricing:{gross,discount,payable},items:approval.items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice}))},offers);
+ const saved=await journal.reserveCheckout(input.key,input.accessToken,{source:{kind:'package',id},customer:input.customer,consent:true,paymentMode:'simulated',...(multi?{contractVersion:'0.3.0' as const}:{}),packagePricing:{gross,discount,payable},items:approval.items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice,...(multi&&q.items[i].required===false&&typeof q.items[i].addOnId==='string'&&q.items[i].addOnId?{optionalAddon:true as const}:{})}))},offers);
  return {orderId:saved.checkout.orderId,created:saved.created,state:'NOT_STARTED',bookingPerformed:false};
 }

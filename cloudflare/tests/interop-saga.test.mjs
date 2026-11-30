@@ -402,8 +402,8 @@ test('candidate payment: unpaid or wrong receipt remains UNKNOWN; no second prov
 
 import {createSimulatedCheckoutBridge} from '../src/simulated-checkout-bridge.ts';
 async function bridgeFixture(t,opts={}){
- const f=await fixture(t,['hotel','wisata'],'simulated',opts.packagePricing?{source:{kind:'package',id:'custom'},packagePricing:opts.packagePricing}:opts.serviceFee?{source:{kind:'plan',id:'PL-FIXTURE'},serviceFee:opts.serviceFee}:{});
- for(const s of sql('0005_simulated_payments.sql').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await f.db.prepare(s).run();
+ const f=await fixture(t,['hotel','wisata'],'simulated',opts.intent??(opts.packagePricing?{source:{kind:'package',id:'custom'},packagePricing:opts.packagePricing}:opts.serviceFee?{source:{kind:'plan',id:'PL-FIXTURE'},serviceFee:opts.serviceFee}:{}));
+ for(const n of ['0005_simulated_payments.sql','0011_contract03_selection_consents.sql','0008_contract03_line_cancellations.sql','0009_contract03_failure_refunds.sql'])for(const s of sql(n).replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await f.db.prepare(s).run();
  const a=fake('hotel',{holdError:opts.hotelHoldError}),b=fake('wisata',{ttlMs:12*60000,...opts}),seen=[];
  for(const v of [a,b]){
   v.client.capabilities=async()=>({contract:'0.2.0',holds:true,durableStorage:true,holdTtlMinutes:15,paymentSupported:true,paymentMode:'simulated'});
@@ -495,4 +495,34 @@ test('Phase 3 scenario hotel rejects first CONFIRM: partial journal state; no fa
  assert.equal(status.status,'PARTIAL');assert.equal(status.paymentVerified,false);
  assert.equal(f.a.calls.release+f.b.calls.release,0);assert.equal(f.seen.length,1);
  assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');assert.equal(f.seen.length,1);
+});
+
+const candidateIntent=(optional=true)=>({contractVersion:'0.3.0',source:{kind:'package',id:'fixture'},packagePricing:{gross:20000,discount:0,payable:20000},items:[{item:items.hotel,expectedTotal:10000},{item:items.wisata,expectedTotal:10000,...(optional?{optionalAddon:true}:{})}]});
+test('0.3 optional add-on rejection requires explicit exact selection consent before payment',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(),holdError:error('wisata','hold',409,'NOT_AVAILABLE',false)});
+ const h=await f.bridge.hold(f.id,f.token);assert.equal(h.reason,'ADDON_CONSENT_REQUIRED');
+ const view=await f.journal.readJournal(f.id,f.token);assert.deepEqual(view.selection,{included:[0],excluded:[1],originalTotal:20000,payable:10000,accepted:false});
+ await assert.rejects(f.bridge.createPayment(f.id,f.token));
+ await assert.rejects(f.journal.acceptSelection(f.id,f.token,[0],10000));
+ await assert.rejects(f.journal.acceptSelection(f.id,f.token,[1],9999));
+ await assert.rejects(f.journal.acceptSelection(f.id,'d'.repeat(64),[1],10000));
+ assert.equal((await f.journal.acceptSelection(f.id,f.token,[1],10000)).accepted,true);
+ assert.equal((await f.journal.acceptSelection(f.id,f.token,[1],10000)).accepted,true);
+ await f.bridge.createPayment(f.id,f.token);f.allow();
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'CONFIRMED');
+ assert.equal(f.seen.length,1);assert.equal(f.seen[0].p.amount,10000);
+ assert.equal((await f.db.prepare('SELECT amount FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first()).amount,10000);
+ const status=await createInteropReadGateway(f.db).lookup(f.id,f.token);assert.equal(status.paymentVerified,true);assert.equal(status.items[1].state,'REJECTED');
+});
+test('0.3 required component rejection releases held stock instead of proposing omission',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false),holdError:error('wisata','hold',409,'NOT_AVAILABLE',false)});
+ assert.equal((await f.bridge.hold(f.id,f.token)).status,'COMPENSATED');assert.equal(f.a.calls.release,1);
+ assert.equal((await f.journal.readJournal(f.id,f.token)).selection,undefined);
+ await assert.rejects(f.bridge.createPayment(f.id,f.token));
+});
+test('0.3 unknown add-on outcome is not eligible for omission',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(),holdError:error('wisata','hold',504,'UPSTREAM_TIMEOUT',true)});
+ assert.equal((await f.bridge.hold(f.id,f.token)).status,'UNKNOWN');
+ assert.equal((await f.journal.readJournal(f.id,f.token)).selection,undefined);
+ await assert.rejects(f.bridge.createPayment(f.id,f.token));
 });

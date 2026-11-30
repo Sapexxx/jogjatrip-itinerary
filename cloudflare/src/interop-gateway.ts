@@ -11,16 +11,18 @@ import {readLineCancellations} from './contract03-line-cancellation.ts';
 import type {LineCancellation} from './contract03-line-cancellation.ts';
 import {readFailureRefunds} from './contract03-failure-refunds.ts';
 import type {FailureRefund} from './contract03-failure-refunds.ts';
+import {activeIndexes,approvedGross} from './contract03-selection.ts';
+import type {SelectionView,SelectionProposal} from './contract03-selection.ts';
 
 export type ReadStatus='NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'AWAITING_CONFIRMATION'|'CONFIRMED'|'COMPENSATED'|'PARTIAL'|'BLOCKED';
 export interface PublicItemStatus {
  index:number;provider:string;lineId?:string;cancellationState?:'none'|'requested'|'done'|'rejected';refundState?:'none'|'pending'|'done';refundAmount?:number;providerPaymentState?:'unpaid'|'expired'|'not_applicable';paymentVerified:boolean;voucher?:{code:string};reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED'|'CANCELLED';
 }
 export interface PublicCheckoutStatus {
- orderId:string;correlationId?:string;orderStatus?:'draft'|'awaiting_payment'|'paid'|'partially_fulfilled'|'cancelled'|'pending_confirmation';status:ReadStatus;totalItems:number;items:PublicItemStatus[];
+ orderId:string;selection?:SelectionProposal&{accepted:boolean};correlationId?:string;orderStatus?:'draft'|'awaiting_payment'|'paid'|'partially_fulfilled'|'cancelled'|'pending_confirmation';status:ReadStatus;totalItems:number;items:PublicItemStatus[];
  paymentVerified:boolean;paymentMode:'simulated'|'reservation_only';bookingsAtomic:false;verifiedBy:'D1_JOURNAL';holdExpiresAt?:string;
 }
-type View={checkout:CheckoutRecord;operations:JournalRecord[]};
+type View=SelectionView;
 export function projectCheckout(view:View,cancellations:LineCancellation[]=[],failures:FailureRefund[]=[]):PublicCheckoutStatus {
  const {checkout,operations}=view,items:PublicItemStatus[]=checkout.offers.map((offer,index)=>{
   const ops=operations.filter(o=>o.itemIndex===index);
@@ -52,25 +54,27 @@ export function projectCheckout(view:View,cancellations:LineCancellation[]=[],fa
   }
   return {index,provider:offer.provider,state,...(cancellation?.state==='REJECTED'?{cancellationState:'rejected' as const,refundState:'none' as const}:{}),...(checkout.intent.contractVersion==='0.3.0'?{lineId:checkoutLineRef(checkout,index)}:{}),...recorded,paymentVerified:verified,...(voucher?{voucher}:{})};
  });
- const count=(s:PublicItemStatus['state'])=>items.filter(i=>i.state===s).length;
+ const active=activeIndexes(view),effective=items.filter(i=>active.includes(i.index));
+ const count=(s:PublicItemStatus['state'])=>effective.filter(i=>i.state===s).length;
  let status:ReadStatus='BLOCKED';
  if(count('UNKNOWN')>0)status='UNKNOWN';
  else if(count('IN_FLIGHT')>0)status='IN_FLIGHT';
- else if(count('CANCELLED')===items.length||failures.length>0&&items.every(i=>i.state==='CANCELLED'||i.state==='REJECTED'&&failures.some(f=>f.index===i.index&&f.state==='DONE')))status='COMPENSATED';
+ else if(count('CANCELLED')===effective.length||failures.length>0&&effective.every(i=>i.state==='CANCELLED'||i.state==='REJECTED'&&failures.some(f=>f.index===i.index&&f.state==='DONE')))status='COMPENSATED';
  else if(count('CANCELLED')>0)status='PARTIAL';
- else if(count('CONFIRMED')===items.length)status='CONFIRMED';
+ else if(count('CONFIRMED')===effective.length)status='CONFIRMED';
  else if(checkout.intent.paymentMode==='simulated'&&operations.some(o=>o.operation==='CONFIRM'&&o.state==='REJECTED'))status='PARTIAL';
+ else if(view.selection&&!view.selection.accepted&&!operations.some(o=>o.operation==='RELEASE'||o.operation==='CONFIRM'))status='BLOCKED';
  else if(checkout.intent.paymentMode==='simulated'&&!operations.some(o=>o.operation==='CONFIRM')&&operations.some(o=>o.operation==='HOLD'&&o.state==='REJECTED'||o.operation==='RELEASE'&&o.state==='SUCCEEDED')&&operations.filter(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED').every(h=>operations.some(r=>r.itemIndex===h.itemIndex&&r.operation==='RELEASE'&&r.state==='SUCCEEDED')))status='COMPENSATED';
- else if(count('RELEASED')>0&&count('RELEASED')+count('REJECTED')===items.length)status='COMPENSATED';
+ else if(count('RELEASED')>0&&count('RELEASED')+count('REJECTED')===effective.length)status='COMPENSATED';
  else if(count('CONFIRMED')>0)status='PARTIAL';
- else if(count('HELD')===items.length)status='AWAITING_CONFIRMATION';
- else if(count('NOT_STARTED')===items.length)status='NOT_STARTED';
+ else if(count('HELD')===effective.length)status='AWAITING_CONFIRMATION';
+ else if(count('NOT_STARTED')===effective.length)status='NOT_STARTED';
  else if(count('HELD')>0&&count('REJECTED')===0&&count('RELEASED')===0)status='IN_FLIGHT';
  else if(count('RELEASED')>0)status='PARTIAL';
  const expiries=status==='AWAITING_CONFIRMATION'?operations.filter(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED').map(o=>o.result&&'expiresAt' in o.result?Date.parse(o.result.expiresAt):NaN):[];
- const holdExpiresAt=expiries.length===items.length&&expiries.length>0&&expiries.every(Number.isFinite)?new Date(Math.min(...expiries)).toISOString():undefined;
- const canonical=checkout.intent.contractVersion==='0.3.0'?{correlationId:checkout.externalRef,orderStatus:((status==='CONFIRMED'&&items.every(i=>i.paymentVerified))?'paid':status==='PARTIAL'?'partially_fulfilled':status==='UNKNOWN'||status==='IN_FLIGHT'?'pending_confirmation':status==='COMPENSATED'?'cancelled':status==='AWAITING_CONFIRMATION'?'awaiting_payment':'draft') as NonNullable<PublicCheckoutStatus['orderStatus']>}:{};
- return {orderId:checkout.orderId,...canonical,status,totalItems:items.length,items,...(holdExpiresAt?{holdExpiresAt}:{}),paymentVerified:status==='CONFIRMED'&&items.length>0&&items.every(i=>i.paymentVerified),paymentMode:checkout.intent.paymentMode==='simulated'?'simulated':'reservation_only',bookingsAtomic:false,verifiedBy:'D1_JOURNAL'};
+ const holdExpiresAt=expiries.length===effective.length&&expiries.length>0&&expiries.every(Number.isFinite)?new Date(Math.min(...expiries)).toISOString():undefined;
+ const canonical=checkout.intent.contractVersion==='0.3.0'?{correlationId:checkout.externalRef,orderStatus:((status==='CONFIRMED'&&effective.every(i=>i.paymentVerified))?'paid':status==='PARTIAL'?'partially_fulfilled':status==='UNKNOWN'||status==='IN_FLIGHT'?'pending_confirmation':status==='COMPENSATED'?'cancelled':status==='AWAITING_CONFIRMATION'?'awaiting_payment':'draft') as NonNullable<PublicCheckoutStatus['orderStatus']>}:{};
+ return {orderId:checkout.orderId,...canonical,...(view.selection&&!operations.some(o=>o.operation==='RELEASE')?{selection:view.selection}:{}),status,totalItems:items.length,items,...(holdExpiresAt?{holdExpiresAt}:{}),paymentVerified:status==='CONFIRMED'&&effective.length>0&&effective.every(i=>i.paymentVerified),paymentMode:checkout.intent.paymentMode==='simulated'?'simulated':'reservation_only',bookingsAtomic:false,verifiedBy:'D1_JOURNAL'};
 }
 export function createInteropReadGateway(db:D1Binding){
  const journal=createInteropJournal(db);
@@ -79,7 +83,7 @@ export function createInteropReadGateway(db:D1Binding){
    if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^[a-f0-9]{64}$/.test(token))throw new JournalError('NOT_FOUND',404);
    const view=await journal.readJournal(orderId,token),intent=view.checkout.intent;
    const snapshot=projectCheckout(view,intent.contractVersion==='0.3.0'?await readLineCancellations(db,orderId,view.checkout.offers.length):[],view.checkout.intent.contractVersion==='0.3.0'?await readFailureRefunds(db,orderId,view.checkout.offers.length):[]);
-   const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=intent.packagePricing??{gross,discount:0,payable:gross+(intent.serviceFee??0)};
+   const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=view.selection?.accepted?{gross:approvedGross(view),discount:0,payable:approvedGross(view)}:intent.packagePricing??{gross,discount:0,payable:gross+(intent.serviceFee??0)};
    return {...snapshot,pricing,createdAt:view.checkout.createdAt,items:snapshot.items.map((x,i)=>({...x,amount:view.checkout.offers[i].totalPrice,period:view.checkout.offers[i].period})),log:view.operations.map(o=>({index:o.itemIndex,provider:o.provider,operation:o.operation,state:o.state,at:o.updatedAt}))};
   },
   async lookup(orderId:string,token:string){

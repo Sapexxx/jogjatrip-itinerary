@@ -3,6 +3,7 @@ import type {CancelResponse,HoldSnapshot,PaymentReceipt} from './interop.ts';
 import {InteropError,createInteropClient} from './interop.ts';
 import {createInteropJournal,checkoutLineRef,JournalError} from './interop-journal.ts';
 import {operationKey} from './contract03-checkout.ts';
+import {approvedGross} from './contract03-selection.ts';
 import {verifiedRefundAmount} from './contract03-cancel-proof.ts';
 import type {CancelEvidence} from './contract03-cancel-proof.ts';
 import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
@@ -30,7 +31,7 @@ export function createLineCancellation(db:D1Binding,clients:Partial<Record<Provi
    const r=confirmation?.result;
    assert(confirmation?.holdId&&r&&'payment' in r&&r.payment?.reference==='PAY-'+c.externalRef&&r.paymentState==='paid','PAID_CONFIRM_REQUIRED');
    const payment=await db.prepare('SELECT amount,state FROM jt_simulated_payments WHERE order_id=?').bind(id).first<{amount:number;state:string}>();
-   const gross=c.offers.reduce((n,x)=>n+x.totalPrice,0);
+   const gross=approvedGross(view);
    assert(Number.isSafeInteger(gross)&&payment?.state==='paid'&&payment.amount===gross,'LEDGER_NOT_VERIFIED');
    const evidence:CancelEvidence={holdId:confirmation!.holdId!,offerId:o.offerId,externalRef:checkoutLineRef(c,index),totalPrice:o.totalPrice,currency:'IDR',payment:(r as {payment:PaymentReceipt}).payment};
    const client=clients[o.provider];if(!client)throw new JournalError('PROVIDER_NOT_CONFIGURED',503);

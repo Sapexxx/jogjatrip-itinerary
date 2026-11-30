@@ -8,6 +8,7 @@ import {createInteropJournal,JournalError} from './interop-journal.ts';
 import {createHoldSaga} from './interop-saga.ts';
 import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
 import {projectCheckout} from './interop-gateway.ts';
+import {activeIndexes,approvedGross} from './contract03-selection.ts';
 
 type Journal=ReturnType<typeof createInteropJournal>;
 type View=Awaited<ReturnType<Journal['readJournal']>>;
@@ -24,13 +25,14 @@ export function createSimulatedCheckoutBridge(db:D1Binding,clients:Clients,optio
  }
  function paymentTerms(view:View){
   eligible(view);
-  const status=projectCheckout(view),expiry=Date.parse(status.holdExpiresAt??'');
+  const status=projectCheckout(view),expiry=Date.parse(status.holdExpiresAt??''),active=activeIndexes(view);
+  if(view.selection&&!view.selection.accepted)throw new JournalError('SELECTION_CONSENT_REQUIRED',409);
   if(status.status!=='AWAITING_CONFIRMATION'||!Number.isFinite(expiry)||expiry<=now()+minimum||
-   view.operations.length!==view.checkout.offers.length||view.operations.some(o=>o.operation!=='HOLD'||o.state!=='SUCCEEDED'||!o.result||!('totalPrice' in o.result)||o.result.totalPrice!==view.checkout.offers[o.itemIndex]?.totalPrice))
+   active.some(i=>!view.operations.some(o=>o.itemIndex===i&&o.operation==='HOLD'&&o.state==='SUCCEEDED'&&o.result&&'totalPrice' in o.result&&o.result.totalPrice===view.checkout.offers[i]?.totalPrice))||view.operations.some(o=>o.operation!=='HOLD'||o.state==='UNKNOWN'||o.state==='IN_FLIGHT'))
    throw new JournalError('HOLD_NOT_PAYABLE',409);
   const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=view.checkout.intent.packagePricing;
   if(!Number.isSafeInteger(gross)||gross<0||pricing&&(pricing.gross!==gross||!Number.isSafeInteger(pricing.discount)||pricing.discount<0||pricing.discount>gross||pricing.payable!==gross-pricing.discount))throw new JournalError('INVALID_PAYMENT_INTENT',409);
-  const fee=view.checkout.intent.serviceFee??0,amount=pricing?pricing.payable:gross+fee;
+  const fee=view.checkout.intent.serviceFee??0,amount=view.selection?.accepted?approvedGross(view):pricing?pricing.payable:gross+fee;
   if(!Number.isSafeInteger(fee)||fee<0||!Number.isSafeInteger(amount))throw new JournalError('INVALID_PAYMENT_INTENT',409);
   return {amount,expiresAt:new Date(expiry).toISOString()};
  }
