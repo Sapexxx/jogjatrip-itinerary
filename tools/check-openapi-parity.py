@@ -217,7 +217,13 @@ def boundary_cases(resolved, schemas):
         "interop-log-response": [({"logs":[],"nextCursor":None,"hasMore":False},True),({"logs":[]},False)],
         "cancel-response": [({"reservationState":"cancelled","paymentState":"partially_refunded","refundAmount":5},True),
                             ({"reservationState":"cancelled","paymentState":"paid","refundAmount":0},True),
-                            ({"reservationState":"cancelled","paymentState":"refunded","refundAmount":-1},False)],
+                            ({"reservationState":"cancelled","paymentState":"refunded","refundAmount":-1},False),
+                            ({"reservationState":"cancelled","paymentState":"unpaid","refundAmount":0},True),
+                            ({"reservationState":"cancelled","paymentState":"not_applicable","refundAmount":0},True),
+                            ({"reservationState":"cancelled","paymentState":"unpaid","refundAmount":1},False),
+                            ({"reservationState":"cancelled","paymentState":"not_applicable","refundAmount":1},False),
+                            ({"reservationState":"cancelled","paymentState":"paid","refundAmount":1},False),
+                            ({"reservationState":"cancelled","paymentState":"partially_refunded","refundAmount":0},False)],
     }
     count = 0
     for name, instances in cases.items():

@@ -11,7 +11,9 @@
       "enum": [
         "refunded",
         "paid",
-        "partially_refunded"
+        "partially_refunded",
+        "not_applicable",
+        "unpaid"
       ]
     },
     "refundAmount": {
@@ -25,5 +27,49 @@
     "paymentState",
     "refundAmount"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "paymentState": {
+            "enum": [
+              "not_applicable",
+              "unpaid",
+              "paid"
+            ]
+          }
+        },
+        "required": [
+          "paymentState"
+        ]
+      },
+      "then": {
+        "properties": {
+          "refundAmount": {
+            "const": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "paymentState": {
+            "const": "partially_refunded"
+          }
+        },
+        "required": [
+          "paymentState"
+        ]
+      },
+      "then": {
+        "properties": {
+          "refundAmount": {
+            "minimum": 1
+          }
+        }
+      }
+    }
+  ]
 }

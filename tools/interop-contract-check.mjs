@@ -52,6 +52,36 @@ const schemaOk = (id, v, data) => { const ok = v(data); rec(id, ok, ok ? '' : JS
 const newKey = () => randomUUID().replaceAll('-', '');
 const cleanup = [];
 
+// Verify the persisted reservation, not the provider's advertised capability.
+// The exact paid confirm amount is the immutable hold price in this contract.
+async function verifyCancellation(route,id,expectedReceipt,expectedTotal,tag) {
+  const before=await call(route);
+  const h=before.data;
+  const paid=expectedReceipt!==null;
+  const valid=before.status===200&&V.hold(h)&&h.holdId===id&&h.reservationState==='reserved'&&h.totalPrice===expectedTotal&&Number.isSafeInteger(h.totalPrice)&&
+    (paid?h.paymentState==='paid'&&h.payment?.method==='simulated'&&h.payment?.reference===expectedReceipt&&!!h.payment?.paidAt:
+      ['unpaid','not_applicable'].includes(h.paymentState)&&!h.payment);
+  check('13 '+tag+' persisted payment evidence',valid,'GET does not match expected confirmation/payment');
+  if(!valid)return;
+  const ref='PAY-CT-'+randomUUID().slice(0,12);
+  const body={reason:'customer_request',refund:{method:'simulated',reference:ref}};
+  const k=newKey(),c=await call(route+'/cancel',{method:'POST',key:k,body});
+  const d=c.data;
+  const correct=c.status===200&&V.cancel(d)&&
+    (paid?d.refundAmount<=h.totalPrice&&(d.refundAmount===0?
+      d.paymentState==='paid'||(h.totalPrice===0&&d.paymentState==='refunded'):
+      d.refundAmount===h.totalPrice?d.paymentState==='refunded':d.paymentState==='partially_refunded'):
+      d.refundAmount===0&&d.paymentState===h.paymentState);
+  check('13 '+tag+' cancellation with refund policy',correct,'invalid cancellation response or refund without payment');
+  const replay=await call(route+'/cancel',{method:'POST',key:k,body});
+  check('13 '+tag+' cancel replay unchanged',correct&&replay.status===200&&V.cancel(replay.data)&&replay.data.refundAmount===d.refundAmount&&replay.data.paymentState===d.paymentState,'refund replay mismatch');
+  const conflict=await call(route+'/cancel',{method:'POST',key:k,body:{...body,refund:{...body.refund,reference:ref+'-other'}}});
+  check('13 '+tag+' conflicting cancellation replay rejected',conflict.status===409&&conflict.data?.code==='IDEMPOTENCY_CONFLICT','expected conflict');
+  const get=await call(route);
+  check('13 '+tag+' cancellation reconciles via GET',correct&&get.status===200&&V.hold(get.data)&&get.data.holdId===id&&get.data.reservationState==='cancelled'&&get.data.paymentState===d.paymentState&&get.data.totalPrice===h.totalPrice&&
+    (paid?get.data.payment?.reference===expectedReceipt&&!!get.data.payment?.paidAt:!get.data.payment),'reservation/payment state mismatch');
+}
+
 try {
   // 1. Capabilities and auth
   check('01 no token -> 401', (await call('/capabilities', {token: null})).status === 401, 'expected 401');
@@ -153,6 +183,9 @@ try {
       check('10 confirm twice -> same answer', (await call(`/holds/${h2.data.holdId}/confirm`, {method: 'POST', key: newKey()})).data?.holdId === h2.data.holdId, 'expected same hold');
       const rr = await call(`/holds/${h2.data.holdId}/release`, {method: 'POST', key: newKey()});
       check('10 release after confirm -> 409 ALREADY_CONFIRMED', rr.status === 409 && rr.data?.code === 'ALREADY_CONFIRMED', `${rr.status} ${rr.data?.code}`);
+      // Even a payment-capable provider must support legacy empty confirm without creating a payment.
+      if(caps.data.paymentSupported===true&&caps.data.cancelSupported===true)
+        await verifyCancellation('/holds/'+encodeURIComponent(h2.data.holdId),h2.data.holdId,null,h2.data.totalPrice,'empty-confirm');
     } else check('10 second hold for the confirm path', false, `${h2.status} ${JSON.stringify(h2.data)}`);
   } else rec('10 confirm path', null, 'pass --confirm on staging to exercise it');
   // 8. Optional paid confirmation and cancellation. Never confirm if not explicitly opted in.
@@ -194,16 +227,7 @@ try {
       const c=await call(route+'/confirm',{method:'POST',key:newKey()});
       check('13 legacy confirmation before cancellation',c.status===200&&c.data?.reservationState==='reserved','legacy confirm failed');
     }
-    if(cancel){
-      const k=newKey(),c=await call(route+'/cancel',{method:'POST',key:k,body:cancelBody});
-      check('13 reserved cancellation with refund policy',c.status===200&&V.cancel(c.data)&&c.data.refundAmount<=h.data.totalPrice&&(!pay||(c.data.refundAmount===0?['paid','refunded'].includes(c.data.paymentState)&& (c.data.paymentState!=='refunded'||h.data.totalPrice===0):c.data.refundAmount===h.data.totalPrice?c.data.paymentState==='refunded':c.data.paymentState==='partially_refunded')),'invalid cancellation response');
-      const replay=await call(route+'/cancel',{method:'POST',key:k,body:cancelBody});
-      check('13 cancel replay unchanged',replay.status===200&&V.cancel(replay.data)&&replay.data.refundAmount===c.data?.refundAmount&&replay.data.paymentState===c.data?.paymentState,'refund replay mismatch');
-      const conflict=await call(route+'/cancel',{method:'POST',key:k,body:{...cancelBody,refund:{...cancelBody.refund,reference:ref+'-other'}}});
-      check('13 conflicting cancellation replay rejected',conflict.status===409&&conflict.data?.code==='IDEMPOTENCY_CONFLICT','expected conflict');
-      const get=await call(route);
-      check('13 cancellation reconciles via GET',get.status===200&&get.data?.reservationState==='cancelled','reservation not cancelled');
-    }
+    if(cancel)await verifyCancellation(route,id,pay?ref:null,h.data.totalPrice,pay?'reserved':'legacy-unpaid');
   }
   } // end mutation checks
 } catch (e) { if (!/unusable|^no offer$|^hold failed$/.test(e.message)) rec('crash', false, e.message); }

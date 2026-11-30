@@ -18,10 +18,11 @@ const error=(res,status,code)=>response(res,status,{code,message:'fixture reject
 // Adapter for the existing 0.2 fixture: its consumer tests use a frozen clock,
 // explicit quantity and minimal operation responses. HTTP checker requires
 // real-time TTL, default quantity, full Hold responses and validation errors.
-async function serverFor(t,version,broken=false,partialRefund=false){
- const m=mockProvider('hotel',8,{simulatedPayment:version==='0.3.0'});
+async function serverFor(t,version,broken=false,partialRefund=false,options={}){
+ const m=mockProvider('hotel',8,{simulatedPayment:version==='0.3.0'&&!options.noPaymentCapability});
  m.advance(Date.now()-Date.parse('2026-12-01T03:00:00Z'));
  const modern=version==='0.3.0',cancelled=new Map(),replay=new Map(),calls=[];
+ const snapshot=h=>modern&&options.notApplicable&&h.reservationState==='reserved'&&!h.payment?{...h,paymentState:'not_applicable'}:h;
  const server=createServer(async(req,res)=>{
   try{
    const u=new URL(req.url,'http://127.0.0.1'),p=u.pathname.replace('/api/v1/interop',''),auth=req.headers.authorization,key=req.headers['idempotency-key'];
@@ -48,21 +49,22 @@ async function serverFor(t,version,broken=false,partialRefund=false){
    }
    const match=/^\/holds\/([^/]+)(?:\/(confirm|release|cancel))?$/.exec(p);
    if(match){
-    const [,id,op]=match,route='/holds/'+id,g=await fetcher(route),h=await g.json();
+    const [,id,op]=match,route='/holds/'+id,g=await fetcher(route),h=snapshot(await g.json());
     if(g.status!==200)return response(res,g.status,h);
     const prior=cancelled.get(id);
-    if(!op&&prior)return response(res,200,{...h,reservationState:'cancelled',paymentState:prior.paymentState});
+    if(!op)return response(res,200,prior?{...h,reservationState:'cancelled',paymentState:options.badGet&&!h.payment?'paid':prior.paymentState}:h);
     if(req.method==='POST'&&op&&key){
      const rkey=auth+':'+id+':'+op+':'+key,r=replay.get(rkey),serialized=JSON.stringify(body);
      if(r)return serialized===r.body?response(res,200,r.result):error(res,409,'IDEMPOTENCY_CONFLICT');
      if(op==='cancel'){
       if(!modern||h.reservationState!=='reserved'||prior)return error(res,409,'CANCEL_NOT_ALLOWED');
-      const refundAmount=partialRefund?Math.floor(h.totalPrice/2):h.totalPrice;
-      const result={reservationState:'cancelled',paymentState:refundAmount===h.totalPrice?'refunded':refundAmount===0?'paid':'partially_refunded',refundAmount};cancelled.set(id,result);replay.set(rkey,{body:serialized,result});return response(res,200,result);
+      const paid=h.paymentState==='paid'&&!!h.payment;
+      const refundAmount=paid?(partialRefund?Math.floor(h.totalPrice/2):h.totalPrice):options.fakeRefund?h.totalPrice:0;
+      const result={reservationState:'cancelled',paymentState:paid||options.fakeRefund?(refundAmount===h.totalPrice?'refunded':refundAmount===0?'paid':'partially_refunded'):h.paymentState,refundAmount};cancelled.set(id,result);replay.set(rkey,{body:serialized,result});return response(res,200,result);
      }
      if(op==='confirm'&&body?.payment&&body.payment.amount!==h.totalPrice)return error(res,400,'INVALID_PAYMENT');
      const r2=await fetcher(p,'POST',body,key),d=await r2.json();
-     if(r2.ok){const full=await (await fetcher(route)).json();replay.set(rkey,{body:serialized,result:full});return response(res,r2.status,full)}
+     if(r2.ok){const full=snapshot(await (await fetcher(route)).json());replay.set(rkey,{body:serialized,result:full});return response(res,r2.status,full)}
      return response(res,r2.status,d);
     }
    }
@@ -98,7 +100,7 @@ test('archived checker and candidate produce the same legacy PASS results agains
 test('0.3 fixture passes legacy plus advertised optional payment, event and cancellation',async t=>{
  const s=await serverFor(t,'0.3.0');
  const r=await checker(join(root,'tools/interop-contract-check.mjs'),s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
- assert.equal(r.code,0,r.out);assert.match(r.out,/PASS  12 wrong amount/);assert.match(r.out,/PASS  13 cancel replay/);assert.match(r.out,/PASS  11 cursor and event identity/);console.log(r.out.split('\n').filter(x=>/passed,/.test(x)).join('\n'));
+ assert.equal(r.code,0,r.out);assert.match(r.out,/PASS  12 wrong amount/);assert.match(r.out,/PASS  13 reserved cancel replay/);assert.match(r.out,/PASS  13 empty-confirm cancellation with refund policy/);assert.match(r.out,/PASS  11 cursor and event identity/);console.log(r.out.split('\n').filter(x=>/passed,/.test(x)).join('\n'));
 });
 test('read-only mode never sends POST; advertised event PII is rejected',async t=>{
  const a=await serverFor(t,'0.3.0'),b=await serverFor(t,'0.3.0',true);
@@ -119,6 +121,11 @@ test('schemas reject invalid payment, event and cancellation shape and keep 0.2 
  const e={eventId:'hotel:1',sequence:1,provider:'hotel',type:'booking.created',schemaVersion:'1',resourceId:'R-01',visitDate:'2026-12-12',quantity:1,status:'reserved',occurredAt:'2026-12-01T03:00:00.000Z'};
  assert.ok(event(e));for(const patch of [{email:'x@y.test'},{schemaVersion:1},{sequence:0},{status:'PAID'},{occurredAt:'2026-12-01T03:00:00Z'}])assert.equal(event({...e,...patch}),false);
  assert.ok(cancel({reason:'customer_request',refund:{method:'simulated',reference:'PAY-1'}}));assert.equal(cancel({reason:'wrong',refund:{method:'simulated',reference:'PAY-1'}}),false);
+ for(const paymentState of ['unpaid','not_applicable','paid']){
+  assert.ok(result({reservationState:'cancelled',paymentState,refundAmount:0}));
+  assert.equal(result({reservationState:'cancelled',paymentState,refundAmount:1}),false);
+ }
+ assert.equal(result({reservationState:'cancelled',paymentState:'partially_refunded',refundAmount:0}),false);
  assert.ok(result({reservationState:'cancelled',paymentState:'paid',refundAmount:0}));assert.equal(result({reservationState:'reserved',paymentState:'paid',refundAmount:0}),false);
  assert.ok(status({reservationState:'released',paymentState:'failed'}));assert.ok(status({paymentState:'partially_refunded',orderStatus:'pending_confirmation'}));
  assert.ok(status({paymentState:'not_applicable'}));assert.equal(status({orderStatus:'UNKNOWN'}),false);
@@ -135,5 +142,28 @@ test('PM refund policy: partial refund checker accepts correct state and idempot
  const r=await checker(join(root,'tools/interop-contract-check.mjs'),s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
  assert.equal(r.code,0,r.out);
  assert.match(r.out,/PASS  13 reserved cancellation with refund policy/);
- assert.match(r.out,/PASS  13 cancel replay unchanged/);
+ assert.match(r.out,/PASS  13 reserved cancel replay unchanged/);
+});
+
+test('legacy unpaid and not_applicable cancellation require zero refund, replay and GET (with and without payment capability)',async t=>{
+ const file=join(root,'tools/interop-contract-check.mjs');
+ for(const noPaymentCapability of [false,true])for(const notApplicable of [false,true]){
+  const s=await serverFor(t,'0.3.0',false,false,{noPaymentCapability,notApplicable});
+  const r=await checker(file,s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
+  assert.equal(r.code,0,r.out);
+  const tag=noPaymentCapability?'legacy-unpaid':'empty-confirm';
+  for(const suffix of ['persisted payment evidence','cancellation with refund policy','cancel replay unchanged','cancellation reconciles via GET'])assert.ok(r.out.includes('PASS  13 '+tag+' '+suffix),r.out);
+ }
+});
+test('checker rejects fictitious refund after empty confirm, even when refund response is schema-valid',async t=>{
+ const file=join(root,'tools/interop-contract-check.mjs');
+ for(const noPaymentCapability of [false,true]){
+  const s=await serverFor(t,'0.3.0',false,false,{noPaymentCapability,fakeRefund:true});
+  const r=await checker(file,s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
+  assert.notEqual(r.code,0,r.out);
+  assert.ok(r.out.includes('FAIL  13 '+(noPaymentCapability?'legacy-unpaid':'empty-confirm')+' cancellation with refund policy'),r.out);
+ }
+ const s=await serverFor(t,'0.3.0',false,false,{badGet:true});
+ const r=await checker(file,s.base,['--fixture','--staging-ack',s.base,'--event-token',reader]);
+ assert.notEqual(r.code,0,r.out);assert.match(r.out,/FAIL  13 empty-confirm cancellation reconciles via GET/);
 });
