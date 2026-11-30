@@ -37,7 +37,8 @@ export function createSimulatedCheckoutBridge(db:D1Binding,clients:Clients,optio
   return {amount,expiresAt:new Date(expiry).toISOString()};
  }
  const saga=createHoldSaga(journal,clients,{now,minTtlMs:minimum,
-  authorizeHold:id=>allowed(id,'hold'),authorizeConfirm:id=>allowed(id,'settle'),
+  authorizeHold:id=>allowed(id,'hold'),authorizeConfirm:id=>allowed(id,'settle'),authorizeAbort:id=>allowed(id,'payment'),
+  verifyUnpaid:async id=>{const row=await db.prepare('SELECT state FROM jt_simulated_payments WHERE order_id=?').bind(id).first<{state:string}>();return !row||row.state==='unpaid';},
   verifySimulatedPayment:async view=>{
    // Called under saga lock after TTL/price checks; browser cannot submit amount or paid status.
    const terms=paymentTerms(view),id=view.checkout.orderId;
@@ -54,6 +55,9 @@ export function createSimulatedCheckoutBridge(db:D1Binding,clients:Clients,optio
  return Object.freeze({
   async hold(id:string,token:string){await check(id,token,'hold');return saga.hold(id,token)},
   async createPayment(id:string,token:string){const view=await check(id,token,'payment'),terms=paymentTerms(view);return ledger.create(id,terms.amount,terms.expiresAt)},
-  async confirm(id:string,token:string){await check(id,token,'settle');return saga.confirm(id,token)}
+  async failPayment(id:string,token:string){await check(id,token,'payment');return saga.abortUnpaid(id,token)},
+  async confirm(id:string,token:string){const v=await check(id,token,'settle');const r=await saga.confirm(id,token);
+   if(v.checkout.intent.contractVersion==='0.3.0'&&r.status==='BLOCKED'&&['HOLD_MISSING_PRICE_CHANGED_OR_TTL_UNSAFE','PAYMENT_NOT_VERIFIED'].includes(r.reason))return saga.abortUnpaid(id,token);
+   return r;}
  });
 }

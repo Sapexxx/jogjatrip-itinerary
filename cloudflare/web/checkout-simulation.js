@@ -77,6 +77,14 @@
     busy=true;refresh();try{await call('/api/interop/checkouts/'+data.orderId+'/accept-selection',cred,{excluded:data.selection.excluded,payable:data.selection.payable,consent:true});await read(cred,at)}catch{if(at===generation)el('jtStageResult').textContent='Persetujuan belum terverifikasi. Periksa status server.'}finally{busy=false;refresh()}
    };rows.append(b);
   }
+  if(root.JTContract03CheckoutEnabled===true&&['not_created','unpaid','expired'].includes(data.ledgerState)&&['AWAITING_CONFIRMATION','BLOCKED'].includes(data.status)&&data.items.some(i=>i.state==='HELD')&&data.items.every(i=>['HELD','REJECTED','RELEASED','NOT_STARTED'].includes(i.state))){
+   const b=doc.createElement('button');b.type='button';b.className='btn-secondary';b.textContent='Batalkan pembayaran simulasi dan lepaskan HOLD';
+   b.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||snapshot?.orderId!==data.orderId)return;
+    if(!await root.JTUXDialog.confirm('Batalkan pembayaran yang belum dibayar dan lepaskan semua stok tertahan?'))return;
+    if(at!==generation||busy||snapshot?.orderId!==data.orderId)return;
+    busy=true;refresh();try{const result=await call('/api/interop/checkouts/'+data.orderId+'/customer-simulation/fail-payment',cred);if(result.status==='UNKNOWN')setUnknown(cred.key);await read(cred,at)}catch{if(at===generation){setUnknown(cred.key);el('jtStageResult').textContent='Release belum terverifikasi; periksa status.'}}finally{busy=false;refresh()}
+   };rows.append(b);
+  }
   if(['UNKNOWN','IN_FLIGHT'].includes(data.status))setUnknown(el('jtStageKey').value);
   root.JTPhase3Checkout?.showVerifiedHold(data);
  }

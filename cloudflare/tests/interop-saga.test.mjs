@@ -526,3 +526,36 @@ test('0.3 unknown add-on outcome is not eligible for omission',async t=>{
  assert.equal((await f.journal.readJournal(f.id,f.token)).selection,undefined);
  await assert.rejects(f.bridge.createPayment(f.id,f.token));
 });
+
+test('0.3 explicit unpaid payment failure releases every held line exactly once and blocks confirm',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);f.allow();
+ assert.equal((await f.bridge.failPayment(f.id,f.token)).status,'COMPENSATED');
+ assert.equal(f.a.calls.release,1);assert.equal(f.b.calls.release,1);
+ assert.equal((await f.bridge.failPayment(f.id,f.token)).status,'COMPENSATED');
+ assert.equal(f.a.calls.release+f.b.calls.release,2);
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');
+ assert.equal(f.seen.length,0);
+ assert.equal((await createInteropReadGateway(f.db).lookup(f.id,f.token)).status,'COMPENSATED');
+});
+test('0.3 expired unpaid ledger releases every HOLD without CONFIRM',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);f.allow();f.advance(12*60000);
+ assert.equal((await f.bridge.confirm(f.id,f.token)).status,'COMPENSATED');
+ assert.equal(f.a.calls.release+f.b.calls.release,2);assert.equal(f.seen.length,0);
+});
+test('0.3 unknown RELEASE does not prevent attempting other unpaid holds; no repeat mutation',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false),releaseError:error('wisata','release',504,'UPSTREAM_TIMEOUT')});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);
+ assert.equal((await f.bridge.failPayment(f.id,f.token)).status,'UNKNOWN');
+ assert.equal(f.a.calls.release,1);assert.equal(f.b.calls.release,1);assert.equal(f.seen.length,0);
+ await assert.rejects(f.bridge.failPayment(f.id,f.token));
+ assert.equal(f.a.calls.release+f.b.calls.release,2);
+});
+test('0.3 paid ledger never authorizes unpaid abort',async t=>{
+ const f=await bridgeFixture(t,{intent:candidateIntent(false)});
+ await f.bridge.hold(f.id,f.token);await f.bridge.createPayment(f.id,f.token);
+ await f.db.prepare("UPDATE jt_simulated_payments SET state='paid' WHERE order_id=?").bind(f.id).run();
+ assert.equal((await f.bridge.failPayment(f.id,f.token)).status,'BLOCKED');
+ assert.equal(f.a.calls.release+f.b.calls.release,0);
+});

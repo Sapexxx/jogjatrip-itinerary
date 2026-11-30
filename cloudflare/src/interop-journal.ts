@@ -205,21 +205,22 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   if(prior){demand(prior.request_hash===req.requestHash,'OPERATION_CONFLICT',409);return {created:false,operation:rowOperation(prior)}}
   // Prevent contradictory confirm/release for same item; I4 handles compensation of other items.
   // Confirm can start only when all holds have durable successes.
+  const rawCheckout=await read(proof.orderId);demand(rawCheckout,'NOT_FOUND',404);
+  const c=rowCheckout(rawCheckout),releaseBatch=operation==='RELEASE'&&c.intent.contractVersion==='0.3.0';
   let expectedHolds:number|null=null;
   if(operation==='CONFIRM'){
-   const rawCheckout=await read(proof.orderId);demand(rawCheckout,'NOT_FOUND',404);
-   const v=await readView(rowCheckout(rawCheckout));
+   const v=await readView(c);
    demand(!v.selection||v.selection.accepted,'SELECTION_CONSENT_REQUIRED',409);
    const active=activeIndexes(v);demand(active.includes(index),'EXCLUDED_LINE',409);expectedHolds=active.length;
   }
   const at=iso();
   const r=await db.prepare('INSERT INTO jt_interop_operations(order_id,item_index,provider,operation,idempotency_key,request_hash,hold_id,state,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?, ?,? WHERE '+liveLock+
-   ' AND NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND '+unresolved+')'+
+   ' AND NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND '+unresolved+" AND (?=0 OR operation<>'RELEASE'))"+
    " AND (?='HOLD' OR EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND item_index=? AND operation='HOLD' AND state='SUCCEEDED'))"+
    " AND (?<>'CONFIRM' OR (SELECT COUNT(*) FROM jt_interop_operations WHERE order_id=? AND operation='HOLD' AND state='SUCCEEDED')=?)"+
    " AND (?<>'CONFIRM' OR NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND operation='RELEASE'))"+
    " AND (?='HOLD' OR NOT EXISTS(SELECT 1 FROM jt_interop_operations WHERE order_id=? AND item_index=? AND operation IN ('CONFIRM','RELEASE') AND operation<>?))"+
-   ' ON CONFLICT(order_id,item_index,operation) DO NOTHING').bind(proof.orderId,index,req.provider,operation,req.key,req.requestHash,req.holdId,'IN_FLIGHT',at,at,proof.orderId,hash,proof.fence,proof.purpose,now(),proof.orderId,operation,proof.orderId,index,operation,proof.orderId,expectedHolds,operation,proof.orderId,operation,proof.orderId,index,operation).run();
+   ' ON CONFLICT(order_id,item_index,operation) DO NOTHING').bind(proof.orderId,index,req.provider,operation,req.key,req.requestHash,req.holdId,'IN_FLIGHT',at,at,proof.orderId,hash,proof.fence,proof.purpose,now(),proof.orderId,releaseBatch?1:0,operation,proof.orderId,index,operation,proof.orderId,expectedHolds,operation,proof.orderId,operation,proof.orderId,index,operation).run();
   const row=await readOp(proof.orderId,index,operation);
   demand(row&&row.request_hash===req.requestHash,'OPERATION_BLOCKED',409);return {created:changed(r),operation:rowOperation(row)};
  }

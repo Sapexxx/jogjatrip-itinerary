@@ -26,7 +26,7 @@ function verifiedReject(e:unknown):e is InteropError {
 
 function codeOf(e:unknown){return e instanceof InteropError?e.code:'UPSTREAM_HTTP_ERROR'}
 function httpOf(e:unknown){return e instanceof InteropError?e.status:502}
-export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=>number;minTtlMs?:number;authorizeRecovery?:(orderId:string)=>boolean|Promise<boolean>;authorizeHold?:(orderId:string)=>boolean|Promise<boolean>;authorizeConfirm?:(orderId:string)=>boolean|Promise<boolean>;verifySimulatedPayment?:(view:Awaited<ReturnType<Journal['readJournal']>>)=>boolean|Promise<boolean>}={}){
+export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=>number;minTtlMs?:number;authorizeRecovery?:(orderId:string)=>boolean|Promise<boolean>;authorizeHold?:(orderId:string)=>boolean|Promise<boolean>;authorizeConfirm?:(orderId:string)=>boolean|Promise<boolean>;authorizeAbort?:(orderId:string)=>boolean|Promise<boolean>;verifyUnpaid?:(orderId:string)=>boolean|Promise<boolean>;verifySimulatedPayment?:(view:Awaited<ReturnType<Journal['readJournal']>>)=>boolean|Promise<boolean>}={}){
  const now=options.now??Date.now,minimum=options.minTtlMs??120000;
  if(!Number.isSafeInteger(minimum)||minimum<0||minimum>900000)throw Error('Invalid minimum hold TTL');
  const client=(provider:ProviderKind):Client=>{
@@ -36,21 +36,22 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
  async function paymentReady(providers:ProviderKind[]){try{for(const p of new Set(providers)){const c=client(p);if(!c.capabilities||!c.confirmSimulated)return false;const cap=await c.capabilities();if((cap.contract!=='0.2.0'&&cap.contract!=='0.3.0')||cap.holdTtlMinutes!==15||cap.paymentSupported!==true||cap.paymentMode!=='simulated'||cap.durableStorage!==true||cap.holds!==true)return false;}return true;}catch{return false;}}
  const result=(orderId:string,status:SagaStatus,reason:string,completed:number,total:number):SagaResult=>({orderId,status,reason,completed,total});
  const expiryOk=(hold:HoldCreated)=>Number.isFinite(Date.parse(hold.expiresAt))&&Date.parse(hold.expiresAt)>now()+minimum;
- async function releaseSaved(proof:Awaited<ReturnType<Journal['claimLock']>>,holds:{index:number;provider:ProviderKind;holdId:string}[]){
+ async function releaseSaved(proof:Awaited<ReturnType<Journal['claimLock']>>,holds:{index:number;provider:ProviderKind;holdId:string}[],continueOnUnknown=false){
+  let complete=true;
   for(const h of [...holds].reverse()){
    const started=await journal.beginOperation(proof,h.index,'RELEASE');
    // A previously persisted operation never authorizes a second POST.
-   if(!started.created)return false;
+   if(!started.created){if(continueOnUnknown){if(started.operation.state!=='SUCCEEDED')complete=false;continue;}return false;}
    try{
     const released=await client(h.provider).release(h.holdId,started.operation.idempotencyKey);
     await journal.recordOutcome(proof,h.index,'RELEASE',started.operation.revision,{state:'SUCCEEDED',result:released});
    }catch(e){
     // Even a 409 can reflect an already-mutated state. Never blindly retry a RELEASE.
     await journal.recordOutcome(proof,h.index,'RELEASE',started.operation.revision,{state:'UNKNOWN',code:codeOf(e),httpStatus:httpOf(e)});
-    return false;
+    complete=false;if(!continueOnUnknown)return false;
    }
   }
-  return true;
+  return complete;
  }
  async function hold(orderId:string,token:string):Promise<SagaResult>{
   // Only trusted orchestration may open remote provider holds.
@@ -150,6 +151,22 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
    return result(orderId,'CONFIRMED','ALL_PROVIDER_CONFIRMATIONS_RECORDED_PAYMENT_NOT_INFERRED',done,active.length);
   }finally{try{await journal.releaseLock(proof)}catch{}}
  }
+ /** Explicit unpaid simulation abort. Same order lock excludes concurrent settlement. */
+ async function abortUnpaid(orderId:string,token:string):Promise<SagaResult>{
+  if(!options.authorizeAbort||await options.authorizeAbort(orderId)!==true||!options.verifyUnpaid)throw Error('ABORT_POLICY_REQUIRED');
+  const proof=await journal.claimLock(orderId,token);
+  try{
+   const v=await journal.readJournal(orderId,token),total=v.checkout.offers.length;
+   if(v.checkout.intent.contractVersion!=='0.3.0'||v.checkout.intent.paymentMode!=='simulated'||v.operations.some(o=>o.operation==='CONFIRM'||o.state==='UNKNOWN'||o.state==='IN_FLIGHT')||await options.verifyUnpaid(orderId)!==true)return result(orderId,'BLOCKED','PAYMENT_OR_PROVIDER_STATE_UNCERTAIN',0,total);
+   const holds=v.operations.filter(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED'&&o.holdId).map(o=>({index:o.itemIndex,provider:o.provider,holdId:o.holdId!}));
+   if(!holds.length)return result(orderId,'BLOCKED','NO_RECORDED_HOLDS',0,total);
+   holds.forEach(h=>client(h.provider));
+   const ok=await releaseSaved(proof,holds,true);
+   const after=await journal.readJournal(orderId,token);
+   const done=after.operations.filter(o=>o.operation==='RELEASE'&&o.state==='SUCCEEDED').length;
+   return result(orderId,ok?'COMPENSATED':'UNKNOWN',ok?'UNPAID_HOLDS_RELEASED':'RELEASE_RECONCILIATION_REQUIRED',done,holds.length);
+  }finally{try{await journal.releaseLock(proof)}catch{}}
+ }
  /** Recovery is operator-only. Requires positive, externally established quiescence.
   * No replay of HOLD (no known hold ID), no remote mutation and no automatic takeover.
   */
@@ -197,5 +214,5 @@ export function createHoldSaga(journal:Journal,clients:Clients,options:{now?:()=
    return result(orderId,done===pending.length?'PARTIAL':'UNKNOWN',done===pending.length?'RECONCILED_VERIFY_FINAL_ORDER':'RECONCILIATION_INCOMPLETE',done,total);
   }finally{try{await journal.releaseLock(proof)}catch{}}
  }
- return Object.freeze({hold,confirm,reconcile});
+ return Object.freeze({hold,confirm,reconcile,abortUnpaid});
 }

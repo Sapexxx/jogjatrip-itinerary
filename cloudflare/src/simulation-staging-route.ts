@@ -54,7 +54,7 @@ export async function handlePackagePreparationStaging(req:Request,env:Config,id:
  return Response.json(result,{status:result.created?201:200,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 }
 export async function handleSimulationStaging(req:Request,env:Config,orderId:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
- if(!['hold','payment','confirm'].includes(action))fail(404,'Endpoint tidak tersedia');
+ if(!['hold','payment','confirm','fail-payment'].includes(action))fail(404,'Endpoint tidak tersedia');
  const credentials=await requireOperator(req,env);
  const token=req.headers.get('X-Interop-Token')||'';
  if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^[a-f0-9]{64}$/.test(token))fail(404,'Checkout tidak ditemukan');
@@ -66,7 +66,7 @@ function stagingClients(credentials:ReturnType<typeof stageCredentials>,fetcher:
 async function runStagingAction(env:Config,credentials:ReturnType<typeof stageCredentials>,orderId:string,token:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>){
  const clients=stagingClients(credentials,fetcher);
  const bridge=createSimulatedCheckoutBridge(env.DB,clients,{enabled:true,authorize:id=>id===orderId});
- const result=await (action==='hold'?bridge.hold(orderId,token):action==='payment'?bridge.createPayment(orderId,token):bridge.confirm(orderId,token));
+ const result=await (action==='hold'?bridge.hold(orderId,token):action==='payment'?bridge.createPayment(orderId,token):action==='fail-payment'?bridge.failPayment(orderId,token):bridge.confirm(orderId,token));
  return Response.json(result,{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 }
 
@@ -114,7 +114,7 @@ export async function handleCustomerPackagePreparation(req:Request,env:Config,id
 }
 export async function handleCustomerSimulation(req:Request,env:Config,orderId:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
  const auth=await requireCustomer(req,env);
- if(!['hold','payment','confirm','status'].includes(action))fail(404,'Endpoint tidak tersedia');
+ if(!['hold','payment','confirm','status','fail-payment'].includes(action))fail(404,'Endpoint tidak tersedia');
  const raw=await req.text();if(raw.trim()&&raw.trim()!=='{}')fail(400,'Body simulasi harus kosong');
  const journal=createInteropJournal(env.DB),record=await journal.lookupCheckoutByKey(auth.key,auth.token);
  if(orderId!=='recover'&&record.orderId!==orderId||orderId==='recover'&&action!=='status'||record.intent.paymentMode!=='simulated')fail(404,'Checkout tidak ditemukan');
