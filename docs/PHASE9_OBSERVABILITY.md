@@ -46,3 +46,11 @@ D5: flag OFF atau token salah menghasilkan 404/403 dan **0 panggilan provider**.
 Test: `cd cloudflare && node --experimental-strip-types --test tests/phase9-monitor-evidence.test.mjs tests/contract03-monitor.test.mjs tests/contract03-interop-log.test.mjs`.
 
 **Kondisi final yang benar:** *Phase 9 internal fixture ready* jika CI hijau; *Four-provider live monitor enabled* tetap PENDING hingga owner, PM, kontrak dan release gate terpenuhi. Tidak ada perubahan `main`, produksi, atau aset staf yang mengaktifkan panggilan provider tanpa gate.
+
+## Penetapan status Fase 9 · 1 Desember 2026 WIB
+
+**INTERNAL DEVELOPMENT AND TESTING: COMPLETE.** Kode Fase 9 telah digabungkan melalui [PR #61](https://github.com/Sapexxx/jogjatrip-itinerary/pull/61) ke `feat/contract-03-rollout`. Pemeriksaan lengkap [CI 46503612623](https://github.com/Sapexxx/jogjatrip-itinerary/actions/runs/46503612623) menunjukkan **388/388 PASS**. Pengujian tersasar observability dan GET-only smoke [CI 46504043023](https://github.com/Sapexxx/jogjatrip-itinerary/actions/runs/46504043023) **SUCCESS**, termasuk pemeriksaan monitor endpoint menolak akses `404` karena flag OFF.
+
+**FOUR-SYSTEM LIVE OBSERVABILITY: PENDING**, belum diaktifkan. Endpoint log nyata dan token staf unik dari JogjaStay, JogjaTrans dan JogjaWisata menunggu izin dan konfigurasi aman dari tiap pemilik provider. Tidak ada bukti log lintas sistem real-time, webhook/cursor aktual, atau pengamatan jeda 24 jam. **18/18 flag staging OFF**, `main` dan Worker produksi tidak berubah. Catatan ini bukan *provider acceptance* maupun persetujuan rilis I6.
+
+Lanjutan pengembangan internal: [Fase 10 simulasi 24 skenario](PHASE10_INTERNAL_ACCEPTANCE_24.md). Hasilnya hanya `SIMULATED_PASS`; 24 bukti provider asli pada release manifest tetap `DEFERRED`.
