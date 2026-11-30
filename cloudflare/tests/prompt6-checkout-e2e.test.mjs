@@ -8,6 +8,7 @@ import {createInteropClient} from '../src/interop.ts';
 import {createInteropJournal} from '../src/interop-journal.ts';
 import {handleCustomerSimulation,issueSimulationApproval} from '../src/simulation-staging-route.ts';
 import {sha256} from '../src/core.ts';
+import {observePendingConfirms,readConfirmObservations} from '../src/contract03-confirm-observer.ts';
 
 // Internal-only: all HTTP targets resolve through injected fixture fetcher.
 // No public provider, Cloudflare deployment, production D1 or real payment request.
@@ -69,7 +70,7 @@ async function fixture(t,{failure=null}={}){
  const status=()=>send('status',{recover:true});
  const sent=step=>trace.filter(x=>x.method==='POST'&&x.path.endsWith(step==='HOLD'?'/holds':step==='CONFIRM'?'/confirm':'/release'));
  const ledger=()=>DB.prepare('SELECT amount,state FROM jt_simulated_payments WHERE order_id=?').bind(id).first();
- return {DB,env,id,key,secret,checkout,items,offers,approval,trace,mocks,send,status,response,sent,ledger};
+ return {DB,env,id,key,secret,checkout,items,offers,approval,trace,mocks,send,status,response,sent,ledger,fetcher};
 }
 
 test('E2E 3 providers: HOLD -> simulated payment -> CONFIRM -> 3 verified provider vouchers; no duplicate mutation',async t=>{
@@ -130,6 +131,20 @@ test('E2E lost CONFIRM response after remote voucher: no speculative voucher or 
  await assert.rejects(f.response('confirm'));await assert.rejects(f.response('fail-payment'));
  assert.equal(f.sent('CONFIRM').length,1);assert.equal(f.sent('RELEASE').length,0);
  assert.equal(f.mocks.hotel.remaining(),2);
+});
+test('E2E read-only provider GET records evidence after lost CONFIRM without issuing a second POST',async t=>{
+ const f=await fixture(t,{failure:{kind:'hotel',step:'CONFIRM',mode:'lost-after-write'}});
+ await f.send('hold');await f.send('payment');assert.equal((await f.send('confirm')).status,'UNKNOWN');
+ const lock=await f.DB.prepare('SELECT expires_ms FROM jt_order_locks WHERE order_id=?').bind(f.id).first();
+ assert.ok(Number.isFinite(lock?.expires_ms));
+ const client=createInteropClient({provider:'hotel',baseUrl:urls.hotel,token:tokens.hotel,fetcher:f.fetcher});
+ const checked=await observePendingConfirms(f.DB,{hotel:client},()=>lock.expires_ms+2000);
+ assert.equal(checked.confirmedEvidence,1);
+ const observations=await readConfirmObservations(f.DB,f.id,3);
+ assert.equal(observations.length,1);assert.equal(observations[0].state,'CONFIRMED_EVIDENCE');
+ const status=await f.status();assert.equal(status.status,'UNKNOWN');assert.ok(status.items.every(x=>!x.voucher));
+ assert.equal(f.sent('CONFIRM').length,1);assert.equal(f.sent('HOLD').length,3);
+ // Evidence does not independently authorize another CONFIRM; operator reconciliation remains a separate gated action.
 });
 test('Browser recovery gate trusts only complete, safe D1 evidence and never retries UNKNOWN',()=>{
  const src=readFileSync(new URL('../web/checkout-simulation.js',import.meta.url),'utf8'),window={};
