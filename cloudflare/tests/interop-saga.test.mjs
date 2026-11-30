@@ -512,7 +512,8 @@ test('0.3 optional add-on rejection requires explicit exact selection consent be
  assert.equal((await f.bridge.confirm(f.id,f.token)).status,'CONFIRMED');
  assert.equal(f.seen.length,1);assert.equal(f.seen[0].p.amount,10000);
  assert.equal((await f.db.prepare('SELECT amount FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first()).amount,10000);
- const status=await createInteropReadGateway(f.db).lookup(f.id,f.token);assert.equal(status.paymentVerified,true);assert.equal(status.items[1].state,'REJECTED');
+ const status=await createInteropReadGateway(f.db).lookup(f.id,f.token);assert.equal(status.paymentVerified,true);assert.equal(status.items[1].state,'REJECTED');assert.equal(status.items[1].excludedFromPayment,true);assert.equal(status.items[0].excludedFromPayment,undefined);
+ const details=await createInteropReadGateway(f.db).details(f.id,f.token);assert.equal(details.items[1].amount,10000);assert.equal(details.items[1].payableAmount,0);assert.equal(details.pricing.payable,10000);
 });
 test('0.3 required component rejection releases held stock instead of proposing omission',async t=>{
  const f=await bridgeFixture(t,{intent:candidateIntent(false),holdError:error('wisata','hold',409,'NOT_AVAILABLE',false)});

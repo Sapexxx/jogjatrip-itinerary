@@ -1,0 +1,15 @@
+# Final internal audit — Contract 0.3 (PM Prompt 5)
+Baseline: da020afba4b00cf66e460fc45bdd087386cd2f64, PR #54; CI 46480095732 (358/358, typecheck, both Worker dry-runs, flags OFF and manifest NO-GO). All nine PRs #46–54 open, ancestry current, 27 commits ahead of main and none behind at inspection. No actual acceptance implied.
+| Stage | Internal evidence | Remaining gap / action |
+| --- | --- | --- |
+| 7.1 | Dual 0.2/0.3 client, scoped payment and shared reference | Real capabilities, backward compatibility per provider |
+| 7.2 | Cursor after D1 storage, retry/backoff, event hints, saved packages | Actual lag and 24h observation; saved packages currently reference drafts, no complete reopen/requote UX; conservative recheck not proof of availability |
+| 7.3 | Exact per-line consent, no fee/discount, actual quote | This PR adds service dates/periods to checkout. Per-day price breakdown is not available from all provider contracts; never invent nightly allocation. Live price/change evidence pending |
+| 7.4 | Journaled per-line hold/confirm, approved optional omission, itinerary read model, vouchers | This PR explicitly marks accepted omitted lines as zero payable while preserving original quote; UI does not misrepresent this as refund. Real screenshots and per-provider proof pending |
+| 7.5 | Cancel/refund proof, re-entry, maintenance | Provider policy and capability in actual staging; unsupported cancellation needs clear manual handoff; customer approval ticket expires, long-term cancellation access needs review |
+| 7.6 | Shared builder for three primary categories, optional add-ons | Browser screenshots/acceptance and saved draft optional semantics pending; plan drafts preserve mandatory semantics |
+| 7.7 | Local log, staff JSON/CSV, trace, retention | 0012 migration not applied; best-effort logs not atomic with transaction; real provider logs pending |
+| 7.8 | Read-only monitor with validation, partial coverage and receipt diagnostic | Actual peer access and log/event evidence pending |
+| 7.9 | 18 flags false, isolated D1, fail-closed release | Production-safe executor absent; independent PM/owner approval and external evidence required |
+Internal audit follow-up changes only the read model and checkout display; no provider traffic, no ledger modifications, no release activation. New CI required.
+Staging acceptance gate: review PRs and migration 0012; use approved isolated Worker/database, install paired partner/event/log/operator secrets without recording values, verify approved synthetic inventory and provider policies. Deploy all flags OFF only after separate authorization; verify actual health, then enable only approved staging gates. Execute 24 E1–E6 across four origins + three independence cases and 24h observation; collect screenshot, sanitized logs, actual stock/refund state and correlation IDs. Do not treat local fixture output as acceptance. Production NO-GO until production executor and evidence verified. Prompt 6 UI/UX alignment is separately scoped, not claimed complete.

@@ -66,11 +66,11 @@
      if(!r.ok)throw Error('unavailable');const d=await r.json();if(d.orderId!==data.orderId||!Array.isArray(d.activities))throw Error('invalid');
      if(at!==generation||snapshot?.orderId!==data.orderId)return;
      output.replaceChildren();const note=doc.createElement('p');note.textContent=d.note;output.append(note);
-     for(const a of d.activities){const p=doc.createElement('p');p.textContent=a.date+' '+(a.startTime||'')+' · '+a.title+' · '+a.bookingStatus+(a.refundAmount!==undefined?' · Refund '+money(a.refundAmount):'');output.append(p)}
+     for(const a of d.activities){const p=doc.createElement('p');p.textContent=a.date+' '+(a.startTime||'')+' · '+a.title+' · '+(a.excludedFromPayment?'Add-on tidak disertakan · Tidak ditagih (Rp 0)':a.bookingStatus)+(a.refundAmount!==undefined?' · Refund '+money(a.refundAmount):'');output.append(p)}
     }catch{output.textContent='Itinerary belum dapat diverifikasi.'}finally{button.disabled=false}
    };rows.append(button,output);
   }
-  for(const item of data.items){const p=doc.createElement('p');p.textContent=String(item.provider)+(item.lineId?' · '+item.lineId:'')+' · Reservasi: '+item.state+' · Pembayaran: '+item.paymentState;rows.append(p);
+  for(const item of data.items){const p=doc.createElement('p');p.textContent=String(item.provider)+(item.lineId?' · '+item.lineId:'')+(item.excludedFromPayment?' · Add-on tidak disertakan · Tidak ditagih (Rp 0)':' · Reservasi: '+item.state+' · Pembayaran: '+item.paymentState);rows.append(p);
    if(item.refundPolicy){const policy=doc.createElement('p');policy.className='help-text';policy.textContent=item.refundPolicy.text;rows.append(policy)}
    if(item.cancellationState==='done'||item.refundState==='done'){const note=doc.createElement('p');note.textContent='Refund simulasi: '+money(item.refundAmount||0);rows.append(note)}
    if(root.JTContract03CancelEnabled===true&&item.lineId&&(item.state==='CONFIRMED'&&item.paymentVerified===true&&item.cancellationState!=='rejected'||item.cancellationState==='requested')){
