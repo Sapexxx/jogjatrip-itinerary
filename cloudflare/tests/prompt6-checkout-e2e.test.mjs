@@ -199,7 +199,9 @@ test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFI
   throw Error('unexpected fixture fetch '+path);
  };
  let heldSnapshot=null;
- const window={document:doc,localStorage,fetch:fetcher,crypto:globalThis.crypto,navigator:{clipboard:{writeText:async()=>{}}},setInterval(){},JTUXStatus:{reservation:v=>v,payment:v=>v},JTUXDialog:{confirm:async()=>true},JTPhase3Checkout:{simulationContext:()=>context,showVerifiedHold:v=>{heldSnapshot=v}}};
+ const window={document:doc,localStorage,fetch:fetcher,crypto:globalThis.crypto,navigator:{clipboard:{writeText:async()=>{}}},setInterval(){},JTUXDialog:{confirm:async()=>true},JTPhase3Checkout:{simulationContext:()=>context,showVerifiedHold:v=>{heldSnapshot=v}}};
+ // Use the actual Prompt 6 status vocabulary rather than incomplete mocks.
+ vm.runInNewContext(readFileSync(new URL('../web/order-status.js',import.meta.url),'utf8'),{window});
  vm.runInNewContext(src,{window,Date,Response,JSON,money:n=>String(n)});
  window.JTPhase3SimulationUI.open(context);
  window.JTPhase3SimulationUI.setEnabled(true);
@@ -216,10 +218,11 @@ test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFI
  assert.equal(holdPosts,1,'Do not repeat uncertain HOLD after D1 recovery');
  await get('jtStagePayment').onclick();
  assert.equal(get('jtStagePay').hidden,false);assert.equal(get('jtStagePay').disabled,false);
- assert.equal(get('jtStageItems').children.filter(x=>x.textContent.startsWith('Voucher dari')).length,0);
+ const voucherNodes=()=>get('jtStageItems').children.flatMap(row=>row.children||[]).filter(x=>x.textContent.startsWith('Voucher dari'));
+  assert.equal(voucherNodes().length,0);
  await get('jtStagePay').onclick();
  assert.equal(heldSnapshot.status,'CONFIRMED');assert.equal(heldSnapshot.paymentVerified,true);
- assert.equal(get('jtStageItems').children.filter(x=>x.textContent.startsWith('Voucher dari')).length,3);
+ assert.equal(voucherNodes().length,3);
  assert.equal(holdPosts,1);assert.equal(paymentPosts,1);assert.equal(confirmPosts,1);
  assert.equal(get('jtStagePay').hidden,true,'No second CONFIRM button after payment verified');
 });

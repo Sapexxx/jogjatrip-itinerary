@@ -1,0 +1,45 @@
+name: Fase 8 Prompt 6 UI/UX alignment (read-only fixtures)
+on:
+  pull_request:
+    branches: [feat/contract-03-rollout]
+    paths:
+      - '.github/workflows/phase8-prompt6-ux.yml'
+      - 'cloudflare/web/**'
+      - 'cloudflare/tools/ui-evidence.mjs'
+      - 'cloudflare/tests/phase8-prompt6-alignment.test.mjs'
+      - 'docs/PHASE8_PROMPT6_CROSS_SYSTEM.md'
+permissions:
+  contents: read
+jobs:
+  prompt6-visual:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase8-prompt6-ux-alignment'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prompt 6 UI regression checks
+        run: node --test cloudflare/tests/prompt6-ux.test.mjs cloudflare/tests/phase8-prompt6-alignment.test.mjs
+      - name: Contrast and semantic design tokens
+        run: |
+          python3 scripts/check-contrast.py
+          node cloudflare/tools/check-tokens.mjs
+      - name: Desktop, 390px screenshots and keyboard/accessibility fixtures
+        env:
+          UI_REPORT_DIR: phase8-prompt6-evidence/
+        run: node --experimental-strip-types cloudflare/tools/ui-evidence.mjs
+      - name: Three end-user itinerary fixture journeys, provider mutations forbidden
+        run: node cloudflare/tools/ui-interaction-audit.mjs cloudflare/web phase8-prompt6-journeys/itineraries.json phase8-prompt6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase8-prompt6-ux-desktop-mobile
+          path: |
+            phase8-prompt6-evidence/
+            phase8-prompt6-journeys/
+          retention-days: 14
