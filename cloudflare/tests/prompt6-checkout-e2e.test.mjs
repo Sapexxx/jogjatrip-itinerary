@@ -167,3 +167,59 @@ test('Browser recovery gate trusts only complete, safe D1 evidence and never ret
  assert.equal(actions(held,false,now).payment,true);
  assert.equal(actions({...held,status:'UNKNOWN'},false,now).payment,false);
 });
+test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFIRM and three displayed vouchers',async()=>{
+ const src=readFileSync(new URL('../web/checkout-simulation.js',import.meta.url),'utf8');
+ const nodes=new Map();
+ class Node {
+  constructor(id=''){this.id=id;this.value='';this.textContent='';this.hidden=false;this.disabled=false;this.checked=false;this.children=[];this.onclick=null;this._html='';}
+  set innerHTML(value){this._html=value;for(const match of value.matchAll(/id="([^"]+)"/g))get(match[1]);}
+  get innerHTML(){return this._html}
+  append(...children){this.children.push(...children)}
+  replaceChildren(...children){this.children=children}
+  addEventListener(){}
+  setAttribute(){}
+  select(){}
+ }
+ function get(id){if(!nodes.has(id))nodes.set(id,new Node(id));return nodes.get(id)}
+ const doc={getElementById:get,createElement:tag=>new Node(tag)};
+ const storage=new Map(),localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value)),removeItem:key=>storage.delete(key)};
+ const context={mode:'package',id:'custom',valid:true,quote:{available:true,items:kinds.map(type=>({item:{type}})),pricing:{total:30000,bundleDiscount:0}}};
+ const id='JT-'+'a'.repeat(32),key='jt_prompt6_ui_checkout_01',token='b'.repeat(64),approval='fixture-scoped-approval';
+ let phase='NOT_STARTED',loseHold=true,holdPosts=0,paymentPosts=0,confirmPosts=0;
+ const view=()=>{
+  const held=['HELD','PAYMENT','CONFIRMED'].includes(phase),paid=phase==='CONFIRMED';
+  return {orderId:id,verifiedBy:'D1_JOURNAL',paymentMode:'simulated',source:{kind:'package',id:'custom'},status:paid?'CONFIRMED':held?'AWAITING_CONFIRMATION':'NOT_STARTED',ledgerState:paid?'paid':phase==='PAYMENT'?'unpaid':'not_created',paymentVerified:paid,holdExpiresAt:held?new Date(Date.now()+600000).toISOString():undefined,pricing:{payable:30000,discount:0},items:kinds.map((provider,i)=>paid?{provider,state:'CONFIRMED',reservationState:'reserved',paymentState:'paid',paymentVerified:true,voucher:{code:provider.toUpperCase()+'-FIXTURE-'+i}}:held?{provider,state:'HELD',reservationState:'awaiting_payment',paymentState:'unpaid',paymentVerified:false}:{provider,state:'NOT_STARTED',paymentVerified:false})};
+ };
+ const fetcher=async(path,opts)=>{
+  assert.equal(opts.method,'POST');assert.equal(opts.headers['X-Interop-Token'],token);
+  if(path.endsWith('/recover/customer-simulation/status'))return Response.json(view());
+  if(path.endsWith('/customer-simulation/hold')){holdPosts++;phase='HELD';if(loseHold){loseHold=false;throw Error('fixture transport: reply lost')}return Response.json({status:'AWAITING_CONFIRMATION'})}
+  if(path.endsWith('/customer-simulation/payment')){paymentPosts++;phase='PAYMENT';return Response.json({method:'QRIS_SIMULATED'})}
+  if(path.endsWith('/customer-simulation/confirm')){confirmPosts++;phase='CONFIRMED';return Response.json({status:'CONFIRMED'})}
+  throw Error('unexpected fixture fetch '+path);
+ };
+ let heldSnapshot=null;
+ const window={document:doc,localStorage,fetch:fetcher,crypto:globalThis.crypto,navigator:{clipboard:{writeText:async()=>{}}},setInterval(){},JTUXStatus:{reservation:v=>v,payment:v=>v},JTUXDialog:{confirm:async()=>true},JTPhase3Checkout:{simulationContext:()=>context,showVerifiedHold:v=>{heldSnapshot=v}}};
+ vm.runInNewContext(src,{window,Date,Response,JSON});
+ window.JTPhase3SimulationUI.open(context);
+ window.JTPhase3SimulationUI.setEnabled(true);
+ get('jtStageKey').value=key;get('jtStageToken').value=token;get('jtStageApproval').value=approval;
+ window.JTPhase3SimulationUI.setEnabled(true);
+ await get('jtStageStatus').onclick();
+ assert.equal(get('jtStageHold').disabled,false);assert.equal(get('jtStageHold').hidden,false);
+ await get('jtStageHold').onclick();
+ assert.equal(storage.get('jt_phase3_stage_uncertain_'+key),'1');
+ assert.equal(get('jtStagePayment').hidden,true);
+ await get('jtStageStatus').onclick();
+ assert.equal(storage.has('jt_phase3_stage_uncertain_'+key),false);
+ assert.equal(get('jtStagePayment').disabled,false);assert.equal(get('jtStagePayment').hidden,false);
+ assert.equal(holdPosts,1,'Do not repeat uncertain HOLD after D1 recovery');
+ await get('jtStagePayment').onclick();
+ assert.equal(get('jtStagePay').hidden,false);assert.equal(get('jtStagePay').disabled,false);
+ assert.equal(get('jtStageItems').children.filter(x=>x.textContent.startsWith('Voucher dari')).length,0);
+ await get('jtStagePay').onclick();
+ assert.equal(heldSnapshot.status,'CONFIRMED');assert.equal(heldSnapshot.paymentVerified,true);
+ assert.equal(get('jtStageItems').children.filter(x=>x.textContent.startsWith('Voucher dari')).length,3);
+ assert.equal(holdPosts,1);assert.equal(paymentPosts,1);assert.equal(confirmPosts,1);
+ assert.equal(get('jtStagePay').hidden,true,'No second CONFIRM button after payment verified');
+});
