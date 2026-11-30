@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Negative tests: exact pinned GET-only hosts, no production release or real acceptance
+      - name: "Negative tests: exact pinned GET-only hosts, no production release or real acceptance"
         run: node --experimental-strip-types --test tests/phase11-provider-readonly-gate.test.mjs
       - name: Probe REAL provider staging GET endpoints only (never authenticated, never mutate)
         run: node --experimental-strip-types tools/phase11-readonly-provider-preflight.mjs
