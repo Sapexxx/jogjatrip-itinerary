@@ -63,8 +63,16 @@ jobs:
           import assert from 'node:assert/strict';
           const origin='https://jogjatrip-phase3-staging.azzahraghania110.workers.dev',version='p9-20261201-a';
           async function get(path){
-            const r=await fetch(origin+path,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
-            return r;
+            let url=new URL(path,origin);
+            for(let hops=0;hops<3;hops++){
+              const r=await fetch(url,{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(15000)});
+              if(![301,302,307,308].includes(r.status))return r;
+              assert.ok(!url.pathname.startsWith('/api/'),'API redirects are forbidden');
+              const location=r.headers.get('Location');assert.ok(location,'Missing asset redirect Location');
+              const next=new URL(location,url);assert.equal(next.origin,origin,'Only same-origin asset redirects are permitted');
+              url=next;
+            }
+            throw Error('Too many redirects for '+path);
           }
           async function verifiedAsset(path,pattern){
             for(let i=0;i<7;i++){
