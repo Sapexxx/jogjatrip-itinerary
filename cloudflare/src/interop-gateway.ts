@@ -1,0 +1,73 @@
+/** I4/I5 trusted read model for Contract 0.2 checkout journals.
+ * No provider calls, no PII disclosure, no reservation writes.
+ * Never derive a confirmation from browser state or the existence of a HOLD.
+ */
+import {createInteropJournal} from './interop-journal.ts';
+import type {JournalRecord,CheckoutRecord} from './interop-journal.ts';
+import {JournalError} from './interop-journal.ts';
+import type {D1Binding} from './types.ts';
+import {contractState} from './core.ts';
+
+export type ReadStatus='NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'AWAITING_CONFIRMATION'|'CONFIRMED'|'COMPENSATED'|'PARTIAL'|'BLOCKED';
+export interface PublicItemStatus {
+ index:number;provider:string;paymentVerified:boolean;voucher?:{code:string};reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED';
+}
+export interface PublicCheckoutStatus {
+ orderId:string;status:ReadStatus;totalItems:number;items:PublicItemStatus[];
+ paymentVerified:boolean;paymentMode:'simulated'|'reservation_only';bookingsAtomic:false;verifiedBy:'D1_JOURNAL';holdExpiresAt?:string;
+}
+type View={checkout:CheckoutRecord;operations:JournalRecord[]};
+export function projectCheckout(view:View):PublicCheckoutStatus {
+ const {checkout,operations}=view,items:PublicItemStatus[]=checkout.offers.map((offer,index)=>{
+  const ops=operations.filter(o=>o.itemIndex===index);
+  const current=(step:string)=>ops.find(o=>o.operation===step);
+  const hold=current('HOLD'),confirm=current('CONFIRM'),release=current('RELEASE');
+  let state:PublicItemStatus['state']='NOT_STARTED';
+  if([hold,confirm,release].some(o=>o?.state==='UNKNOWN'))state='UNKNOWN';
+  else if([hold,confirm,release].some(o=>o?.state==='IN_FLIGHT'))state='IN_FLIGHT';
+  else if(confirm?.state==='SUCCEEDED')state='CONFIRMED';
+  else if(release?.state==='SUCCEEDED')state='RELEASED';
+  else if([hold,confirm,release].some(o=>o?.state==='REJECTED'))state='REJECTED';
+  else if(hold?.state==='SUCCEEDED')state='HELD';
+  // The public read model reports only recorded provider truth. A release
+  // has no financial status in its response, and unresolved mutations invalidate it.
+  const latest=state==='CONFIRMED'?confirm?.result:state==='HELD'?hold?.result:state==='RELEASED'?release?.result:undefined;
+  const recorded=contractState(latest&&'reservationState' in latest?latest.reservationState:undefined,latest&&'paymentState' in latest?latest.paymentState:undefined);
+  const receipt=latest&&'payment' in latest?latest.payment:undefined;
+  const verified=checkout.intent.paymentMode==='simulated'&&state==='CONFIRMED'&&recorded.paymentState==='paid'&&receipt?.method==='simulated'&&receipt.reference==='PAY-'+checkout.externalRef&&typeof receipt.paidAt==='string'&&Number.isFinite(Date.parse(receipt.paidAt));
+  const voucher=verified&&latest&&'voucher' in latest&&latest.voucher?.code?{code:latest.voucher.code}:undefined;
+  return {index,provider:offer.provider,state,...recorded,paymentVerified:verified,...(voucher?{voucher}:{})};
+ });
+ const count=(s:PublicItemStatus['state'])=>items.filter(i=>i.state===s).length;
+ let status:ReadStatus='BLOCKED';
+ if(count('UNKNOWN')>0)status='UNKNOWN';
+ else if(count('IN_FLIGHT')>0)status='IN_FLIGHT';
+ else if(count('CONFIRMED')===items.length)status='CONFIRMED';
+ else if(checkout.intent.paymentMode==='simulated'&&operations.some(o=>o.operation==='CONFIRM'&&o.state==='REJECTED'))status='PARTIAL';
+ else if(checkout.intent.paymentMode==='simulated'&&!operations.some(o=>o.operation==='CONFIRM')&&operations.some(o=>o.operation==='HOLD'&&o.state==='REJECTED'||o.operation==='RELEASE'&&o.state==='SUCCEEDED')&&operations.filter(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED').every(h=>operations.some(r=>r.itemIndex===h.itemIndex&&r.operation==='RELEASE'&&r.state==='SUCCEEDED')))status='COMPENSATED';
+ else if(count('RELEASED')>0&&count('RELEASED')+count('REJECTED')===items.length)status='COMPENSATED';
+ else if(count('CONFIRMED')>0)status='PARTIAL';
+ else if(count('HELD')===items.length)status='AWAITING_CONFIRMATION';
+ else if(count('NOT_STARTED')===items.length)status='NOT_STARTED';
+ else if(count('HELD')>0&&count('REJECTED')===0&&count('RELEASED')===0)status='IN_FLIGHT';
+ else if(count('RELEASED')>0)status='PARTIAL';
+ const expiries=status==='AWAITING_CONFIRMATION'?operations.filter(o=>o.operation==='HOLD'&&o.state==='SUCCEEDED').map(o=>o.result&&'expiresAt' in o.result?Date.parse(o.result.expiresAt):NaN):[];
+ const holdExpiresAt=expiries.length===items.length&&expiries.length>0&&expiries.every(Number.isFinite)?new Date(Math.min(...expiries)).toISOString():undefined;
+ return {orderId:checkout.orderId,status,totalItems:items.length,items,...(holdExpiresAt?{holdExpiresAt}:{}),paymentVerified:status==='CONFIRMED'&&items.length>0&&items.every(i=>i.paymentVerified),paymentMode:checkout.intent.paymentMode==='simulated'?'simulated':'reservation_only',bookingsAtomic:false,verifiedBy:'D1_JOURNAL'};
+}
+export function createInteropReadGateway(db:D1Binding){
+ const journal=createInteropJournal(db);
+ return Object.freeze({
+  async details(orderId:string,token:string){
+   if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^[a-f0-9]{64}$/.test(token))throw new JournalError('NOT_FOUND',404);
+   const view=await journal.readJournal(orderId,token),snapshot=projectCheckout(view),intent=view.checkout.intent;
+   const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=intent.packagePricing??{gross,discount:0,payable:gross+(intent.serviceFee??0)};
+   return {...snapshot,pricing,createdAt:view.checkout.createdAt,items:snapshot.items.map((x,i)=>({...x,amount:view.checkout.offers[i].totalPrice,period:view.checkout.offers[i].period})),log:view.operations.map(o=>({index:o.itemIndex,provider:o.provider,operation:o.operation,state:o.state,at:o.updatedAt}))};
+  },
+  async lookup(orderId:string,token:string){
+   if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^([a-f0-9]{64})$/.test(token))
+    throw new JournalError('NOT_FOUND',404);
+   return projectCheckout(await journal.readJournal(orderId,token));
+  }
+ });
+}

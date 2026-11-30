@@ -1,0 +1,125 @@
+/** Operator-only staging routes. Default off; never configure against production.
+ * Pinned staging provider origins are the same as the event-feed staging contract.
+ * External owner approval, isolated D1 and I6 evidence remain deployment prerequisites.
+ */
+import type {WorkerEnv,ProviderKind} from './types.ts';
+import {createInteropClient} from './interop.ts';
+import {createSimulatedCheckoutBridge} from './simulated-checkout-bridge.ts';
+import {createInteropJournal,JournalError} from './interop-journal.ts';
+import {projectCheckout} from './interop-gateway.ts';
+import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
+import {sha256,fail,readJSON} from './core.ts';
+import {prepareSimulatedPackage} from './interop-package-preparation.ts';
+import {wisataToken} from './provider-credentials.ts';
+const staging={hotel:'https://jogjastay-interop-02.jogjawisata.workers.dev',wisata:'https://jogjawisata-interop-staging.vercel.app',transport:'https://jogjatrans-interop-02.jogjawisata.workers.dev'} as const;
+type Config=WorkerEnv&{INTEROP_SIMULATION_EXECUTION_ENABLED?:string;INTEROP_SIMULATION_CUSTOMER_ENABLED?:string;INTEROP_STAGING_APPROVED?:string;INTEROP_STAGING_WORKER_ORIGIN?:string;INTEROP_SIMULATION_OPERATOR_TOKEN?:string;PAYMENT_MODE?:string};
+const tokenOk=(v:unknown):v is string=>typeof v==='string'&&/^[\x21-\x7e]{32,256}$/.test(v);
+function origin(v:string|undefined){try{const u=new URL(v||'');return u.protocol==='https:'&&!u.username&&!u.password&&u.pathname==='/'&&!u.search&&!u.hash?u.origin:''}catch{return ''}}
+export function simulationStagingEnabled(env:Config,workerOrigin:string){
+ const configured=origin(env.INTEROP_STAGING_WORKER_ORIGIN);
+ return env.INTEROP_SIMULATION_EXECUTION_ENABLED==='true'&&env.INTEROP_STAGING_APPROVED==='true'&&env.PAYMENT_MODE==='simulated'&&env.BOOKING_ENABLED==='false'&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&
+  !!configured&&configured===workerOrigin&&configured!=='https://jogjatrip-itinerary.azzahraghania110.workers.dev'&&
+  origin(env.HOTEL_API_URL)===staging.hotel&&origin(env.WISATA_API_URL)===staging.wisata&&origin(env.TRANSPORT_API_URL)===staging.transport;
+}
+function stageCredentials(env:Config){
+ const credentials={hotel:env.HOTEL_PARTNER_TOKEN,wisata:wisataToken(env),transport:env.TRANSPORT_PARTNER_TOKEN};
+ const secrets=Object.values(credentials),operator=env.INTEROP_SIMULATION_OPERATOR_TOKEN;
+ if(!tokenOk(operator)||secrets.includes(operator)||[env.WISATA_NEW_PARTNER_TOKEN,env.BOOKING_EVENT_OPERATOR_TOKEN,env.BOOKING_EVENT_HOTEL_TOKEN,env.BOOKING_EVENT_WISATA_TOKEN,env.BOOKING_EVENT_TRANSPORT_TOKEN].includes(operator))fail(403,'Operator tidak diotorisasi');
+ if(!secrets.every(tokenOk)||new Set(secrets).size!==3)fail(503,'Kredensial staging belum lengkap');
+ return credentials;
+}
+export function simulationCustomerEnabled(env:Config,workerOrigin:string){
+ return env.INTEROP_SIMULATION_CUSTOMER_ENABLED==='true'&&simulationStagingEnabled(env,workerOrigin);
+}
+async function requireOperator(req:Request,env:Config){
+ const workerOrigin=new URL(req.url).origin;
+ if(!simulationStagingEnabled(env,workerOrigin)||req.method!=='POST')fail(404,'Endpoint tidak tersedia');
+ if(req.headers.has('Origin')&&req.headers.get('Origin')!==workerOrigin)fail(403,'Origin tidak valid');
+ const expected=env.INTEROP_SIMULATION_OPERATOR_TOKEN,actual=req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
+ if(!tokenOk(expected)||!tokenOk(actual))fail(403,'Operator tidak diotorisasi');
+ const [a,b]=await Promise.all([sha256(expected),sha256(actual)]);let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+ if(diff!==0)fail(403,'Operator tidak diotorisasi');
+ return stageCredentials(env);
+}
+export async function handlePackagePreparationStaging(req:Request,env:Config,id:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ await requireOperator(req,env);
+ if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id))fail(404,'Paket tidak ditemukan');
+ const result=await prepareSimulatedPackage(env,id,await readJSON(req),fetcher);
+ return Response.json(result,{status:result.created?201:200,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+}
+export async function handleSimulationStaging(req:Request,env:Config,orderId:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ if(!['hold','payment','confirm'].includes(action))fail(404,'Endpoint tidak tersedia');
+ const credentials=await requireOperator(req,env);
+ const token=req.headers.get('X-Interop-Token')||'';
+ if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^[a-f0-9]{64}$/.test(token))fail(404,'Checkout tidak ditemukan');
+ // No price, payment state, consent override or provider URL is accepted in the request body.
+ const raw=await req.text();if(raw.trim()&&raw.trim()!=='{}')fail(400,'Body simulasi harus kosong');
+ return runStagingAction(env,credentials,orderId,token,action,fetcher);
+}
+async function runStagingAction(env:Config,credentials:ReturnType<typeof stageCredentials>,orderId:string,token:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>){
+ const clients=Object.fromEntries((Object.keys(staging) as ProviderKind[]).map(provider=>[provider,createInteropClient({provider,baseUrl:staging[provider],token:credentials[provider]!,fetcher})]));
+ const bridge=createSimulatedCheckoutBridge(env.DB,clients,{enabled:true,authorize:id=>id===orderId});
+ const result=await (action==='hold'?bridge.hold(orderId,token):action==='payment'?bridge.createPayment(orderId,token):bridge.confirm(orderId,token));
+ return Response.json(result,{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+}
+
+const keyOk=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{16,100}$/.test(v);
+const hashOk=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const noStore={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+async function ticketSignature(env:Config,workerOrigin:string,payload:string){
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(env.INTEROP_SIMULATION_OPERATOR_TOKEN!),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const sig=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode('JT_STAGE_APPROVAL_V1|'+workerOrigin+'|'+payload));
+ return Array.from(new Uint8Array(sig),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function constantEqual(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
+/** Explicit operator authorization for a single checkout key and secret fingerprint.
+ * No shared operator credential is ever given to the browser.
+ */
+export async function issueSimulationApproval(req:Request,env:Config,now=Date.now){
+ await requireOperator(req,env);
+ const workerOrigin=new URL(req.url).origin;
+ if(!simulationCustomerEnabled(env,workerOrigin))fail(404,'Endpoint tidak tersedia');
+ const body=await readJSON(req);
+ if(!body||Object.keys(body).length!==2||!keyOk(body.key)||!hashOk(body.tokenHash))fail(400,'Referensi persetujuan tidak valid');
+ const expires=now()+30*60000,payload=['v1',body.key,body.tokenHash,String(expires)].join('.');
+ return Response.json({approval:payload+'.'+await ticketSignature(env,workerOrigin,payload),expiresAt:new Date(expires).toISOString()},{headers:noStore});
+}
+async function requireCustomer(req:Request,env:Config,now=Date.now){
+ const workerOrigin=new URL(req.url).origin;
+ if(!simulationCustomerEnabled(env,workerOrigin)||req.method!=='POST')fail(404,'Endpoint tidak tersedia');
+ if(req.headers.get('Origin')!==workerOrigin)fail(403,'Origin tidak valid');
+ const credentials=stageCredentials(env);
+ const token=req.headers.get('X-Interop-Token')||'',key=req.headers.get('X-Checkout-Key')||'',approval=req.headers.get('X-Simulation-Approval')||'';
+ const parts=approval.split('.');
+ if(!hashOk(token)||!keyOk(key)||parts.length!==5||parts[0]!=='v1'||parts[1]!==key||!hashOk(parts[2])||!/^\d{13}$/.test(parts[3])||!hashOk(parts[4]))fail(403,'Persetujuan staging tidak valid');
+ const expiry=Number(parts[3]);
+ if(expiry<=now()||expiry>now()+30*60000||!constantEqual(parts[2],await sha256(token)))fail(403,'Persetujuan staging tidak valid atau kedaluwarsa');
+ if(!constantEqual(parts[4],await ticketSignature(env,workerOrigin,parts.slice(0,4).join('.'))))fail(403,'Persetujuan staging tidak valid');
+ return {credentials,token,key};
+}
+export async function handleCustomerPackagePreparation(req:Request,env:Config,id:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ const auth=await requireCustomer(req,env);
+ if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id))fail(404,'Paket tidak ditemukan');
+ const body=await readJSON(req);
+ if(!body||body.key!==auth.key||body.accessToken!==auth.token)fail(403,'Referensi checkout tidak sesuai persetujuan');
+ const result=await prepareSimulatedPackage(env,id,body,fetcher);
+ return Response.json(result,{status:result.created?201:200,headers:noStore});
+}
+export async function handleCustomerSimulation(req:Request,env:Config,orderId:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>=(url,init)=>fetch(url,init)){
+ const auth=await requireCustomer(req,env);
+ if(!['hold','payment','confirm','status'].includes(action))fail(404,'Endpoint tidak tersedia');
+ const raw=await req.text();if(raw.trim()&&raw.trim()!=='{}')fail(400,'Body simulasi harus kosong');
+ const journal=createInteropJournal(env.DB),record=await journal.lookupCheckoutByKey(auth.key,auth.token);
+ if(orderId!=='recover'&&record.orderId!==orderId||orderId==='recover'&&action!=='status'||record.intent.paymentMode!=='simulated')fail(404,'Checkout tidak ditemukan');
+ if(action==='status'){
+  const view=await journal.readJournal(record.orderId,auth.token),snapshot=projectCheckout(view);
+  const ledger=createSimulatedPaymentAdapter(env.DB,id=>id===record.orderId);
+  let ledgerState='not_created';
+  try{ledgerState=await ledger.status('PAY-'+record.orderId)}catch(e){if(!(e instanceof JournalError&&e.code==='PAYMENT_NOT_FOUND'))throw e}
+  const gross=record.offers.reduce((n,o)=>n+o.totalPrice,0);
+  const serviceFee=record.intent.serviceFee??0;
+  const pricing=record.intent.packagePricing??{gross,discount:0,serviceFee,payable:gross+serviceFee};
+  return Response.json({...snapshot,ledgerState,pricing,source:record.intent.source},{headers:noStore});
+ }
+ return runStagingAction(env,auth.credentials,record.orderId,auth.token,action,fetcher);
+}

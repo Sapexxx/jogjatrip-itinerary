@@ -8,7 +8,7 @@ import vocabulary from '../crs-vocabulary.json' with {type:'json'};
 const HOSTS={
  stay:'https://jogjastay-hotel-service.jogjawisata.workers.dev',
  trans:'https://jogjatrans-service.jogjawisata.workers.dev',
- wisata:'https://wisata-jogja-ten.vercel.app',
+ wisata:'https://jogjawisata-service.vercel.app',
  trip:'https://jogjatrip-itinerary.azzahraghania110.workers.dev'
 };
 const day=n=>{const d=new Date();d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
@@ -75,7 +75,7 @@ const supplemental=[
  probe('S5','PR-2: CRS katalog hotel',one('stay','/api/v1/hotels?city=Sleman',d=>{
   const a=array(d,'hotels');assert.ok(a?.length,'Katalog hotel kosong');const missing=a.filter(x=>x.provider!=='hotel'||x.entityType!=='lodging'||typeof x.resourceId!=='string'||!x.resourceId||!vocabulary.regions.some(r=>r.conceptId===x.regionId)||typeof x.name!=='string'||!x.name||x.currency!=='IDR'||x.priceUnit!=='night');assert.equal(missing.length,0,missing.length+'/'+a.length+' hotel belum memenuhi CRS lodging (provider, entityType, resourceId, regionId, name, currency, priceUnit)');return a.length+' hotel CRS lodging'
  })),
- Promise.resolve(skip('S6','PR-3: Capabilities booking Wisata (legacy, superseded)','Endpoint legacy /api/v1/partner/capabilities and PENDING/durableStorage=true expectation are not implemented; historical audit 24 Nov returned 404. Contract 0.2 readiness and W2 durability remain BLOCKED; not a PASS.')),
+ Promise.resolve(skip('S6','PR-3: Capabilities booking Wisata (legacy, superseded)','Endpoint legacy /api/v1/partner/capabilities and PENDING/durableStorage=true expectation are not implemented; historical audit 24 Nov returned 404. Historical legacy endpoint is not proof of Contract 0.2 readiness; see current W2 evidence separately.')),
  probe('S7','CRS JogjaTrip ↔ JogjaTrans',r=>multi([
   ['trip','trip','/api/semantic',d=>sameVocabulary(d,'trip')],
   ['trans','trans','/api/v1/semantic',d=>sameVocabulary(d,'trans')]
@@ -85,7 +85,7 @@ const supplemental=[
 const checks=await Promise.all(main);
 const extras=await Promise.all(supplemental);
 const summarize=a=>({total:a.length,passed:a.filter(x=>x.status==='PASS').length,failed:a.filter(x=>x.status==='FAIL').length,skipped:a.filter(x=>x.status==='SKIP').length});
-const readiness={contract:'0.2.0',status:'BLOCKED',reason:'Master contract remains draft; authenticated capabilities, durable provider holds and staging proof not verified. Read-only CRS audit does not establish transaction readiness.'};
+const readiness={contract:'0.2.0',status:'BLOCKED',reason:'Canonical Contract 0.2 is pinned in the repository; authenticated capabilities, durable provider holds and actual E8/E9 staging proof remain unverified. Read-only CRS audit does not establish transaction readiness.'};
 const report={transactionReadiness:readiness,timestamp:new Date().toISOString(),commit:process.env.GITHUB_SHA||null,mode:'READ_ONLY_GET',crsVersion:vocabulary.version,targets:HOSTS,checks,extras,summary:summarize(checks),supplementalSummary:summarize(extras)};
 for(const c of [...checks,...extras])console.log(c.status+' '+c.id+' '+c.title+' | '+c.detail);
 console.log('PR-5 '+JSON.stringify(report.summary)+'; supplemental '+JSON.stringify(report.supplementalSummary));

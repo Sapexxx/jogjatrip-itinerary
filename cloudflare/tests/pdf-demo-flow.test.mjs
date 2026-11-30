@@ -10,7 +10,7 @@ function browser(){
  const window={addEventListener:(k,v)=>handlers[k]=v,scrollTo(){}};
  const document={getElementById:id=>id==='demoMain'?main:id==='demoHeader'?header:null,body:{classList:{toggle(){}}}};
  const context={window,document,location,clearInterval(){},setInterval(){return 0},alert(){},fetch(){throw Error('Demo must not call network')},localStorage:{setItem(){throw Error('Demo must not persist guest data')}}};
- runInNewContext(source('hybrid-prompt2-rules.js')+'\n'+source('pdf-demo.js'),context);
+ runInNewContext(source('checkout-rules.js')+'\n'+source('pdf-demo.js'),context);
  return {html:()=>main.innerHTML,go(route){location.hash='#/'+route;handlers.hashchange()},click(action,value=''){handlers.click({target:{closest:()=>({dataset:{action,value:String(value)},disabled:false})}})},change(field,value='',checked=false){handlers.change({target:{dataset:{field},value,checked}})}};
 }
 test('PDF demo: scope, fee, hold, consent, partial failure, replacement and change',()=>{
@@ -51,7 +51,7 @@ test('live and demo entrypoints stay separate and booking guard remains installe
  assert.match(html,/id="jtLivePrefForm"/);
  assert.doesNotMatch(html,/jt-pdf-preview-entry|href="\/pdf-demo\.html|Pratinjau Itinerary Jogja sesuai PDF/);
  assert.match(html,/src="\/cloudflare-status\.js"/);
- assert.doesNotMatch(demo,/src="\/(?:app|integrated|interop-checkout|cloudflare-status)\.js"/);
+ assert.doesNotMatch(demo,/src="\/(?:app|itinerary|interop-checkout|cloudflare-status)\.js"/);
  assert.doesNotMatch(source('pdf-demo.js'),/\b(?:fetch|XMLHttpRequest|localStorage|sessionStorage)\s*[.(]/);
 });
 

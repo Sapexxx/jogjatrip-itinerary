@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';
-const src=readFileSync(new URL('../web/ux-status.js',import.meta.url),'utf8');
+const src=readFileSync(new URL('../web/order-status.js',import.meta.url),'utf8');
 const ctx={};vm.runInNewContext(src,ctx);
 test('reservation and payment are distinct',()=>{
  assert.equal(ctx.JTUXStatus.reservation('reserved'),'Terkonfirmasi');
