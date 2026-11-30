@@ -37,3 +37,11 @@
   --chip-active-bg:var(--accent); --chip-active-fg:var(--text-on-accent);
   --card-bg:var(--bg-surface); --card-border:var(--border); --summary-bg:var(--bg-surface);
 }
+
+/* Mobile performance: avoid asynchronous webfont metric swaps that shift service filters/footer. */
+@media (max-width:600px) {
+  :root {
+    --font-display:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
+    --font-body:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
+  }
+}
