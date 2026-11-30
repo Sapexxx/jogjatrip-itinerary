@@ -1,0 +1,74 @@
+name: Phase 8 internal UAT demo evidence (isolated and read-only)
+on:
+  pull_request:
+    branches: [feat/contract-03-rollout]
+    paths:
+      - '.github/workflows/phase8-uat-internal.yml'
+      - 'cloudflare/tools/phase8-uat-gate.mjs'
+      - 'cloudflare/tests/phase8-uat-gate.test.mjs'
+      - 'cloudflare/tests/prompt6-checkout-e2e.test.mjs'
+      - 'docs/PHASE8_INTERNAL_UAT.md'
+permissions:
+  contents: read
+jobs:
+  gate-and-checkout-fixtures:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase8-internal-uat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - name: Verify 8 internal checkout scenarios and five rollout-gate negative tests
+        run: |
+          mkdir -p phase8-report
+          set -o pipefail
+          node --experimental-strip-types --test tests/prompt6-checkout-e2e.test.mjs tests/phase8-uat-gate.test.mjs | tee phase8-report/fixture-tests.tap
+      - name: Verify local release boundary and staging health using GET only
+        env:
+          PHASE8_VERIFY_STAGING: 'true'
+        run: node tools/phase8-uat-gate.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase8-safety-and-fixture-evidence
+          path: cloudflare/phase8-report/
+          retention-days: 14
+  visual-demo-evidence:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase8-internal-uat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Static color contrast and semantic design tokens
+        run: |
+          python3 scripts/check-contrast.py
+          node cloudflare/tools/check-tokens.mjs
+      - name: Capture screenshots, verify accessibility and safe simulated flows
+        env:
+          UI_REPORT_DIR: phase8-visual/
+        run: node --experimental-strip-types cloudflare/tools/ui-evidence.mjs
+      - name: Execute three browser itinerary fixture journeys
+        run: node cloudflare/tools/ui-interaction-audit.mjs cloudflare/web phase8-journeys/itineraries.json phase8-demo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase8-visual-and-journey-evidence
+          path: |
+            phase8-visual/
+            phase8-journeys/
+          retention-days: 14
