@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {verifiedAvailabilityAmount} from '../src/provider.ts';
+test('strict quote does not invent zero from missing or invalid provider prices',()=>{const e={INTEROP_CONTRACT03_PRICING_ENABLED:'true'};for(const bad of [null,undefined,'',false,'NaN',-1,1.5,Infinity,{},'1e4'])assert.throws(()=>verifiedAvailabilityAmount(e,bad));assert.equal(verifiedAvailabilityAmount(e,0),0);assert.equal(verifiedAvailabilityAmount(e,'12000'),12000);assert.equal(verifiedAvailabilityAmount({},undefined),0)});

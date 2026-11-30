@@ -17,7 +17,7 @@ import type {SelectionView,SelectionProposal} from './contract03-selection.ts';
 
 export type ReadStatus='NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'AWAITING_CONFIRMATION'|'CONFIRMED'|'COMPENSATED'|'PARTIAL'|'BLOCKED';
 export interface PublicItemStatus {
- index:number;provider:string;refundPolicy?:ReturnType<typeof refundPolicyNotice>;lineId?:string;cancellationState?:'none'|'requested'|'done'|'rejected';refundState?:'none'|'pending'|'done';refundAmount?:number;providerPaymentState?:'unpaid'|'expired'|'not_applicable';paymentVerified:boolean;voucher?:{code:string};reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED'|'CANCELLED';
+ index:number;provider:string;excludedFromPayment?:true;refundPolicy?:ReturnType<typeof refundPolicyNotice>;lineId?:string;cancellationState?:'none'|'requested'|'done'|'rejected';refundState?:'none'|'pending'|'done';refundAmount?:number;providerPaymentState?:'unpaid'|'expired'|'not_applicable';paymentVerified:boolean;voucher?:{code:string};reservationState:ReturnType<typeof contractState>['reservationState'];paymentState:ReturnType<typeof contractState>['paymentState'];state:'NOT_STARTED'|'IN_FLIGHT'|'UNKNOWN'|'HELD'|'CONFIRMED'|'RELEASED'|'REJECTED'|'CANCELLED';
 }
 export interface PublicCheckoutStatus {
  orderId:string;selection?:SelectionProposal&{accepted:boolean};correlationId?:string;orderStatus?:'draft'|'awaiting_payment'|'paid'|'partially_fulfilled'|'cancelled'|'pending_confirmation';status:ReadStatus;totalItems:number;items:PublicItemStatus[];
@@ -57,6 +57,7 @@ export function projectCheckout(view:View,cancellations:LineCancellation[]=[],fa
  });
  if(checkout.intent.contractVersion==='0.3.0')for(const item of items)item.refundPolicy=refundPolicyNotice(item.provider);
  const active=activeIndexes(view),effective=items.filter(i=>active.includes(i.index));
+ if(checkout.intent.contractVersion==='0.3.0'&&view.selection?.accepted)for(const item of items)if(view.selection.excluded.includes(item.index))item.excludedFromPayment=true;
  const count=(s:PublicItemStatus['state'])=>effective.filter(i=>i.state===s).length;
  let status:ReadStatus='BLOCKED';
  if(count('UNKNOWN')>0)status='UNKNOWN';
@@ -90,7 +91,7 @@ export function createInteropReadGateway(db:D1Binding){
    const view=await journal.readJournal(orderId,token),intent=view.checkout.intent;
    const snapshot=projectCheckout(view,intent.contractVersion==='0.3.0'?await readLineCancellations(db,orderId,view.checkout.offers.length):[],view.checkout.intent.contractVersion==='0.3.0'?await readFailureRefunds(db,orderId,view.checkout.offers.length):[]);
    const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=view.selection?.accepted?{gross:approvedGross(view),discount:0,payable:approvedGross(view)}:intent.packagePricing??{gross,discount:0,payable:gross+(intent.serviceFee??0)};
-   return {...snapshot,pricing,createdAt:view.checkout.createdAt,items:snapshot.items.map((x,i)=>({...x,amount:view.checkout.offers[i].totalPrice,period:view.checkout.offers[i].period})),log:view.operations.map(o=>({index:o.itemIndex,provider:o.provider,operation:o.operation,state:o.state,at:o.updatedAt}))};
+   return {...snapshot,pricing,createdAt:view.checkout.createdAt,items:snapshot.items.map((x,i)=>({...x,amount:view.checkout.offers[i].totalPrice,...(x.excludedFromPayment?{payableAmount:0}:{}),period:view.checkout.offers[i].period})),log:view.operations.map(o=>({index:o.itemIndex,provider:o.provider,operation:o.operation,state:o.state,at:o.updatedAt}))};
   },
   async lookup(orderId:string,token:string){
    if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^([a-f0-9]{64})$/.test(token))

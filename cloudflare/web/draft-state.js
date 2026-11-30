@@ -12,3 +12,16 @@ async function restorePlan(){
  finally{TripState.restoring=false;if(typeof integratedRender==='function')integratedRender()}
 }
 restorePlan();
+
+/** Reopen the same owner-authorized saved plan, not a copied new order. */
+async function jtOpenReviewedSavedPlan(p,token){
+ const blocked=()=>jtDraftLocked()||TripState.quoting||TripState.legacyPending||state.cart.length>0||planState.activities.some(a=>a.orderId)||jtJournalLocked('plan:'+p.id);
+ if(!p?.id||typeof token!=='string'||!Array.isArray(p.activities)||p.activities.some(a=>a.orderId)||blocked())return false;
+ const snapshot=JSON.stringify(planDraft()),oldId=planState.id;
+ if(!await window.JTUXDialog.confirm('Buka rencana tersimpan ini di Itinerary? Simpan rencana aktif dahulu. Semua layanan di jalur itinerary dianggap wajib; untuk add-on opsional, rakit kembali di package builder. Harga wajib diperiksa ulang.'))return false;
+ if(blocked()||oldId!==planState.id||snapshot!==JSON.stringify(planDraft()))return false;
+ // Persist the same reference before changing the active view; storage errors abort.
+ localStorage.setItem('jt_plan_auth',JSON.stringify({id:p.id,token}));
+ jtApplySavedPlan(p,token);for(const a of p.activities)if(a.sourceItem)window.JTPhase2IncludeScope?.(a.sourceItem.type);
+ $('#planInfo').textContent='Rencana tersimpan · '+p.id;jtTimelineRefresh();page('journey');return true;
+}

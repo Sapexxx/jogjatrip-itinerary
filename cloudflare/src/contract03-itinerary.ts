@@ -8,7 +8,7 @@ import type {PublicItemStatus} from './interop-gateway.ts';
 import type {SelectionView} from './contract03-selection.ts';
 function publicFields(line:PublicItemStatus,orderId:string,excluded:boolean){
  const {state,lineId,reservationState,paymentState,refundState,refundAmount,cancellationState,providerPaymentState,voucher}=line;
- return {orderId,lineId,bookingStatus:excluded?'EXCLUDED':state,reservationState,paymentState,...(refundState?{refundState}:{}),...(refundAmount!==undefined?{refundAmount}:{}),...(cancellationState?{cancellationState}:{}),...(providerPaymentState?{providerPaymentState}:{}),...(state==='CONFIRMED'&&voucher?{voucherCode:voucher.code}:{}),syncError:state==='UNKNOWN'||state==='IN_FLIGHT'?'Status provider belum pasti; jangan memesan ulang.':''};
+ return {orderId,lineId,bookingStatus:excluded?'EXCLUDED':state,reservationState,paymentState,...(excluded?{excludedFromPayment:true,payableAmount:0}:{}),...(refundState?{refundState}:{}),...(refundAmount!==undefined?{refundAmount}:{}),...(cancellationState?{cancellationState}:{}),...(providerPaymentState?{providerPaymentState}:{}),...(state==='CONFIRMED'&&voucher?{voucherCode:voucher.code}:{}),syncError:state==='UNKNOWN'||state==='IN_FLIGHT'?'Status provider belum pasti; jangan memesan ulang.':''};
 }
 export async function projectOwnedPlan(env:WorkerEnv,p:any){
  if(!p.orderLock||!/^I5_[a-f0-9]{64}$/.test(p.orderLock))return null;

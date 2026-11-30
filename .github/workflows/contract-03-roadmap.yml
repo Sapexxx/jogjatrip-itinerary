@@ -1,7 +1,7 @@
 name: Contract 0.3 staged roadmap validation
 on:
   pull_request:
-    branches: [feat/contract-03-cancel-proof, feat/contract-03-single-service, feat/contract-03-transaction-log, feat/contract-03-monitor]
+    branches: [feat/contract-03-cancel-proof, feat/contract-03-single-service, feat/contract-03-transaction-log, feat/contract-03-monitor, feat/contract-03-rollout, feat/contract-03-final-internal-audit, feat/contract-03-integration-candidate]
 permissions:
   contents: read
 jobs:

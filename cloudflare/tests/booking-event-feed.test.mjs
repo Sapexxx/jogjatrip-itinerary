@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {Miniflare,convertV4MiniflareOptions} from 'miniflare';import worker from '../src/index.ts';import {cleanEventPage,syncProviderEvents,syncBookingEvents,eventMonitor,planEventFingerprint,planEventHint} from '../src/booking-event-feed.ts';import {createPlan} from '../src/plans.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {Miniflare,convertV4MiniflareOptions} from 'miniflare';import worker from '../src/index.ts';import {cleanEventPage,syncProviderEvents,syncBookingEvents,eventMonitor,planEventFingerprint,planEventHint} from '../src/booking-event-feed.ts';import {createPlan,reviewSavedPlan} from '../src/plans.ts';
 const key=k=>'fixture-event-'+k+'-123456789012345678901234567890';
 const event=(k,seq,over={})=>({schemaVersion:'1',eventId:k+':'+seq,sequence:seq,provider:k,type:'booking.created',resourceId:k==='wisata'?'101':'ROOM-01',quantity:1,visitDate:'2026-12-12',status:'reserved',occurredAt:'2026-11-29T08:00:00.000Z',...over});
 const page=(events,after=0,hasMore=false)=>({events,nextCursor:events.at(-1)?.sequence??after,hasMore});
@@ -120,4 +120,19 @@ test('independent saved package owner hint changes without changing existing iti
  assert.equal((await DB.prepare('SELECT COUNT(*) n FROM jt_orders').first()).n,0);
  const ui=readFileSync(new URL('../web/saved-packages.js',import.meta.url),'utf8');
  assert.match(ui,/jt_saved_package_refs_v1/);assert.match(ui,/X-Plan-Token/);assert.doesNotMatch(ui,/jt_plan_auth|\/confirm|\/cancel|\/holds/);
+});
+
+test('saved package review requires owner, refuses locked plan, never writes quote or order',async t=>{
+ const {env,DB}=await fixture(t);
+ const draft={title:'Paket review',startDate:'2026-12-12',endDate:'2026-12-12',activities:[{type:'wisata',title:'Tiket',date:'2026-12-12',startTime:'09:00',endTime:'10:00',sourceItem:{type:'wisata',destinationId:101,visitDate:'2026-12-12',quantity:1,tier:'base'}}]};
+ const a=await createPlan(env,draft),id=a.itinerary.id;
+ const req=token=>new Request('https://fixture.invalid/api/itineraries/'+id+'/saved-review',{method:'POST',headers:{'X-Plan-Token':token}});
+ let calls=0;const price=async(_,plan)=>{calls++;return {itineraryId:plan.id,available:true,items:[{activityId:plan.activities[0].id,title:'Tiket',type:'wisata',available:true,amount:12000}],total:12000}};
+ await assert.rejects(reviewSavedPlan(env,id,req('wrong'),price));assert.equal(calls,0);
+ const r=await reviewSavedPlan(env,id,req(a.accessToken),price);assert.equal(r.quote.total,12000);assert.equal(r.itinerary.id,id);assert.equal(r.itinerary.secretHash,undefined);assert.equal(r.itinerary.orderLock,undefined);
+ assert.equal((await DB.prepare('SELECT COUNT(*) n FROM jt_plans').first()).n,1);assert.equal((await DB.prepare('SELECT COUNT(*) n FROM jt_orders').first()).n,0);
+ await DB.prepare('UPDATE jt_plans SET order_lock=? WHERE id=?').bind('fixture-lock',id).run();
+ await assert.rejects(reviewSavedPlan(env,id,req(a.accessToken),price));assert.equal(calls,1);
+ assert.equal((await worker.fetch(req(a.accessToken),{...env,BOOKING_EVENT_ENABLED:'false'})).status,404);
+ assert.equal((await worker.fetch(req('wrong'),env)).status,403);
 });
