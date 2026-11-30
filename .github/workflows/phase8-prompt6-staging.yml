@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-ui-only-staging:
-    if: github.event.label.name == 'phase8-prompt6-staging-approved' && github.event.sender.login == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase8-prompt6-ux-alignment' && github.event.pull_request.base.ref == 'feat/contract-03-rollout'
+    if: github.event.label.name == 'staging-smoke-approved' && github.event.sender.login == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase8-prompt6-ux-alignment' && github.event.pull_request.base.ref == 'feat/contract-03-rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
