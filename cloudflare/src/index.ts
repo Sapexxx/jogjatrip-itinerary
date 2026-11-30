@@ -1,5 +1,6 @@
 import type { WorkerEnv } from './types.ts';
 import {handleLog,purgeInteropLog} from './interop-log.ts';
+import {handleInteropMonitor} from './interop-monitor.ts';
 import {PriceApprovalError} from './contract03-pricing.ts';
 import {checkoutItinerary} from './contract03-itinerary.ts';
 import {createInteropJournal} from './interop-journal.ts';
@@ -24,6 +25,7 @@ function parts(path: string){return path.split('/').filter(Boolean)}
 async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB)fail(503,'Binding Cloudflare D1 belum dikonfigurasi');let u=new URL(req.url),p=parts(u.pathname),method=req.method;
  if(p[0]!=='api')return env.ASSETS.fetch(req);
  if(u.pathname==='/api/v1/interop/log')return handleLog(env,req);
+ if(u.pathname==='/api/v1/interop/monitor')return handleInteropMonitor(env,req);
  if(p[1]==='phase4'&&p[2]==='demo-orders'&&(p.length===3||p.length===4))return handlePhase4Demo(req,env,p[3]);
  // Candidate event feed: separate opt-in and operator authentication.
  if(p.length===4&&p[1]==='interop'&&p[2]==='events'&&(p[3]==='monitor'||p[3]==='sync')){
