@@ -57,13 +57,30 @@ function renderPackages(){const cards=pkgEl('packageCards');if(pkgState.loading)
  cards.innerHTML=pkgState.templates.map((p,i)=>{const url=providerPhoto(p);return `<article class="tile"><div class="tile-visual hotel">${url?`<img src="${escapeHTML(url)}" alt="Foto ${escapeHTML(p.name)}" loading="lazy" width="480" height="320" decoding="async">`:'<span class="media-fallback"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#spark"></use></svg></span>'}</div><div class="tile-body"><span class="section-tag">${escapeHTML(p.region)} · ${p.nights} MALAM</span><h3>${escapeHTML(p.name)}</h3><p>${escapeHTML(p.description)}</p><p class="pkg-provider">${escapeHTML(providerNames(p))}</p><div class="tile-row"><strong>${p.bundleDiscount.type==='percent'?p.bundleDiscount.value+'%':money(p.bundleDiscount.value)} <small>diskon paket*</small></strong><button data-pkg="${i}">Lihat paket <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/icons.svg#arrow"></use></svg></button></div></div></article>`}).join('');cards.querySelectorAll('[data-pkg]').forEach(b=>b.onclick=()=>{const p=pkgState.templates[Number(b.dataset.pkg)];if(p)page('packages',null,p.id)});window.JTPhase3Facets?.refresh()}
 function openPackage(p,{scroll=true}={}){pkgInvalidateQuote();jtHotelSwap=null;pkgEl('jtPackageResetSwap').hidden=true;pkgEl('jtPackageSwapNotice').textContent='Hotel asli dalam template.';pkgState.selected=p;pkgEl('packageWorkspace').hidden=false;pkgEl('packageHeading').textContent=p.name;pkgEl('packageExplanation').textContent=providerNames(p)+' · Harga aktual hanya tersedia setelah pemeriksaan API.';pkgEl('jtPackagePrefSummary').textContent=jtFormatDate(tripDate())+' · '+guests()+' wisatawan';pkgEl('packageAddOns').innerHTML=p.addOns.length?p.addOns.map(a=>`<label class="pkg-addon"><input type="checkbox" data-addon="${escapeHTML(a.id)}"><span><strong>${escapeHTML(a.name)}</strong><small>${a.kind==='native'?'Fitur internal Itinerary Jogja':a.kind==='upgrade'?'Upgrade via quote provider':'Layanan tambahan via API provider'} · ${a.priceSource==='provider_live'?'Harga dicek langsung':a.priceSource==='provider_live_simulated'?'Estimasi simulasi JogjaTrans':money(a.fixedIdr||0)}</small></span></label>`).join(''):'<p>Tidak ada tambahan untuk paket ini.</p>';
  pkgEl('packageSchedule').replaceChildren();renderPackageSchedule();pkgInvalidateQuote('Periksa harga terbaru dan stok dari provider.');if(scroll){pkgEl('packageHeading').focus({preventScroll:true});pkgEl('packageWorkspace').scrollIntoView({block:'start'})}}
+function readableQuoteName(item){
+ const kind=item?.type;
+ if(kind==='hotel'){
+  const hotel=state.hotels?.find(x=>String(x.hotelId||x.id)===String(item.hotelId));
+  const room=state.rooms?.find(x=>String(x.hotelId||x.hotel_id)===String(item.hotelId)&&String(x.roomId||x.id)===String(item.roomId));
+  return [hotel?.name||hotel?.hotelName||'Penginapan pilihan',room?.roomType||room?.name].filter(Boolean).join(' · ');
+ }
+ if(kind==='wisata'){
+  const place=state.destinations?.find(x=>String(x.id)===String(item.destinationId));
+  return place?.name||'Tiket wisata pilihan';
+ }
+ if(kind==='transport'){
+  const vehicle=state.vehicles?.find(x=>String(x.id||x.vehicleId)===String(item.vehicleId));
+  return vehicle?.name||'Kendaraan pilihan';
+ }
+ return 'Layanan pilihan';
+}
 function quoteDisplay(q){
  const strict=window.JTContract03PricingEnabled===true;
  const names={hotel:'Penginapan',transport:'Kendaraan',wisata:'Tiket wisata'};
  const lines=q.items.map(x=>{
   const label=escapeHTML(names[x.item.type]||'Layanan');
   const note=x.available?'':' · Belum dapat dikonfirmasi. Coba lagi atau ganti pilihan.';
-  return `<div class="price-row"><div><strong>${escapeHTML(x.componentId)}</strong>${x.addOnId?`<small> · Pilihan tambahan ${escapeHTML(x.addOnId)}</small>`:''}<br><small>${label}${note}</small></div><span>${x.available?money(x.amount)+' (simulasi)':'—'}</span></div>`;
+  return `<div class="price-row"><div><strong>${escapeHTML(readableQuoteName(x.item))}</strong>${x.addOnId?'<small> · Pilihan tambahan</small>':''}<br><small>${label}${note}</small></div><span>${x.available?money(x.amount)+' (simulasi)':'—'}</span></div>`;
  }).join('');
  // The canonical 0.3 contract has no discount or service fee. Legacy totals remain sourced from the server.
  const legacyDiscount=!strict&&Number.isSafeInteger(q.pricing.bundleDiscount)&&q.pricing.bundleDiscount>0?
