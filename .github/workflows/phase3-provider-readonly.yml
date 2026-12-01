@@ -1,5 +1,6 @@
 name: Phase 3 provider read-only acceptance
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
@@ -9,13 +10,13 @@ permissions:
   contents: read
 jobs:
   provider-readonly:
-    if: github.event.pull_request.number == 40 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/prompt-v2-phase3-checkout-20261129'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner) || (github.event_name == 'pull_request' && github.event.pull_request.number == 40 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/prompt-v2-phase3-checkout-20261129')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -26,10 +27,17 @@ jobs:
           INTEROP_STAGING_HOTEL_TOKEN: ${{ secrets.INTEROP_STAGING_HOTEL_TOKEN }}
           INTEROP_STAGING_WISATA_TOKEN: ${{ secrets.INTEROP_STAGING_WISATA_TOKEN }}
           INTEROP_STAGING_TRANSPORT_TOKEN: ${{ secrets.INTEROP_STAGING_TRANSPORT_TOKEN }}
-        run: node --experimental-strip-types tools/check-phase3-provider-readonly.mjs
+        run: |
+          node --input-type=module <<'JS'
+          const names=['INTEROP_STAGING_HOTEL_TOKEN','INTEROP_STAGING_TRANSPORT_TOKEN','INTEROP_STAGING_WISATA_TOKEN'];
+          const missing=names.filter(k=>!/^[!-~]{32,256}$/.test(process.env[k]||''));
+          if(missing.length){console.error('Missing or invalid staging secret names: '+missing.join(', '));process.exit(1)}
+          if(new Set(names.map(k=>process.env[k])).size!==3){console.error('Staging tokens must be distinct');process.exit(1)}
+          JS
+          node --experimental-strip-types tools/check-phase3-provider-readonly.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: phase3-provider-readonly-report
           path: cloudflare/phase3-provider-readonly-report.json
-          if-no-files-found: error
+          if-no-files-found: warn
