@@ -20,7 +20,7 @@ import {readFailureRefunds} from './contract03-failure-refunds.ts';
 import {prepareSimulatedPackage} from './interop-package-preparation.ts';
 import {createInteropPlanPreparation} from './interop-plan-preparation.ts';
 import {createMaterialSelectionPolicy} from './interop-selection.ts';
-import {readJSON} from './core.ts';
+import {readJSON,sha256} from './core.ts';
 type Fetcher=(url:string,init:RequestInit)=>Promise<Response>;
 type PreparedInput=Parameters<ReturnType<typeof createInteropPlanPreparation>['prepare']>[2];
 const productionOrigin='https://jogjatrip-itinerary.azzahraghania110.workers.dev';
@@ -56,14 +56,35 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
   require(intent.executionScope==='production'&&intent.contractVersion==='0.3.0'&&intent.paymentMode==='simulated'&&intent.consent===true&&Number.isSafeInteger(gross)&&gross>=0&&(intent.serviceFee??0)===0&&(intent.source.kind==='package'||intent.source.kind==='plan')&&(intent.source.kind!=='package'||!!intent.packagePricing&&intent.packagePricing.gross===gross&&intent.packagePricing.discount===0&&intent.packagePricing.payable===gross),'PRODUCTION_INTENT_INVALID');
   return {...auth,record};
  }
+ async function operatorRecord(req:Request,id:string,method:'GET'|'POST'){
+  require(enabled()&&env.INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED==='true','RECOVERY_NOT_AUTHORIZED',403);
+  const u=new URL(req.url),secret=env.PRODUCTION_RECOVERY_OPERATOR_TOKEN;
+  require(u.origin===productionOrigin&&!u.search&&req.method===method&&!req.headers.has('Origin'),'INVALID_OPERATOR_REQUEST',403);
+  const distinct=typeof secret==='string'&&/^[\x21-\x7e]{32,256}$/.test(secret)&&!Object.entries(env).some(([k,v])=>k!=='PRODUCTION_RECOVERY_OPERATOR_TOKEN'&&/TOKEN$/.test(k)&&v===secret);
+  const bearer=req.headers.get('Authorization')||'';
+  require(distinct&&/^Bearer [\x21-\x7e]{32,256}$/.test(bearer),'OPERATOR_AUTH_REQUIRED',403);
+  const [a,b]=await Promise.all([sha256(secret!),sha256(bearer.slice(7))]);let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  require(diff===0,'OPERATOR_AUTH_REQUIRED',403);
+  const token=req.headers.get('X-Interop-Token')||'';
+  require(orderOk(id)&&tokenOk(token),'NOT_FOUND',404);
+  const record=await journal.loadCheckout(id,token);
+  require(record.intent.executionScope==='production'&&record.intent.contractVersion==='0.3.0'&&record.intent.paymentMode==='simulated','NOT_FOUND',404);
+  return {record,token};
+ }
  async function emptyBody(req:Request){const raw=await req.text();require(!raw.trim()||raw.trim()==='{}','INVALID_ACTION_BODY',400)}
  return Object.freeze({
-  /** No customer-provided claim can authorize takeover. Keep this internal until staff auth and quiescence policy are reviewed. */
-  async reconcileForOperator(id:string,token:string,fence:number,verifyQuiescence:(id:string,fence:number)=>Promise<boolean>){
-   require(enabled()&&env.INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED==='true','RECOVERY_NOT_AUTHORIZED',403);
-   require(orderOk(id)&&tokenOk(token)&&Number.isSafeInteger(fence)&&fence>0,'INVALID_RECOVERY_INPUT',400);
-   const record=await journal.loadCheckout(id,token);
-   require(record.intent.executionScope==='production'&&record.intent.contractVersion==='0.3.0'&&record.intent.paymentMode==='simulated','PRODUCTION_INTENT_INVALID');
+  // Separate staff credential plus the checkout owner's token. Read-only, no provider call.
+  async inspectForOperator(req:Request,id:string){
+   const {record}=await operatorRecord(req,id,'GET');
+   const lock=await env.DB.prepare('SELECT fence,expires_ms,purpose FROM jt_order_locks WHERE order_id=?').bind(id).first<{fence:number;expires_ms:number|null;purpose:string|null}>();
+   return Response.json({orderId:id,lock,observations:await readConfirmObservations(env.DB,id,record.offers.length)},{headers:noStore});
+  },
+  /** Keep reconciliation server-internal: operator authentication is necessary, not proof of quiescence. */
+  async reconcileForOperator(req:Request,id:string,fence:number,verifyQuiescence:(id:string,fence:number)=>Promise<boolean>){
+   const {token}=await operatorRecord(req,id,'POST');
+   require(Number.isSafeInteger(fence)&&fence>0,'INVALID_RECOVERY_INPUT',400);
+   const lock=await env.DB.prepare('SELECT fence,expires_ms FROM jt_order_locks WHERE order_id=?').bind(id).first<{fence:number;expires_ms:number|null}>();
+   require(lock?.fence===fence&&typeof lock.expires_ms==='number'&&lock.expires_ms<=clock(),'RECOVERY_NOT_AVAILABLE',409);
    require(await verifyQuiescence(id,fence)===true,'QUIESCENCE_REQUIRED',409);
    return createHoldSaga(journal,clients(),{now:clock,authorizeRecovery:order=>enabled()&&order===id}).reconcile(id,token,fence,true);
   },
@@ -88,7 +109,7 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
    return Response.json(r,{status:r.created?201:200,headers:noStore});
   },
   async action(req:Request,id:string,action:string){
-   require(['hold','payment','confirm','fail-payment','status'].includes(action),'NOT_FOUND',404);
+   require(['hold','payment','confirm','pay-and-confirm','fail-payment','status'].includes(action),'NOT_FOUND',404);
    const auth=await recordFor(req,id,action==='status');await emptyBody(req);const record=auth.record;
    if(action==='status'){
     const view=await journal.readJournal(record.orderId,auth.token);
@@ -106,6 +127,16 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
     require(caps.every(c=>c.contract==='0.3.0'&&c.holds&&c.durableStorage&&c.holdTtlMinutes===15&&c.paymentSupported===true&&c.paymentMode==='simulated'),'PROVIDER_CONTRACT03_NOT_READY');
    }
    const bridge=createSimulatedCheckoutBridge(env.DB,peers,{enabled:true,authorize:order=>enabled()&&order===record.orderId,auditEnabled:env.INTEROP_LOG_ENABLED==='true',now:clock});
+   // One explicit payment action: amount remains server-owned. Existing paid or
+   // uncertain states must be inspected, never charged or confirmed blindly.
+   if(action==='pay-and-confirm'){
+    const view=await journal.readJournal(record.orderId,auth.token);
+    const row=await env.DB.prepare('SELECT state FROM jt_simulated_payments WHERE order_id=?').bind(record.orderId).first<{state:string}>();
+    require(!row||row.state==='unpaid','PAYMENT_ALREADY_PROCESSED');
+    require(!view.operations.some(o=>o.operation!=='HOLD'||o.state==='UNKNOWN'||o.state==='IN_FLIGHT'),'PAYMENT_RECONCILIATION_REQUIRED');
+    await bridge.createPayment(record.orderId,auth.token);
+    return Response.json(await bridge.confirm(record.orderId,auth.token),{headers:noStore});
+   }
    const result=await(action==='hold'?bridge.hold(record.orderId,auth.token):action==='payment'?bridge.createPayment(record.orderId,auth.token):action==='confirm'?bridge.confirm(record.orderId,auth.token):bridge.failPayment(record.orderId,auth.token));
    return Response.json(result,{headers:noStore});
   },

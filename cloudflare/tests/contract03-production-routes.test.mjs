@@ -8,7 +8,8 @@ test('production HTTP routes fail closed before any database access, even with f
  let calls=0;const DB={prepare(){calls++;throw Error('DB access forbidden')}};
  const env={DB,BOOKING_ENABLED:'true',BOOKING_EVENT_SCOPE:'production',PRODUCTION_RELEASE_APPROVED:'true',INTEROP_HOLDS:'true',INTEROP_PREPARE_ENABLED:'true',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true',INTEROP_CONTRACT03_CHECKOUT_ENABLED:'true',INTEROP_CONTRACT03_PRICING_ENABLED:'true'};
  assert.equal(productionCheckoutAvailable(env,origin),false);
- for(const path of ['packages/custom/prepare','itineraries/PL-fixture/prepare',...['hold','payment','confirm','fail-payment','status','cancel-line','accept-selection'].map(x=>'checkouts/recover/'+x)]){const r=await worker.fetch(new Request(origin+'/api/interop/production/'+path,{method:'POST',headers:{Origin:origin},body:'{}'}),env);assert.equal(r.status,503,path)}
+ for(const path of ['packages/custom/prepare','itineraries/PL-fixture/prepare',...['hold','payment','confirm','pay-and-confirm','fail-payment','status','cancel-line','accept-selection'].map(x=>'checkouts/recover/'+x)]){const r=await worker.fetch(new Request(origin+'/api/interop/production/'+path,{method:'POST',headers:{Origin:origin},body:'{}'}),env);assert.equal(r.status,503,path)}
+ const staff=await worker.fetch(new Request(origin+'/api/interop/production/operator/JT-'+'a'.repeat(32)+'/observations'),env);assert.equal(staff.status,503);
  assert.equal(calls,0);
 });
 test('production UI selects explicit routes only when release and health are verified',()=>{

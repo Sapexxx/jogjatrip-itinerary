@@ -231,7 +231,8 @@ test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFI
  * fixture fetcher; the real facade stays disabled even with fully populated flags. */
 const prodOrigin='https://jogjatrip-itinerary.azzahraghania110.workers.dev';
 const prodUrls={hotel:'https://jogjastay-hotel-service.jogjawisata.workers.dev',wisata:'https://jogjawisata-service.vercel.app',transport:'https://jogjatrans-service.jogjawisata.workers.dev'};
-function productionFixtureEnv(f){return {...f.env,BOOKING_ENABLED:'true',BOOKING_EVENT_SCOPE:'production',PRODUCTION_RELEASE_APPROVED:'true',INTEROP_STAGING_APPROVED:'false',INTEROP_SIMULATION_EXECUTION_ENABLED:'false',INTEROP_SIMULATION_CUSTOMER_ENABLED:'false',PHASE4_DEMO_ENABLED:'false',INTEROP_CONTRACT03_PRICING_ENABLED:'true',INTEROP_CONTRACT03_CHECKOUT_ENABLED:'true',INTEROP_LOG_ENABLED:'true',BOOKING_EVENT_ENABLED:'true',INTEROP_MONITOR_ENABLED:'true',SINGLE_SERVICE_BUILDER_ENABLED:'true',HOTEL_API_URL:prodUrls.hotel,WISATA_API_URL:prodUrls.wisata,TRANSPORT_API_URL:prodUrls.transport,WISATA_NEW_PARTNER_TOKEN:tokens.wisata,BOOKING_EVENT_OPERATOR_TOKEN:'1'.repeat(40),BOOKING_EVENT_HOTEL_TOKEN:'2'.repeat(40),BOOKING_EVENT_TRANSPORT_TOKEN:'3'.repeat(40),BOOKING_EVENT_WISATA_TOKEN:'4'.repeat(40),INTEROP_LOG_READ_TOKEN:'5'.repeat(40),INTEROP_LOG_HOTEL_TOKEN:'6'.repeat(40),INTEROP_LOG_TRANSPORT_TOKEN:'7'.repeat(40),INTEROP_LOG_WISATA_TOKEN:'8'.repeat(40)}}
+const recoveryOperator='recovery-fixture-secret-'.padEnd(40,'r');
+function productionFixtureEnv(f){return {...f.env,PRODUCTION_RECOVERY_OPERATOR_TOKEN:recoveryOperator,BOOKING_ENABLED:'true',BOOKING_EVENT_SCOPE:'production',PRODUCTION_RELEASE_APPROVED:'true',INTEROP_STAGING_APPROVED:'false',INTEROP_SIMULATION_EXECUTION_ENABLED:'false',INTEROP_SIMULATION_CUSTOMER_ENABLED:'false',PHASE4_DEMO_ENABLED:'false',INTEROP_CONTRACT03_PRICING_ENABLED:'true',INTEROP_CONTRACT03_CHECKOUT_ENABLED:'true',INTEROP_LOG_ENABLED:'true',BOOKING_EVENT_ENABLED:'true',INTEROP_MONITOR_ENABLED:'true',SINGLE_SERVICE_BUILDER_ENABLED:'true',HOTEL_API_URL:prodUrls.hotel,WISATA_API_URL:prodUrls.wisata,TRANSPORT_API_URL:prodUrls.transport,WISATA_NEW_PARTNER_TOKEN:tokens.wisata,BOOKING_EVENT_OPERATOR_TOKEN:'1'.repeat(40),BOOKING_EVENT_HOTEL_TOKEN:'2'.repeat(40),BOOKING_EVENT_TRANSPORT_TOKEN:'3'.repeat(40),BOOKING_EVENT_WISATA_TOKEN:'4'.repeat(40),INTEROP_LOG_READ_TOKEN:'5'.repeat(40),INTEROP_LOG_HOTEL_TOKEN:'6'.repeat(40),INTEROP_LOG_TRANSPORT_TOKEN:'7'.repeat(40),INTEROP_LOG_WISATA_TOKEN:'8'.repeat(40)}}
 function productionRequest(f,action,opts={}){return new Request(prodOrigin+'/api/internal-fixture/'+action,{method:'POST',headers:{Origin:prodOrigin,'X-Checkout-Key':f.key,'X-Interop-Token':f.secret,...opts.headers},body:opts.body??'{}'})}
 function productionFixtureTransport(f,contract='0.3.0'){return async(url,init)=>{const u=new URL(url),kind=kinds.find(k=>u.origin===prodUrls[k]);assert.ok(kind,'unexpected provider origin');const translated=new URL(u.pathname+u.search,urls[kind]);const r=await f.fetcher(translated.toString(),init);if(u.pathname.endsWith('/capabilities')&&r.ok){const data=await r.json();return Response.json({...data,contract})}return r}}
 test('production executor facade remains fail-closed with all configured flags and no provider calls',async t=>{
@@ -300,8 +301,36 @@ test('production recovery observes lost CONFIRM without replay; trusted operator
  clock=lock.expires_ms+2000;
  assert.equal((await x.observe()).confirmedEvidence,1);
  const view=await run('status');assert.equal(view.status,'UNKNOWN');assert.equal(view.observations[0].state,'CONFIRMED_EVIDENCE');
- await assert.rejects(x.reconcileForOperator(f.id,f.secret,lock.fence,async()=>false),e=>e.code==='QUIESCENCE_REQUIRED');
+ await assert.rejects(x.reconcileForOperator(operatorRequest(f,'POST'),f.id,lock.fence,async()=>false),e=>e.code==='QUIESCENCE_REQUIRED');
  await assert.rejects(run('confirm'));
- const recovery=await x.reconcileForOperator(f.id,f.secret,lock.fence,async()=>true);assert.equal(recovery.status,'PARTIAL');
+ const recovery=await x.reconcileForOperator(operatorRequest(f,'POST'),f.id,lock.fence,async()=>true);assert.equal(recovery.status,'PARTIAL');
  assert.equal(f.sent('CONFIRM').length,1);assert.equal(f.sent('RELEASE').length,0);assert.equal((await f.ledger()).amount,30000);
+});
+
+function operatorRequest(f,method='GET',overrides={}){
+ return new Request(prodOrigin+'/api/interop/production/operator/'+f.id+'/observations',{method,headers:{Authorization:'Bearer '+recoveryOperator,'X-Interop-Token':f.secret,...overrides}});
+}
+test('production recovery staff credential is isolated; observation is owner-scoped read-only',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});
+ const env={...productionFixtureEnv(f),INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED:'true'};
+ let calls=0;const forbidden=async()=>{calls++;throw Error('network forbidden')};
+ const x=createProductionExecutorCandidate(env,forbidden,()=>true);
+ await assert.rejects(x.inspectForOperator(operatorRequest(f,'GET',{Authorization:'Bearer '+tokens.hotel}),f.id),e=>e.code==='OPERATOR_AUTH_REQUIRED');
+ await assert.rejects(x.inspectForOperator(operatorRequest(f,'GET',{Origin:prodOrigin}),f.id),e=>e.code==='INVALID_OPERATOR_REQUEST');
+ await assert.rejects(x.inspectForOperator(operatorRequest(f,'GET',{'X-Interop-Token':'b'.repeat(64)}),f.id));
+ await assert.rejects(createProductionExecutorCandidate({...env,PRODUCTION_RECOVERY_OPERATOR_TOKEN:tokens.hotel},forbidden,()=>true).inspectForOperator(operatorRequest(f,'GET',{Authorization:'Bearer '+tokens.hotel}),f.id),e=>e.code==='OPERATOR_AUTH_REQUIRED');
+ const v=await(await x.inspectForOperator(operatorRequest(f),f.id)).json();
+ assert.deepEqual(Object.keys(v).sort(),['lock','observations','orderId']);assert.equal(v.orderId,f.id);assert.equal(calls,0);assert.equal(f.trace.length,0);
+ await assert.rejects(x.reconcileForOperator(operatorRequest(f,'POST'),f.id,1,async()=>{throw Error('must not verify missing fence')}),e=>e.code==='RECOVERY_NOT_AVAILABLE');
+});
+test('production one-click payment uses immutable total and never repeats a paid action',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f),()=>true);
+ const run=async a=>(await(await x.action(productionRequest(f,a),f.id,a)).json());
+ await assert.rejects(run('pay-and-confirm'));assert.equal(await f.ledger(),null);
+ await run('hold');assert.equal((await run('pay-and-confirm')).status,'CONFIRMED');
+ assert.equal((await f.ledger()).amount,30000);assert.equal((await f.ledger()).state,'paid');
+ await assert.rejects(run('pay-and-confirm'),e=>e.code==='PAYMENT_ALREADY_PROCESSED');
+ assert.equal(f.sent('CONFIRM').length,3);assert.equal(f.sent('HOLD').length,3);
+ const status=await run('status');assert.ok(status.items.every(i=>i.paymentVerified&&i.voucher?.code));
 });

@@ -45,8 +45,9 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  // Production customer routes are independently scoped. Never dispatch into staging or legacy.
  if(p[1]==='interop'&&p[2]==='production'){
   if(!productionCheckoutAvailable(env,u.origin))fail(503,'Pemesanan produksi belum diotorisasi');
-  if(method!=='POST')fail(404,'Endpoint tidak tersedia');
   const executor=createProductionCheckoutExecutor(env);
+  if(p.length===6&&p[3]==='operator'&&p[5]==='observations'&&method==='GET')return executor.inspectForOperator(req,p[4]);
+  if(method!=='POST')fail(404,'Endpoint tidak tersedia');
   if(p.length===6&&p[3]==='packages'&&p[5]==='prepare')return executor.preparePackage(req,p[4]);
   if(p.length===6&&p[3]==='itineraries'&&p[5]==='prepare')return executor.preparePlan(req,p[4]);
   if(p.length===6&&p[3]==='checkouts'){
