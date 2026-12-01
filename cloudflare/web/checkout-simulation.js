@@ -87,7 +87,7 @@
   const rows=el('jtStageItems');rows.replaceChildren();if(data.status==='PARTIAL'){const warning=doc.createElement('p');warning.className='jt-stage-partial';warning.setAttribute('role','status');warning.textContent='Sebagian layanan belum terkonfirmasi. Periksa status reservasi dan pembayaran setiap produk. Pengembalian dana hanya ditampilkan jika telah terverifikasi.';rows.append(warning)}const detail=doc.createElement('button');detail.type='button';detail.className='btn-secondary';detail.textContent='Lihat status pesanan';detail.onclick=()=>root.JTPhase4Orders?.openJournal(data.orderId,el('jtStageToken').value.trim());rows.append(detail);
   if(root.JTContract03CheckoutEnabled===true&&data.correlationId){
    const button=doc.createElement('button'),output=doc.createElement('div');button.type='button';button.className='btn-secondary';button.textContent='Lihat itinerary pesanan terkini';
-   button.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||snapshot?.orderId!==data.orderId)return;
+   button.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||!enabled||scopeLocked()||snapshot?.orderId!==data.orderId)return;
     button.disabled=true;
     try{const r=await root.fetch('/api/interop/checkouts/'+data.orderId+'/itinerary',{headers:{'X-Interop-Token':cred.token},cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
      if(!r.ok)throw Error('unavailable');const d=await r.json();if(d.orderId!==data.orderId||!Array.isArray(d.activities))throw Error('invalid');
@@ -104,7 +104,7 @@
     const button=doc.createElement('button');button.type='button';button.className='btn-secondary';button.textContent=item.cancellationState==='requested'?'Periksa pembatalan layanan':'Batalkan layanan ini';
     button.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||!current()||snapshot?.orderId!==data.orderId)return;
      if(item.cancellationState!=='requested'&&!await root.JTUXDialog.confirm('Batalkan '+item.provider+' '+item.lineId+'? '+(item.refundPolicy?.text||'Refund mengikuti kebijakan provider dan belum terverifikasi.')+' Layanan lain tidak dibatalkan.'))return;
-     if(at!==generation||busy||snapshot?.orderId!==data.orderId)return;
+     if(at!==generation||busy||!enabled||scopeLocked()||snapshot?.orderId!==data.orderId)return;
      busy=true;button.disabled=true;refresh();try{await call('/api/interop/checkouts/'+data.orderId+'/cancel-line',cred,{index:item.index,consent:true});await read(cred,at)}catch(e){if(at===generation)el('jtStageResult').textContent=(e?.message==='CANCEL_UNSUPPORTED'?'Provider tidak mendukung pembatalan melalui API. Hubungi penyedia menggunakan referensi layanan; tidak ada refund otomatis.':'Pembatalan belum terverifikasi. Periksa status; jangan membuat pesanan baru.')}finally{busy=false;button.disabled=false;refresh()}
     };proof.append(button);
    }
@@ -114,7 +114,7 @@
    const b=doc.createElement('button');b.type='button';b.className='btn-secondary';b.textContent='Lanjut tanpa layanan tersebut';
    b.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||snapshot?.orderId!==data.orderId)return;
     if(!await root.JTUXDialog.confirm('Lanjutkan tanpa '+data.selection.excluded.length+' layanan dengan total '+money(data.selection.payable)+'?'))return;
-    if(at!==generation||busy||snapshot?.orderId!==data.orderId)return;
+    if(at!==generation||busy||!enabled||scopeLocked()||snapshot?.orderId!==data.orderId)return;
     busy=true;refresh();try{await call('/api/interop/checkouts/'+data.orderId+'/accept-selection',cred,{excluded:data.selection.excluded,payable:data.selection.payable,consent:true});await read(cred,at)}catch{if(at===generation)el('jtStageResult').textContent='Persetujuan belum terverifikasi. Periksa status server.'}finally{busy=false;refresh()}
    };rows.append(b);
   }
@@ -122,7 +122,7 @@
    const b=doc.createElement('button');b.type='button';b.className='btn-secondary';b.textContent='Batalkan pembayaran dan lepaskan stok';
    b.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||snapshot?.orderId!==data.orderId)return;
     if(!await root.JTUXDialog.confirm('Batalkan pembayaran yang belum dibayar dan lepaskan semua stok tertahan?'))return;
-    if(at!==generation||busy||snapshot?.orderId!==data.orderId)return;
+    if(at!==generation||busy||!enabled||scopeLocked()||snapshot?.orderId!==data.orderId)return;
     busy=true;refresh();try{const result=await call('/api/interop/checkouts/'+data.orderId+'/customer-simulation/fail-payment',cred);if(result.status==='UNKNOWN')setUnknown(cred.key);await read(cred,at)}catch{if(at===generation){setUnknown(cred.key);el('jtStageResult').textContent='Pelepasan stok belum terverifikasi; periksa status.'}}finally{busy=false;refresh()}
    };rows.append(b);
   }
@@ -160,7 +160,7 @@
   if(!enabled||!cred||busy||!c||!id||!checkoutActions(snapshot,scopeLocked()||uncertain||root.localStorage.getItem(uncertainSlot(cred.key))==='1',Date.now(),c.valid,production)[action])return;
   const mode=production;
   if(action==='confirm'&&!await root.JTUXDialog.confirm('Bayar '+money(snapshot.pricing.payable)+' dalam simulasi? Tidak ada uang nyata.'))return;
-  if(at!==generation||busy||!enabled||production!==mode||scopeLocked()||!current()||snapshot?.orderId!==id||!checkoutActions(snapshot,false,Date.now(),current().valid,production)[action])return;
+  if(at!==generation||busy||!enabled||production!==mode||scopeLocked()||!current()||snapshot?.orderId!==id||credentials()?.key!==cred.key||credentials()?.token!==cred.token||!checkoutActions(snapshot,false,Date.now(),current().valid,production)[action])return;
   // Persist uncertainty before network I/O, including page reload or a lost response.
   busy=true;if(mode)setUnknown(cred.key);refresh();
   try{const data=await call('/api/interop/checkouts/'+id+'/customer-simulation/'+(mode&&action==='confirm'?'pay-and-confirm':action),cred);if(action!=='payment'&&!['AWAITING_CONFIRMATION','CONFIRMED'].includes(data.status)&&data.reason!=='ADDON_CONSENT_REQUIRED'){setUnknown(cred.key)}await read(cred,at)}

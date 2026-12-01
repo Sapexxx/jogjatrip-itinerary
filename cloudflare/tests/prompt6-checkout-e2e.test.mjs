@@ -334,3 +334,52 @@ test('production one-click payment uses immutable total and never repeats a paid
  assert.equal(f.sent('CONFIRM').length,3);assert.equal(f.sent('HOLD').length,3);
  const status=await run('status');assert.ok(status.items.every(i=>i.paymentVerified&&i.voucher?.code));
 });
+
+test('production browser VM with actual local D1 executor: one payment action, lost HTTP response, status-only recovery',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f),()=>true);
+ const nodes=new Map();
+ class Node{
+  constructor(id=''){this.id=id;this.value='';this.textContent='';this.hidden=false;this.disabled=false;this.checked=false;this.children=[];this._html='';}
+  set innerHTML(value){this._html=value;for(const match of value.matchAll(/id="([^"]+)"/g))get(match[1]);}
+  get innerHTML(){return this._html}
+  append(...children){this.children.push(...children)}
+  replaceChildren(...children){this.children=children}
+  addEventListener(){}
+  setAttribute(){}
+  querySelector(selector){return get('selector-'+selector)}
+  closest(selector){return get('label-'+this.id)}
+  select(){}
+ }
+ function get(id){if(!nodes.has(id))nodes.set(id,new Node(id));return nodes.get(id)}
+ const store=new Map(),storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
+ const context={mode:'package',id:'custom',valid:true,quote:{available:true,items:f.items.map(item=>({item,amount:10000})),pricing:{total:30000,bundleDiscount:0}}};
+ storage.setItem('jt_phase3_package_pending_v1',JSON.stringify({id:'custom',key:f.key,orderId:f.id,state:'PREPARED',executionScope:'production'}));
+ let lost=true,latest=null;const paths=[];
+ const fetcher=async(path,opts)=>{
+  assert.match(path,/^\/api\/interop\/production\/checkouts\/(?:recover|JT-[a-f0-9]{32})\/(?:status|hold|pay-and-confirm)$/);
+  assert.equal(opts.method,'POST');assert.equal(opts.headers['X-Interop-Token'],f.secret);assert.equal(opts.headers['X-Checkout-Key'],f.key);
+  assert.equal(Object.hasOwn(opts.headers,'X-Simulation-Approval'),false);
+  const [,id,action]=path.match(/\/checkouts\/([^/]+)\/([^/]+)$/);paths.push(action);
+  if(action!=='status')assert.equal(storage.getItem('jt_phase3_stage_uncertain_'+f.key),'1','browser locks before mutating network call');
+  const res=await x.action(new Request(prodOrigin+path,{method:'POST',headers:{Origin:prodOrigin,...opts.headers},body:opts.body}),id,action);
+  if(action==='pay-and-confirm'&&lost){lost=false;throw Error('browser response deliberately lost after successful execution')}
+  return res;
+ };
+ const window={document:{getElementById:get,createElement:tag=>new Node(tag)},localStorage:storage,fetch:fetcher,crypto:globalThis.crypto,navigator:{clipboard:{writeText:async()=>{}}},setInterval(){},JTContract03CheckoutEnabled:true,JTContract03PricingEnabled:true,JTUXDialog:{confirm:async()=>true},JTPhase3Checkout:{simulationContext:()=>context,showVerifiedHold:v=>{latest=v}}};
+ vm.runInNewContext(readFileSync(new URL('../web/order-status.js',import.meta.url),'utf8'),{window});
+ vm.runInNewContext(readFileSync(new URL('../web/checkout-simulation.js',import.meta.url),'utf8'),{window,Date,Response,JSON,money:n=>String(n)});
+ window.JTPhase3SimulationUI.open(context);window.JTPhase3SimulationUI.setEnabled(true,true);
+ get('jtStageToken').value=f.secret;window.JTPhase3SimulationUI.setEnabled(true,true);
+ await get('jtStageStatus').onclick();assert.equal(get('jtStageHold').hidden,false);
+ await get('jtStageHold').onclick();assert.equal(latest.status,'AWAITING_CONFIRMATION');
+ assert.equal(get('jtStagePayment').hidden,true);assert.equal(get('jtStagePay').hidden,false);
+ await get('jtStagePay').onclick();assert.equal((await f.ledger()).state,'paid');assert.equal((await f.ledger()).amount,30000);
+ assert.equal(storage.getItem('jt_phase3_stage_uncertain_'+f.key),'1');assert.equal(get('jtStagePay').hidden,true);
+ await get('jtStagePay').onclick();assert.equal(paths.filter(x=>x==='pay-and-confirm').length,1);
+ await get('jtStageStatus').onclick();assert.equal(latest.status,'CONFIRMED');assert.equal(latest.paymentVerified,true);
+ assert.equal(storage.getItem('jt_phase3_stage_uncertain_'+f.key),null);assert.equal(get('jtStagePay').hidden,true);
+ const vouchers=get('jtStageItems').children.flatMap(row=>row.children||[]).filter(x=>x.textContent.startsWith('Voucher dari'));
+ assert.equal(vouchers.length,3);assert.equal(f.sent('CONFIRM').length,3);assert.equal(f.sent('HOLD').length,3);
+ assert.equal([...store.values()].some(s=>s.includes(f.secret)),false);
+});
