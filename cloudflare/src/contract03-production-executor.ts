@@ -1,4 +1,4 @@
-/** Internal production executor candidate. Not registered as a public Worker route.
+/** Internal production executor candidate. Public routing uses only the fail-closed facade.
  * Never authorize live execution from configuration or a browser-supplied approval.
  * The release facade below remains closed while productionReleaseReady is false.
  * An injected transport and release policy allow isolated local regression tests.
@@ -23,6 +23,7 @@ type PreparedInput=Parameters<ReturnType<typeof createInteropPlanPreparation>['p
 const productionOrigin='https://jogjatrip-itinerary.azzahraghania110.workers.dev';
 const origins={hotel:'https://jogjastay-hotel-service.jogjawisata.workers.dev',wisata:'https://jogjawisata-service.vercel.app',transport:'https://jogjatrans-service.jogjawisata.workers.dev'} as const;
 const kinds=Object.keys(origins) as ProviderKind[];
+export function productionCheckoutAvailable(env:WorkerEnv,origin:string){return productionReleaseReady(env,origin)&&productionPrerequisitesConfigured(env,origin)&&env.BOOKING_ENABLED==='true'&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'}
 const noStore={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const keyOk=(v:string)=>/^[A-Za-z0-9_-]{16,100}$/.test(v);
 const tokenOk=(v:string)=>/^[a-f0-9]{64}$/.test(v);
@@ -101,7 +102,7 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
   }
  });
 }
-/** Only facade eligible for future production route wiring; external I6 gate still closed. */
+/** Only facade eligible for production route wiring; external I6 gate still closed. */
 export function createProductionCheckoutExecutor(env:WorkerEnv,fetcher:Fetcher=(url,init)=>fetch(url,init)){
  return createProductionExecutorCandidate(env,fetcher,productionReleaseReady);
 }

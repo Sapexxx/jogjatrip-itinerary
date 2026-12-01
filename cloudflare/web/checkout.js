@@ -59,7 +59,7 @@
   get('jtCheckoutConsent').textContent=providers.length?'Nama, email dan telepon hanya dibagikan kepada '+providers.join(', ')+'.':'Periksa status pesanan dengan kode rahasia.';
   get('jtCheckoutTotal').innerHTML=context.recovery?'Status belum pasti. Perbarui status pesanan; jangan membayar atau memesan ulang.':'<div class="price-row total"><span>Total pembayaran (simulasi)</span><strong>'+money(packageMode?q.pricing.total:q.total)+'</strong></div>';
   holdProof=null;holdStatusUnknown=false;timerNotice='';get('jtCheckoutCountdown').textContent=context.recovery?'Status penahanan perlu diperiksa.':'Belum ditahan';
-  get('jtCheckoutBlock').textContent=packageMode?'Pembayaran simulasi hanya tersedia dalam pengujian yang disetujui. Tidak ada uang nyata yang ditransfer.':context.recovery?'Perbarui status pesanan terlebih dahulu; jangan membuat pesanan atau pembayaran baru.':'Persiapan referensi hanya tersedia jika server mengizinkan. Pembayaran simulasi belum diaktifkan.';
+  get('jtCheckoutBlock').textContent=root.JTProductionCheckoutEnabled===true?'Pembayaran hanya simulasi. Tidak ada uang nyata yang ditransfer.':packageMode?'Pembayaran simulasi hanya tersedia dalam pengujian yang disetujui. Tidak ada uang nyata yang ditransfer.':context.recovery?'Perbarui status pesanan terlebih dahulu; jangan membuat pesanan atau pembayaran baru.':'Persiapan referensi hanya tersedia jika server mengizinkan. Pembayaran simulasi belum diaktifkan.';
   root.JTInteropI5Mounted?.refresh('plan');root.JTPhase3SimulationUI?.open(simulationContext());
  }
  function invalidate(){if(context&&context.mode!=='package'&&!context.recovery){context=null;if(jtActiveRoute.name==='checkout')page('journey')}refreshActions()}

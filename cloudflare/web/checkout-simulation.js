@@ -35,38 +35,41 @@
  anchor.append(panel);
  const pkgSlot='jt_phase3_package_pending_v1';
  const uncertainSlot=key=>'jt_phase3_stage_uncertain_'+key;
- let enabled=false,ctx=null,busy=false,snapshot=null,generation=0,uncertain=false;
+ let enabled=false,production=false,ctx=null,busy=false,snapshot=null,generation=0,uncertain=false;
  const random=bytes=>Array.from(root.crypto.getRandomValues(new Uint8Array(bytes)),b=>b.toString(16).padStart(2,'0')).join('');
  const hash=async value=>Array.from(new Uint8Array(await root.crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
  const marker=()=>{try{const v=JSON.parse(root.localStorage.getItem(pkgSlot)||'null');return v&&keyOk(v.key)&&typeof v.id==='string'?v:null}catch{return null}};
  function prior(){return ctx?.mode==='plan'&&ctx.id?root.JTInteropI5Mounted?.manager.get('plan:'+ctx.id):null}
  function current(){const c=root.JTPhase3Checkout?.simulationContext();return c&&ctx&&c.mode===ctx.mode&&c.id===ctx.id?c:null}
- function credentials(){const key=el('jtStageKey').value,token=el('jtStageToken').value.trim(),approval=el('jtStageApproval').value.trim();return keyOk(key)&&tokenOk(token)&&approval.length>0&&approval.length<=500?{key,token,approval}:null}
+ function credentials(){const key=el('jtStageKey').value,token=el('jtStageToken').value.trim(),approval=el('jtStageApproval').value.trim();return keyOk(key)&&tokenOk(token)&&(production||approval.length>0&&approval.length<=500)?{key,token,approval}:null}
  function setUnknown(key){uncertain=true;snapshot=null;if(keyOk(key))root.localStorage.setItem(uncertainSlot(key),'1');root.JTPhase3Checkout?.showVerifiedHold(null)}
  function eligible(c){const q=c?.quote,multi=root.JTContract03CheckoutEnabled===true,single=multi&&root.JTSingleServiceBuilderEnabled===true&&c?.id==='custom'&&['hotel','transport','wisata'].includes(q?.primaryKind)&&q.items?.[0]?.item?.type===q.primaryKind;return c?.mode==='package'&&c.valid&&q?.available===true&&Array.isArray(q.items)&&q.items.length>=(single?1:2)&&q.items.length<=(multi?9:3)&&q.items.every(x=>['hotel','wisata','transport'].includes(x.item?.type))&&(multi?(single||new Set(q.items.map(x=>x.item.type)).size>=2)&&['hotel','transport'].every(k=>q.items.filter(x=>x.item.type===k).length<=3):new Set(q.items.map(x=>x.item?.type)).size===q.items.length)}
  function refresh(){
   panel.hidden=!enabled||!ctx;
   if(panel.hidden)return;
   const c=current(),p=prior(),m=marker(),cred=credentials(),packageMode=ctx.mode==='package';
+  if(production){panel.setAttribute('aria-label','Pembayaran simulasi');panel.querySelector('h3').textContent='Pembayaran simulasi';panel.querySelector('h3 + p').textContent='Tidak ada pembayaran uang nyata. Periksa total layanan sebelum melanjutkan.';for(const id of ['jtStageHash','jtStageApproval'])el(id).closest('label').hidden=true;}
   if(packageMode&&!ctx.recovery)for(const id of ['ibName','ibEmail','ibPhone'])el(id).disabled=!enabled||!!m||busy;
   const activeKey=el('jtStageKey').value;
-  const locked=uncertain||keyOk(activeKey)&&root.localStorage.getItem(uncertainSlot(activeKey))==='1';
+  const locked=!!(m&&packageMode&&((m.executionScope==='production')!==production))||!!(p&&!packageMode&&((p.executionScope==='production')!==production))||uncertain||keyOk(activeKey)&&root.localStorage.getItem(uncertainSlot(activeKey))==='1';
   el('jtStagePackageConsent').hidden=!packageMode||!!m;
   el('jtStageReference').disabled=busy||packageMode&&!!m&&m.id!==ctx.id||!packageMode&&!p?.orderId;
-  el('jtStageReference').textContent=packageMode&&!m?'Siapkan referensi staging':'Buat sidik jari token untuk operator';
+  el('jtStageReference').textContent=production?(packageMode&&!m?'Siapkan kode pesanan':'Gunakan kode pesanan'):packageMode&&!m?'Siapkan referensi staging':'Buat sidik jari token untuk operator';
   el('jtStageCopy').disabled=!tokenOk(el('jtStageToken').value.trim());
   el('jtStagePrepare').disabled=busy||locked||!cred||!eligible(c)||!el('jtStageConsent').checked||!el('jtStagePrice').checked||!el('jtStageSaved').checked||!!m;
   el('jtStageStatus').disabled=busy||!cred;
   const actions=actionsFor(snapshot,busy||locked||!cred||!c,Date.now(),!!c?.valid);
   for(const [id,allowed] of [['jtStageHold',actions.hold],['jtStagePayment',actions.payment],['jtStagePay',actions.confirm]]){el(id).hidden=!allowed;el(id).disabled=!allowed}
   el('jtStageGuide').textContent=packageMode?(m?(m.id===ctx.id?'Referensi paket tersimpan. Masukkan kode rahasia dan persetujuan untuk memeriksa status.':'Ada paket lain yang belum ditutup. Jangan membuat checkout baru; hubungi operator.'):eligible(c)?'Siapkan referensi, kirim kunci dan sidik jari kepada operator, lalu setujui harga dan data.':(root.JTContract03CheckoutEnabled===true?'Paket ini belum dapat disimulasikan: maksimal sembilan layanan, tiga kamar dan tiga kendaraan; harga harus terbaru.':'Paket ini belum dapat disimulasikan: diperlukan 2–3 layanan dari provider berbeda dan harga terbaru.')):(p?.orderId?'Gunakan referensi itinerary yang sudah disiapkan, lalu minta persetujuan operator.':'Simpan persiapan pesanan dalam mode simulasi di atas terlebih dahulu.');
+  if(production)el('jtStageGuide').textContent=packageMode?(m?'Masukkan kode rahasia yang sudah disimpan untuk memeriksa status.':'Siapkan kode pesanan, lalu setujui data dan total harga.'):(p?.orderId?'Masukkan kode rahasia pesanan, lalu perbarui status.':'Siapkan pesanan melalui formulir di atas.');
   if(locked)el('jtStageGuide').textContent+=' Status belum pasti; hanya pemeriksaan status yang diizinkan. Hubungi operator.';
  }
  function clear(){generation++;ctx=null;snapshot=null;uncertain=false;for(const id of ['jtStageKey','jtStageHash','jtStageToken','jtStageApproval'])el(id).value='';for(const id of ['jtStageConsent','jtStagePrice','jtStageSaved'])el(id).checked=false;el('jtStageResult').textContent='';el('jtStageItems').replaceChildren();panel.hidden=true}
  function open(c){clear();ctx=c;if(c?.mode==='package'){const m=marker();if(m?.id===c.id)el('jtStageKey').value=m.key}else{const p=prior();if(p?.orderId)el('jtStageKey').value=p.key}refresh()}
  async function call(path,cred,body={}){
-  const response=await root.fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',headers:{'Content-Type':'application/json','Accept':'application/json','X-Checkout-Key':cred.key,'X-Interop-Token':cred.token,'X-Simulation-Approval':cred.approval},body:JSON.stringify(body)});
-  if(!response.ok){if(response.status===409&&path.endsWith('/cancel-line')){let d;try{d=await response.json()}catch{}if(d?.error==='CANCEL_UNSUPPORTED')throw Error(d.error);throw Error('STATUS_NOT_VERIFIED')}if(root.JTContract03PricingEnabled===true&&response.status===409&&path.endsWith('/customer-prepare')){let d;try{d=await response.json()}catch{}if(d?.error==='PRICE_APPROVAL_CHANGED'&&Array.isArray(d.changes)){const e=Error(d.error);e.changes=d.changes;throw e}}throw Error('STATUS_NOT_VERIFIED')}
+  if(production){path=path.replace(/^\/api\/interop\/packages\/([^/]+)\/customer-prepare$/,'/api/interop/production/packages/$1/prepare').replace(/^\/api\/interop\/checkouts\/([^/]+)\/customer-simulation\/([^/]+)$/,'/api/interop/production/checkouts/$1/$2').replace(/^\/api\/interop\/checkouts\/([^/]+)\/(cancel-line|accept-selection)$/,'/api/interop/production/checkouts/$1/$2');}
+  const response=await root.fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',headers:{'Content-Type':'application/json','Accept':'application/json','X-Checkout-Key':cred.key,'X-Interop-Token':cred.token,...(production?{}:{'X-Simulation-Approval':cred.approval})},body:JSON.stringify(body)});
+  if(!response.ok){if(response.status===409&&path.endsWith('/cancel-line')){let d;try{d=await response.json()}catch{}if(d?.error==='CANCEL_UNSUPPORTED')throw Error(d.error);throw Error('STATUS_NOT_VERIFIED')}if(root.JTContract03PricingEnabled===true&&response.status===409&&(path.endsWith('/customer-prepare')||production&&path.endsWith('/prepare'))){let d;try{d=await response.json()}catch{}if(d?.error==='PRICE_APPROVAL_CHANGED'&&Array.isArray(d.changes)){const e=Error(d.error);e.changes=d.changes;throw e}}throw Error('STATUS_NOT_VERIFIED')}
   return response.json()
  }
  function show(data){
@@ -137,18 +140,18 @@
   if(customer.name.length<2||customer.name.length>100||!(/^[0-9+ -]{9,20}$/).test(customer.phone)||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/).test(customer.email)||customer.email.length>120){el('jtStageResult').textContent='Lengkapi nama, nomor telepon dan email yang valid.';return}
   const q=c.quote,body={key:cred.key,accessToken:cred.token,consent:true,approvedTotal:q.pricing.total,approvedDiscount:q.pricing.bundleDiscount,approvedItems:q.items.map(x=>x.item),...(root.JTContract03PricingEnabled===true?{approvedPrices:q.items.map(x=>x.amount)}:{}),customer,selection:c.selection};
   // Persist only the non-secret reference BEFORE network I/O; unknown means no retry.
-  root.localStorage.setItem(pkgSlot,JSON.stringify({id:c.id,key:cred.key,state:'IN_FLIGHT'}));busy=true;refresh();
+  root.localStorage.setItem(pkgSlot,JSON.stringify({id:c.id,key:cred.key,state:'IN_FLIGHT',...(production?{executionScope:'production'}:{})}));busy=true;refresh();
   try{
    const data=await call('/api/interop/packages/'+encodeURIComponent(c.id)+'/customer-prepare',cred,body);
    if(!/^JT-[a-f0-9]{32}$/.test(data.orderId)||data.state!=='NOT_STARTED'||data.bookingPerformed!==false)throw Error('STATUS_NOT_VERIFIED');
-   root.localStorage.setItem(pkgSlot,JSON.stringify({id:c.id,key:cred.key,orderId:data.orderId,state:'PREPARED'}));await read(cred,at);
+   root.localStorage.setItem(pkgSlot,JSON.stringify({id:c.id,key:cred.key,orderId:data.orderId,state:'PREPARED',...(production?{executionScope:'production'}:{})}));await read(cred,at);
   }catch(e){if(at===generation){setUnknown(cred.key);el('jtStagePrice').checked=false;el('jtStageResult').textContent=e.message==='PRICE_APPROVAL_CHANGED'?root.JTContract03PriceChangeText?.(e.changes)||'Harga berubah; periksa kembali.':'Persiapan belum pasti. Jangan membuat checkout baru; periksa status server atau hubungi operator.'}else root.localStorage.setItem(uncertainSlot(cred.key),'1')}
   finally{busy=false;refresh()}
  };
  async function execute(action){
   const cred=credentials(),c=current(),at=generation,id=snapshot?.orderId;
   if(!enabled||!cred||busy||!c||!id||!actionsFor(snapshot,uncertain||root.localStorage.getItem(uncertainSlot(cred.key))==='1',Date.now(),c.valid)[action])return;
-  if(action==='confirm'&&!await root.JTUXDialog.confirm('Bayar '+money(snapshot.pricing.payable)+' dalam simulasi staging? Tidak ada uang nyata.'))return;
+  if(action==='confirm'&&!await root.JTUXDialog.confirm('Bayar '+money(snapshot.pricing.payable)+' dalam simulasi? Tidak ada uang nyata.'))return;
   if(at!==generation||busy||!current()||snapshot?.orderId!==id)return;
   busy=true;refresh();
   try{const data=await call('/api/interop/checkouts/'+id+'/customer-simulation/'+action,cred);if(action!=='payment'&&!['AWAITING_CONFIRMATION','CONFIRMED'].includes(data.status)&&data.reason!=='ADDON_CONSENT_REQUIRED'){setUnknown(cred.key)}await read(cred,at)}
@@ -156,6 +159,6 @@
   finally{busy=false;refresh()}
  }
  el('jtStageHold').onclick=()=>execute('hold');el('jtStagePayment').onclick=()=>execute('payment');el('jtStagePay').onclick=()=>execute('confirm');
- root.JTPhase3SimulationUI=Object.freeze({enabled:()=>enabled,open,close:clear,setEnabled(value){enabled=value===true;if(enabled&&!ctx)ctx=root.JTPhase3Checkout?.simulationContext();refresh()}});
+ root.JTPhase3SimulationUI=Object.freeze({enabled:()=>enabled,open,close:clear,setEnabled(value,productionMode=false){production=productionMode===true;enabled=value===true;if(enabled&&!ctx)ctx=root.JTPhase3Checkout?.simulationContext();refresh()}});
  root.setInterval(()=>{if(enabled&&ctx)refresh()},1000);
 })(window);

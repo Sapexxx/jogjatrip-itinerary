@@ -66,6 +66,8 @@ export async function handleSimulationStaging(req:Request,env:Config,orderId:str
 }
 function stagingClients(env:Config,credentials:ReturnType<typeof stageCredentials>,fetcher:(url:string,init:RequestInit)=>Promise<Response>){return Object.fromEntries((Object.keys(staging) as ProviderKind[]).map(provider=>[provider,createInteropClient({provider,baseUrl:staging[provider],token:credentials[provider]!,fetcher,audit:providerAudit(env,provider)})]));}
 async function runStagingAction(env:Config,credentials:ReturnType<typeof stageCredentials>,orderId:string,token:string,action:string,fetcher:(url:string,init:RequestInit)=>Promise<Response>){
+ const record=await createInteropJournal(env.DB).loadCheckout(orderId,token);
+ if(record.intent.executionScope==='production')fail(404,'Checkout tidak ditemukan');
  const clients=stagingClients(env,credentials,fetcher);
  const bridge=createSimulatedCheckoutBridge(env.DB,clients,{enabled:true,authorize:id=>id===orderId,auditEnabled:env.INTEROP_LOG_ENABLED==='true'});
  const result=await (action==='hold'?bridge.hold(orderId,token):action==='payment'?bridge.createPayment(orderId,token):action==='fail-payment'?bridge.failPayment(orderId,token):bridge.confirm(orderId,token));
@@ -119,7 +121,7 @@ export async function handleCustomerSimulation(req:Request,env:Config,orderId:st
  if(!['hold','payment','confirm','status','fail-payment'].includes(action))fail(404,'Endpoint tidak tersedia');
  const raw=await req.text();if(raw.trim()&&raw.trim()!=='{}')fail(400,'Body simulasi harus kosong');
  const journal=createInteropJournal(env.DB),record=await journal.lookupCheckoutByKey(auth.key,auth.token);
- if(orderId!=='recover'&&record.orderId!==orderId||orderId==='recover'&&action!=='status'||record.intent.paymentMode!=='simulated')fail(404,'Checkout tidak ditemukan');
+ if(record.intent.executionScope==='production'||orderId!=='recover'&&record.orderId!==orderId||orderId==='recover'&&action!=='status'||record.intent.paymentMode!=='simulated')fail(404,'Checkout tidak ditemukan');
  if(action==='status'){
   const view=await journal.readJournal(record.orderId,auth.token),snapshot=projectCheckout(view,record.intent.contractVersion==='0.3.0'?await readLineCancellations(env.DB,record.orderId,record.offers.length):[],record.intent.contractVersion==='0.3.0'?await readFailureRefunds(env.DB,record.orderId,record.offers.length):[]);
   const ledger=createSimulatedPaymentAdapter(env.DB,id=>id===record.orderId,Date.now,record.intent.contractVersion==='0.3.0'?()=>null:undefined);
@@ -138,7 +140,7 @@ export async function handleLineCancellation(req:Request,env:Config,id:string,fe
  if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
  const auth=await requireCustomer(req,env);
  const record=await createInteropJournal(env.DB).lookupCheckoutByKey(auth.key,auth.token);
- if(record.orderId!==id)fail(404,'Checkout tidak ditemukan');
+ if(record.intent.executionScope==='production'||record.orderId!==id)fail(404,'Checkout tidak ditemukan');
  const body=await readJSON(req);
  if(!body||Object.keys(body).length!==2||body.consent!==true||!Number.isInteger(body.index)||body.index<0||body.index>=record.offers.length)fail(400,'Pilih satu layanan dan setujui pembatalan');
  try{const result=await createLineCancellation(env.DB,stagingClients(env,auth.credentials,fetcher),(order,index)=>order===id&&index===body.index,Date.now,env.INTEROP_LOG_ENABLED==='true').cancel(id,auth.token,body.index);
@@ -186,7 +188,7 @@ export async function handleSelectionConsent(req:Request,env:Config,id:string){
  if(!checkout03Enabled(env))fail(404,'Endpoint tidak tersedia');
  const auth=await requireCustomer(req,env);
  const journal=createInteropJournal(env.DB),record=await journal.lookupCheckoutByKey(auth.key,auth.token);
- if(record.orderId!==id)fail(404,'Checkout tidak ditemukan');
+ if(record.intent.executionScope==='production'||record.orderId!==id)fail(404,'Checkout tidak ditemukan');
  const body=await readJSON(req);
  if(!body||Object.keys(body).length!==3||body.consent!==true||!Array.isArray(body.excluded)||!Number.isSafeInteger(body.payable))fail(400,'Persetujuan total dan baris yang dilepas diperlukan');
  return Response.json(await journal.acceptSelection(id,auth.token,body.excluded,body.payable),{headers:noStore});
