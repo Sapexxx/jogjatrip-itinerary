@@ -1,6 +1,9 @@
 // The Worker remains authoritative; the browser must deny unknown health states.
 (() => {
  const notice=document.getElementById('uxJourneyNotice');
+ const singleOptions=document.querySelector('.jt-single-options');
+ // A single-service start is an opt-in checkout path, not an unverified public shortcut.
+ if(singleOptions)singleOptions.hidden=true;
  const targets='#ibBook';
  let bookingAllowed=false;
  const previouslyDisabled=new WeakMap();
@@ -27,6 +30,7 @@
    window.JTContract03CheckoutEnabled=health.contract03CheckoutEnabled===true&&window.JTContract03PricingEnabled;
    window.JTContract03CancelEnabled=health.contract03CancelEnabled===true&&window.JTContract03CheckoutEnabled;
    window.JTSingleServiceBuilderEnabled=health.singleServiceBuilderEnabled===true&&window.JTContract03CheckoutEnabled;
+   if(singleOptions)singleOptions.hidden=!window.JTSingleServiceBuilderEnabled;
    document.querySelectorAll('[data-jt-single="wisata"]').forEach(b=>b.hidden=!window.JTSingleServiceBuilderEnabled);
    window.JTPhase3Checkout?.refreshActions();
    window.JTContract03PriceChangeText=changes=>{
@@ -45,7 +49,7 @@
     show('Server mengizinkan booking, tetapi UI pembayaran terpadu masih memerlukan otorisasi saga.');
     return;
    }
-   show('Checkout belum aktif. Anda tetap bisa menyusun perjalanan dan memeriksa harga simulasi.');
+   show('Anda dapat menyusun perjalanan dan memeriksa harga. Pemesanan belum tersedia.');
    disable();
   }catch{
    show('Kesiapan checkout tidak dapat diverifikasi. Pemesanan tidak tersedia.');

@@ -1,0 +1,46 @@
+name: Fase 11 internal Prompt 5+6 UX regression (NO DEPLOY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/phase11-internal-prompt56-ux.yml'
+      - 'cloudflare/web/**'
+      - 'cloudflare/tests/phase11-internal-prompt56-ux-regression.test.mjs'
+      - 'docs/PHASE11_INTERNAL_PROMPT56_AUDIT.md'
+permissions:
+  contents: read
+jobs:
+  internal-ui-ux:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-internal-prompt56-end-to-end-ux-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prompt 5 and 6 fail-closed UX checks
+        run: node --test cloudflare/tests/phase11-internal-prompt56-ux-regression.test.mjs
+      - name: JavaScript syntax checks for modified browser code
+        run: |
+          for f in cloudflare/web/index.html cloudflare/web/packages.js cloudflare/web/checkout.js cloudflare/web/cloudflare-status.js cloudflare/web/orders.js; do
+            case "$f" in *.js) node --check "$f" ;; esac
+          done
+      - name: Contrast and semantic tokens
+        run: |
+          python3 scripts/check-contrast.py
+          node cloudflare/tools/check-tokens.mjs
+      - name: Desktop and mobile 390px screenshots, keyboard and ARIA against synthetic fixtures
+        run: node --experimental-strip-types cloudflare/tools/ui-evidence.mjs
+      - name: Three full browser user journeys with all mutation endpoints denied
+        run: node cloudflare/tools/ui-interaction-audit.mjs cloudflare/web ui-interaction-report/internal-prompt56.json internal-prompt56
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase11-prompt56-internal-ui-artifacts
+          path: |
+            ui-report/
+            ui-interaction-report/
+          retention-days: 14

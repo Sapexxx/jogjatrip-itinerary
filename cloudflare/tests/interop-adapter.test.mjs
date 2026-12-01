@@ -12,14 +12,14 @@ const config={HOTEL_API_URL:'https://hotel.fixture.invalid',WISATA_API_URL:'http
 const make=(changes={},policy={},hook)=>{
  const mocks=Object.fromEntries(['hotel','wisata','transport'].map(k=>[k,mockProvider(k,5)])),calls=[];
  const fetcher=async(u,i)=>{const kind=new URL(u).hostname.split('.')[0];calls.push({kind,method:i.method,url:u});const next=()=>mocks[kind].fetcher(u,i);return hook?hook(kind,u,i,next):next()};
- return {adapter:createProviderAdapter({...config,...changes},fetcher,policy),mocks,calls};
+ return {adapter:createProviderAdapter({...config,...changes},fetcher,{now:()=>Date.parse('2026-12-01T03:00:00Z'),...policy}),mocks,calls};
 };
 const req=(items=all,extra={})=>({items,requestedMode:'CONTRACT_0_2',...extra});
 const patch=async(next,modify)=>{const r=await next(),data=await r.json();return new Response(JSON.stringify(modify(data)),{status:r.status})};
 const capPatch=(kind,u,i,next,changes)=>u.endsWith('/capabilities')?patch(next,d=>({...d,...changes})):next();
 // Synthetic proof only: a trusted fixture mapping explicitly matches the original selection.
 // No production verifier, no reliance on attributes.
-const proof={resolveResourceId:()=> 'R-01',verifySelection:(item,o)=>o.resourceId==='R-01'&&(
+const proof={now:()=>Date.parse('2026-12-01T03:00:00Z'),resolveResourceId:()=> 'R-01',verifySelection:(item,o)=>o.resourceId==='R-01'&&(
  item.type==='hotel'?item.hotelId==='H-01'&&item.roomId==='ROOM-01'&&item.guests===3:
  item.type==='wisata'?item.destinationId===101&&item.tier==='plus':
  item.vehicleId==='R-01'&&item.withDriver===true)};
