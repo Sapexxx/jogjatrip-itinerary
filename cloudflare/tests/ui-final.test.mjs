@@ -86,3 +86,18 @@ test('I5 token recovery: original key and separately saved token recover lost pr
  assert.equal(data.orderId,id);assert.equal(reloaded.get(input.scope).state,'PREPARED');assert.equal(calls,1);assert.ok(![...values.values()].join('').includes(token));
  await assert.rejects(reloaded.prepareServer(input,approval,()=>{throw Error('no POST')}),/CHECKOUT_STATE_LOCKED/);
 });
+
+test('production plan recovery rejects a different source even with a well-shaped response',async()=>{
+ await import('../web/interop-checkout.js');
+ const store=new Map(),storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
+ const m=globalThis.JTInteropI5.createDraftManager(storage,webcrypto);
+ const input={scope:'plan:PROD-SCOPE',items:[{type:'transport',vehicleId:'R-1'}],quote:{available:true,total:10000,items:[{amount:10000}]}};
+ const token=m.createToken(),approval={consent:true,priceAccepted:true,approvedTotal:10000,strictPricing:true,production:true,paymentMode:'simulated',planToken:'a'.repeat(48),accessToken:token,customer:{name:'Fixture User',phone:'0800000000',email:'fixture@example.test'}};
+ await assert.rejects(m.prepareServer(input,approval,async()=>{throw Error('lost preparation response')}));
+ const id='JT-'+'b'.repeat(32);
+ const response=source=>new Response(JSON.stringify({orderId:id,status:'NOT_STARTED',verifiedBy:'D1_JOURNAL',paymentVerified:false,bookingsAtomic:false,paymentMode:'simulated',source}));
+ await assert.rejects(m.recoverServer(input.scope,approval.planToken,token,async()=>response({kind:'plan',id:'OTHER'})),/INVALID_RECOVERY_RESPONSE/);
+ assert.equal(m.get(input.scope).state,'UNKNOWN');
+ await m.recoverServer(input.scope,approval.planToken,token,async(url,init)=>{assert.equal(url,'/api/interop/production/checkouts/recover/status');assert.equal(init.method,'POST');return response({kind:'plan',id:'PROD-SCOPE'})});
+ assert.equal(m.get(input.scope).state,'PREPARED');assert.equal(m.get(input.scope).executionScope,'production');
+});

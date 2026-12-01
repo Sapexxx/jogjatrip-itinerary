@@ -20,7 +20,7 @@ export function createInternalCheckoutBridge(env:WorkerEnv,fetcher:Fetcher,optio
   if(config.INTEROP_HOLDS!=='true'||config.BOOKING_ENABLED!=='true'||typeof options.authorize!=='function')throw new JournalError('EXECUTION_DISABLED',503);
   const plan=await authorizedPlan(config,planId,req);
   const checkout=await journal.lookupCheckoutByKey(key,token);
-  if(checkout.intent.source.kind!=='plan'||checkout.intent.source.id!==planId||checkout.intent.consent!==true)throw new JournalError('NOT_FOUND',404);
+  if(checkout.intent.executionScope==='production'||checkout.intent.source.kind!=='plan'||checkout.intent.source.id!==planId||checkout.intent.consent!==true)throw new JournalError('NOT_FOUND',404);
   if(plan.orderLock!==await preparationLockFor(key))throw new JournalError('SOURCE_LOCK_MISMATCH',409);
   if(await options.authorize(action,checkout.orderId)!==true)throw new JournalError('EXECUTION_NOT_AUTHORIZED',403);
   // Resolve all configured clients before any mutation.
