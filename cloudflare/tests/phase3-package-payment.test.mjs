@@ -11,10 +11,10 @@ test('custom package rejects a single kind, injected prices and duplicates befor
  for(const body of [{items:[hotel]},{items:[hotel,hotel]},{items:[hotel,{...wisata,price:1}]},{items:[hotel,wisata],customer:{name:'x'}}])assert.throws(()=>validateCustomSelection(body));
  let calls=0;await assert.rejects(quoteCustomPackage({}, {items:[hotel,hotel]},async()=>{calls++;return 1}));assert.equal(calls,0);
 });
-test('custom bundle quote applies configured server discount only when every component is available',async()=>{
+test('custom bundle quote ignores old discount config for new quotes',async()=>{
  const env={CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'5'};const lookup=async(_e,x)=>x.type==='hotel'?850000:180000;
- const q=await quoteCustomPackage(env,{items:[hotel,wisata]},lookup);assert.equal(q.pricing.componentsSubtotal,1030000);assert.equal(q.pricing.bundleDiscount,51500);assert.equal(q.pricing.total,978500);assert.equal(q.available,true);
- const fail=await quoteCustomPackage(env,{items:[hotel,wisata]},async(_e,x)=>{if(x.type==='hotel')throw Error('offline');return 180000});assert.equal(fail.available,false);assert.equal(fail.pricing.bundleDiscount,0);assert.equal(discountFor({},2,100000),0);assert.throws(()=>discountFor({CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'99'},2,100000));
+ const q=await quoteCustomPackage(env,{items:[hotel,wisata]},lookup);assert.equal(q.pricing.componentsSubtotal,1030000);assert.equal(q.pricing.bundleDiscount,0);assert.equal(q.pricing.total,1030000);assert.equal(q.available,true);
+ const fail=await quoteCustomPackage(env,{items:[hotel,wisata]},async(_e,x)=>{if(x.type==='hotel')throw Error('offline');return 180000});assert.equal(fail.available,false);assert.equal(fail.pricing.bundleDiscount,0);assert.equal(discountFor({},2,100000),0);assert.equal(discountFor({CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'99'},2,100000),0);
 });
 test('verified journal exposes only the shortest all-held expiry; no hold countdown for not started or unresolved',()=>{
  const checkout={orderId:'JT-'+'a'.repeat(32),externalRef:'fixture',intent:{paymentMode:'simulated'},offers:[{provider:'hotel'},{provider:'wisata'}]};
@@ -86,8 +86,8 @@ import vm from 'node:vm';
 
 test('Phase 3 package approval is bound to exact gross, discount, payable and material selection',async()=>{
  const q=await quoteCustomPackage({CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'5'},{items:[hotel,wisata]},async(_e,it)=>it.type==='hotel'?850000:180000);
- const approved={approvedItems:[hotel,wisata],approvedDiscount:51500,approvedTotal:978500};
- assert.deepEqual(validatePackageApproval(q,approved),{items:[hotel,wisata],gross:1030000,discount:51500,payable:978500});
+ const approved={approvedItems:[hotel,wisata],approvedDiscount:0,approvedTotal:1030000};
+ assert.deepEqual(validatePackageApproval(q,approved),{items:[hotel,wisata],gross:1030000,discount:0,payable:1030000});
  for(const patch of [{approvedTotal:1},{approvedDiscount:1},{approvedItems:[hotel,{...wisata,quantity:1}]},{approvedItems:[hotel,{...wisata,plannedStartTime:'11:00'}]}])
   assert.throws(()=>validatePackageApproval(q,{...approved,...patch}));
  assert.throws(()=>validatePackageApproval({...q,available:false},approved));
@@ -154,14 +154,14 @@ test('Phase 3 shared browser payment controls follow journal state, never enable
 import {mockProvider,TOKEN} from './fixtures/interop-provider.mjs';
 import {createInteropClient} from '../src/interop.ts';
 import {simulationServiceFee} from '../src/plans.ts';
-test('Phase 3 exact simulation fee policy is explicit, zero without services and never applied to legacy booking',()=>{
+test('New simulation quotes ignore legacy fee configuration',()=>{
  const env={BOOKING_ENABLED:'false',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true',SIMULATED_SERVICE_FEE_IDR:'40000'};
- assert.equal(850000+270000+180000+simulationServiceFee(env,3),1340000);
+ assert.equal(850000+270000+180000+simulationServiceFee(env,3),1300000);
  assert.equal(simulationServiceFee(env,0),0);
  assert.equal(simulationServiceFee({...env,BOOKING_ENABLED:'true'},3),0);
  assert.equal(simulationServiceFee({...env,INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'false'},3),0);
  assert.equal(simulationServiceFee({...env,SIMULATED_SERVICE_FEE_IDR:undefined},3),0);
- assert.throws(()=>simulationServiceFee({...env,SIMULATED_SERVICE_FEE_IDR:'-1'},3));
+ assert.equal(simulationServiceFee({...env,SIMULATED_SERVICE_FEE_IDR:'-1'},3),0);
 });
 
 test('Phase 3 customer HTTP workflow: three isolated provider fixtures, stock, ledger, scoped approval, and no duplicate confirmation',async t=>{

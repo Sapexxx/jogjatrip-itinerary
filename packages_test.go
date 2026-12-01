@@ -132,7 +132,7 @@ func decodePackageOrder(t *testing.T, b []byte) (Order, string) {
 	}
 	return result.Order, result.Token
 }
-func TestPackageCompleteConfirmedAndDiscount(t *testing.T) {
+func TestPackageCompleteConfirmedWithoutDiscount(t *testing.T) {
 	m := &packageMock{}
 	s, _ := packageHarness(t, m)
 	r := futurePackageRequest()
@@ -142,7 +142,7 @@ func TestPackageCompleteConfirmedAndDiscount(t *testing.T) {
 	}
 	var q PackageQuote
 	_ = json.Unmarshal(b, &q)
-	if q.Pricing.ComponentsSubtotal != 260000 || q.Pricing.BundleDiscount != 26000 || q.Pricing.Total != 234000 {
+	if q.Pricing.ComponentsSubtotal != 260000 || q.Pricing.BundleDiscount != 0 || q.Pricing.Total != 260000 {
 		t.Fatalf("bad quote: %+v", q.Pricing)
 	}
 	status, b = packageRequest(t, s, "POST", "/api/packages/test-package/book", r, "")
@@ -150,7 +150,7 @@ func TestPackageCompleteConfirmedAndDiscount(t *testing.T) {
 		t.Fatalf("book %d %s", status, b)
 	}
 	o, token := decodePackageOrder(t, b)
-	if o.Status != "CONFIRMED" || o.Pricing.AppliedDiscount != 26000 || o.Total != 234000 || len(o.Items) != 2 {
+	if o.Status != "CONFIRMED" || o.Pricing.AppliedDiscount != 0 || o.Total != 260000 || len(o.Items) != 2 {
 		t.Fatalf("order %+v", o)
 	}
 	if m.hotelBookingCount != 1 || m.wisataBookingCount != 1 || m.hotelBookingKeys[0] != o.ID+"-0" || m.wisataBookingKeys[0] != o.ID+"-1" {
@@ -208,7 +208,7 @@ func TestPackageOptionalAddOnFailure(t *testing.T) {
 		t.Fatalf("booking failed %d %s", code, body)
 	}
 	o, _ := decodePackageOrder(t, body)
-	if o.Status != "CONFIRMED" || o.Items[2].Status != "DECLINED" || o.Pricing.AppliedDiscount != 26000 || o.Total != 234000 {
+	if o.Status != "CONFIRMED" || o.Items[2].Status != "DECLINED" || o.Pricing.AppliedDiscount != 0 || o.Total != 260000 {
 		t.Fatalf("optional failure should not fail required package: %+v", o)
 	}
 	if m.wisataBookingCount != 2 {
@@ -273,7 +273,7 @@ func TestPackageListingAndItinerary(t *testing.T) {
 	}
 }
 
-func TestPackageHotelDeclinedDuringSyncRevokesDiscount(t *testing.T) {
+func TestPackageHotelDeclinedDuringSyncKeepsActualTotal(t *testing.T) {
 	m := &packageMock{}
 	s, _ := packageHarness(t, m)
 	code, b := packageRequest(t, s, "POST", "/api/packages/test-package/book", futurePackageRequest(), "")

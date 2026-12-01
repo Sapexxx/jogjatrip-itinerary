@@ -15,11 +15,11 @@ test('Phase 4 all five scenarios on all four checkout paths, scoped items and no
   if(scenario==='unknown')assert.throws(()=>changeDemo(d,'refund',undefined,now));
  }
 });
-test('Phase 4 refund recomputes package discount, preserves confirmed siblings and cannot replay',()=>{
+test('Phase 4 refund uses full line price without discount, preserves confirmed siblings and cannot replay',()=>{
  const d=createDemo(id,'package','confirm-rejected',now),r=demoOptions(d,now);
- assert.equal(r.refund,785000);assert.equal(r.discountAfterRefund,0);
+ assert.equal(r.refund,850000);assert.equal(r.discountAfterRefund,0);
  const next=changeDemo(d,'refund',undefined,now);
- assert.equal(next.paid,450000);assert.equal(next.refunded,785000);assert.equal(next.discount,0);assert.equal(next.paymentState,'partially_refunded');
+ assert.equal(next.paid,450000);assert.equal(next.refunded,850000);assert.equal(next.discount,0);assert.equal(next.paymentState,'partially_refunded');
  assert.deepEqual(next.components.filter(x=>x.kind!=='hotel'),d.components.filter(x=>x.kind!=='hotel'));
  assert.throws(()=>changeDemo(next,'refund',undefined,now));
  const one=changeDemo(createDemo(id,'hotel','confirm-rejected',now),'refund',undefined,now);
@@ -28,10 +28,10 @@ test('Phase 4 refund recomputes package discount, preserves confirmed siblings a
 test('Phase 4 replacement priced by server and expiry enforced',()=>{
  const d=createDemo(id,'itinerary','confirm-rejected',now);
  const alt=changeDemo(d,'replace','near',now);
- assert.equal(alt.paid,1370000);assert.equal(alt.additionalPaid,30000);assert.equal(alt.status,'CONFIRMED');
+ assert.equal(alt.paid,1330000);assert.equal(alt.additionalPaid,30000);assert.equal(alt.status,'CONFIRMED');
  assert.deepEqual(alt.components.filter(x=>x.kind!=='hotel'),d.components.filter(x=>x.kind!=='hotel'));
  assert.match(alt.components.find(x=>x.kind==='hotel').voucher,/^HTL-/);
- const cheap=changeDemo(d,'replace','budget',now);assert.equal(cheap.paid,1280000);assert.equal(cheap.refunded,60000);
+ const cheap=changeDemo(d,'replace','budget',now);assert.equal(cheap.paid,1240000);assert.equal(cheap.refunded,60000);
  assert.throws(()=>changeDemo(d,'replace','near',now+15*60000));
  assert.throws(()=>changeDemo(d,'replace','made-up',now));
 });
@@ -67,7 +67,7 @@ test('Phase 4 authenticated persisted demo: no PII, CAS rejects replay, cross-to
  const body={action:'refund',revision:0,consent:true};
  const results=await Promise.allSettled([handlePhase4Demo(req(d.id,body),env,d.id,now),handlePhase4Demo(req(d.id,body),env,d.id,now)]);
  assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
- const recovered=await (await handlePhase4Demo(req(d.id),env,d.id,now)).json();assert.equal(recovered.revision,1);assert.equal(recovered.refunded,785000);
+ const recovered=await (await handlePhase4Demo(req(d.id),env,d.id,now)).json();assert.equal(recovered.revision,1);assert.equal(recovered.refunded,850000);
  const row=await DB.prepare('SELECT access_hash,state_json FROM jt_phase4_demo_orders WHERE id=?').bind(d.id).first();assert.notEqual(row.access_hash,token);assert.ok(!row.state_json.includes(token));
 });
 
