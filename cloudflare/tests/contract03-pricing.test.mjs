@@ -11,7 +11,8 @@ const env={INTEROP_CONTRACT03_PRICING_ENABLED:'true',CUSTOM_BUNDLE_DISCOUNT_PERC
 test('0.3 no fee and no discount even when legacy values are configured',async()=>{
  const quote=await quoteCustomPackage(env,{items:[hotel,wisata]},async(_e,x)=>x.type==='hotel'?100000:20000);
  assert.equal(quote.pricing.total,120000);assert.equal(quote.pricing.bundleDiscount,0);assert.equal(discountFor(env,2,120000),0);assert.equal(simulationServiceFee(env,2),0);
- assert.equal(simulationServiceFee({...env,INTEROP_CONTRACT03_PRICING_ENABLED:'false'},2),40000);
+ assert.equal(simulationServiceFee({...env,INTEROP_CONTRACT03_PRICING_ENABLED:'false'},2),0);
+ const off=await quoteCustomPackage({...env,INTEROP_CONTRACT03_PRICING_ENABLED:'false'},{items:[hotel,wisata]},async(_e,item)=>item.type==='hotel'?100000:20000);assert.equal(off.pricing.bundleDiscount,0);assert.equal(off.pricing.appliedDiscount,0);assert.equal(off.pricing.total,120000);
 });
 test('every line price must match even if equal total, tiny delta, missing or noninteger price',()=>{
  assert.doesNotThrow(()=>assertApprovedPrices([100,200],[100,200]));

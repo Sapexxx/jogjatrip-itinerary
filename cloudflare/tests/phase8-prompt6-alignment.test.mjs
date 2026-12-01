@@ -2,12 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const web=n=>readFileSync(new URL('../web/'+n,import.meta.url),'utf8');
-test('Prompt 6 strict Contract 0.3 never renders a fictitious zero fee row',()=>{
- const a=web('checkout.js'),b=web('package-builder.js');
- assert.match(a,/JTContract03PricingEnabled===true\?'':/);
- assert.match(b,/JTContract03PricingEnabled===true\?'':/);
+test('Prompt 6 Contract 0.3 never renders a discount or fee row, regardless of pricing flag',()=>{
+ const a=web('checkout.js'),b=web('package-builder.js'),p=web('packages.js'),i=web('itinerary.js');
+ for(const source of [a,b,p,i]){
+  assert.doesNotMatch(source,/Diskon bundling|Diskon pada perhitungan lama|Biaya layanan|Total sebelum diskon/i);
+  assert.doesNotMatch(source,/JTContract03PricingEnabled===true\?'':/);
+ }
  assert.match(a,/Total pembayaran \(simulasi\)/);
  assert.match(b,/Total pembayaran \(simulasi\)/);
+ assert.match(a,/money\(packageMode\?q\.pricing\.total:q\.total\)/);
+ assert.match(b,/quote\.pricing\.total/);
 });
 test('Prompt 6 never leaks raw journal state or HOLD jargon in the stage UI',()=>{
  const stage=web('checkout-simulation.js'),status=web('order-status.js');

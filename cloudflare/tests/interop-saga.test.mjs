@@ -452,26 +452,27 @@ test('Phase 3 bridge: partial CONFIRM preserves paid ledger but never claims all
  assert.equal(f.a.calls.release+f.b.calls.release,0);
 });
 
-test('Phase 3 package: immutable simulated discount reduces customer payable, never provider CONFIRM price',async t=>{
- const f=await bridgeFixture(t,{packagePricing:{gross:20000,discount:1000,payable:19000}});
+test('Phase 3 package: new payment equals all provider CONFIRM prices',async t=>{
+ const f=await bridgeFixture(t,{packagePricing:{gross:20000,discount:0,payable:20000}});
  assert.equal((await f.bridge.hold(f.id,f.token)).status,'AWAITING_CONFIRMATION');
  await f.bridge.createPayment(f.id,f.token);
  const row=await f.db.prepare('SELECT amount,state FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first();
- assert.equal(row.amount,19000);assert.equal(row.state,'unpaid');
+ assert.equal(row.amount,20000);assert.equal(row.state,'unpaid');
  f.allow();assert.equal((await f.bridge.confirm(f.id,f.token)).status,'CONFIRMED');
  assert.deepEqual(f.seen.map(x=>x.p.amount),[10000,10000]);
  assert.equal((await createInteropReadGateway(f.db).lookup(f.id,f.token)).paymentVerified,true);
  assert.equal((await f.bridge.confirm(f.id,f.token)).status,'BLOCKED');assert.equal(f.seen.length,2);
 });
-test('Phase 3 package: mismatched immutable subsidy cannot be written to the journal',async t=>{
- await assert.rejects(fixture(t,['hotel','wisata'],'simulated',{source:{kind:'package',id:'custom'},packagePricing:{gross:20000,discount:1000,payable:18000}}));
+test('Phase 3 package: even a mathematically correct legacy discount is rejected for new checkout',async t=>{
+ await assert.rejects(fixture(t,['hotel','wisata'],'simulated',{source:{kind:'package',id:'custom'},packagePricing:{gross:20000,discount:1000,payable:19000}}));
 });
 
-test('Phase 3 plan simulation fee is immutable in ledger, not passed into provider confirmations',async t=>{
- const f=await bridgeFixture(t,{serviceFee:40000});
+test('Phase 3 plan new payment never adds a platform fee',async t=>{
+ await assert.rejects(bridgeFixture(t,{serviceFee:40000}),e=>e.code==='NEW_PRICING_POLICY_VIOLATION');
+ const f=await bridgeFixture(t,{intent:{source:{kind:'plan',id:'PL-FIXTURE'},serviceFee:0}});
  assert.equal((await f.bridge.hold(f.id,f.token)).status,'AWAITING_CONFIRMATION');
  await f.bridge.createPayment(f.id,f.token);
- assert.equal((await f.db.prepare('SELECT amount FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first()).amount,60000);
+ assert.equal((await f.db.prepare('SELECT amount FROM jt_simulated_payments WHERE order_id=?').bind(f.id).first()).amount,20000);
  f.allow();assert.equal((await f.bridge.confirm(f.id,f.token)).status,'CONFIRMED');
  assert.deepEqual(f.seen.map(x=>x.p.amount),[10000,10000]);
 });

@@ -115,8 +115,13 @@ try{
  await reset();const consolidated=await evaluate("!document.getElementById('planner')");
  if(consolidated){
  await run('S-C',[
- ['click','[data-jt-single="hotel"]'],['wait','#catalog [data-view]'],['click','#catalog [data-view]'],['wait','#detailDialog[open]'],['detail','hotel'],['wait','#journey.page.active'],
- ['click','[data-page="explore"]'],['click','[data-jt-single="hotel"]'],['click','[data-tab="wisata"]'],['wait','#catalog [data-view]'],['click','#catalog [data-view]'],['wait','#detailDialog[open]'],['detail','wisata']
+ ['click','[data-page="journey"]'],['click','[data-ib-tab="hotel"]'],
+ ['wait','#ibHotelOptions [data-ib-hotel]'],['click','#ibHotelOptions [data-ib-hotel]'],
+ ['wait','.jt-schedule-dialog[open]'],['schedule','hotel'],
+ ['click','[data-page="explore"]'],['click','[data-page="journey"]'],
+ ['click','[data-ib-tab="wisata"]'],['wait','#ibWisataOptions [data-ib-wisata]'],
+ ['click','#ibWisataOptions [data-ib-wisata]'],['wait','.jt-schedule-dialog[open]'],['schedule','wisata']
+
  ],'(()=>({passed:document.querySelector("#journey.page.active")!==null&&planState.activities.length===2&&planState.activities.some(a=>a.sourceItem?.type==="hotel"&&a.startTime==="14:00"&&a.endTime==="15:00")&&planState.activities.some(a=>a.sourceItem?.type==="wisata"&&a.startTime==="09:00"&&a.endTime==="10:00"),items:planState.activities.map(a=>({type:a.sourceItem?.type,start:a.startTime,end:a.endTime,id:a.sourceItem?.hotelId||a.sourceItem?.destinationId}))}))()');
  }else{
  await run('S-C',[

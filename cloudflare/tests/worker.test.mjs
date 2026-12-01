@@ -49,13 +49,13 @@ test('HTTP integration: save itinerary and duplicate checkout prevention',async(
  let repeat=await send('/api/itineraries/'+id+'/book','POST',{customer:{name:'Contoh',email:'demo@example.com'}},h);assert.equal(repeat.status,400);
  }finally{globalThis.fetch=originalFetch}
 });
-test('HTTP integration: curated package quote and booking returns audited discount',async()=>{
+test('HTTP integration: curated package quote and booking use the full provider price',async()=>{
  globalThis.fetch=mockFetch;
  try{
  let r=await send('/api/packages');assert.equal(r.status,200);assert.equal(r.body.packages.length,2);
  let input={startDate:'2026-11-28',guests:2,selectedAddOns:[],schedules:{stay:{startTime:'16:00',endTime:'17:00'},keraton:{startTime:'10:00',endTime:'12:00'}},customer:{name:'Pelanggan',email:'demo@example.org'}};
- let quote=await send('/api/packages/jogja-klasik/quote','POST',input);assert.equal(quote.status,200);assert.equal(quote.body.available,true);assert.equal(quote.body.items.length,2);assert.ok(quote.body.pricing.bundleDiscount>0);
- let booked=await send('/api/packages/jogja-klasik/book','POST',input);assert.equal(booked.status,200);assert.equal(booked.body.order.status,'CONFIRMED');assert.equal(booked.body.order.items.length,2);assert.ok(booked.body.order.pricing.appliedDiscount>0)
+ let quote=await send('/api/packages/jogja-klasik/quote','POST',input);assert.equal(quote.status,200);assert.equal(quote.body.available,true);assert.equal(quote.body.items.length,2);assert.equal(quote.body.pricing.bundleDiscount,0);assert.equal(quote.body.pricing.total,quote.body.items.reduce((sum,x)=>sum+x.amount,0));
+ let booked=await send('/api/packages/jogja-klasik/book','POST',input);assert.equal(booked.status,200);assert.equal(booked.body.order.status,'CONFIRMED');assert.equal(booked.body.order.items.length,2);assert.equal(booked.body.order.pricing.appliedDiscount,0);assert.equal(booked.body.order.total,booked.body.order.items.reduce((sum,x)=>sum+x.amount,0))
  }finally{globalThis.fetch=originalFetch}
 });
 test('HTTP integration: Hotel DECLINED from provider changes persisted status',async()=>{

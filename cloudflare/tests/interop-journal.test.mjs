@@ -251,3 +251,16 @@ test('0.3 rejects row overflow, fee, discount, and non-simulated intent before D
   await assert.rejects(f.j.reserveCheckout(KEY,TOKEN_A,bad,[offer()]));
  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM jt_checkout_requests').first()).n,0);
 });
+
+// Historical records are read/replayed as originally stored; no new discount/fee is allowed.
+test('new 0.2 records reject discounts and fees while historical replay keeps original payable',async t=>{
+ const f=await fixture(t),base={...mkIntent(),paymentMode:'simulated'},historic={...base,source:{kind:'package',id:'custom'},packagePricing:{gross:10000,discount:500,payable:9500}};
+ await assert.rejects(f.j.reserveCheckout(KEY,TOKEN_A,historic,[offer()]),error('NEW_PRICING_POLICY_VIOLATION'));
+ await assert.rejects(f.j.reserveCheckout(KEY,TOKEN_A,{...base,source:{kind:'plan',id:'PL-fixture'},serviceFee:1},[offer()]),error('NEW_PRICING_POLICY_VIOLATION'));
+ assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM jt_checkout_requests').first()).n,0);
+ const canonical=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(canonical).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
+ const {sha256}=await import('../src/core.ts');const id='JT-'+'9'.repeat(32);
+ await f.db.prepare('INSERT INTO jt_checkout_requests(order_id,key_hash,access_hash,request_hash,execution_mode,intent_json,offers_json,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(id,await sha256(KEY),await sha256(TOKEN_A),await sha256(canonical(historic)),'CONTRACT_0_2',canonical(historic),canonical([offer()]),'2026-11-29T00:00:00Z').run();
+ const replay=await f.j.reserveCheckout(KEY,TOKEN_A,historic);assert.equal(replay.created,false);assert.equal(replay.checkout.intent.packagePricing.payable,9500);assert.equal(replay.checkout.orderId,id);
+ assert.equal((await f.j.lookupCheckoutByKey(KEY,TOKEN_A)).intent.packagePricing.discount,500);
+});

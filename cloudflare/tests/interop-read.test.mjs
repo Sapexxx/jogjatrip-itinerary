@@ -14,6 +14,8 @@ const item={type:'transport',vehicleId:'R-01',startDate:'2026-12-12',endDate:'20
 const intent={customer:{name:'PRIVATE CUSTOMER',phone:'0800000000'},consent:true,source:{kind:'cart'},items:[{item,expectedTotal:10000}]};
 const offer={provider:'transport',entityType:'vehicle_rental',resourceId:'R-01',offerId:'opaque-test',quantity:1,period:{startDate:'2026-12-12',endDate:'2026-12-14'},totalPrice:10000,currency:'IDR',generatedAt:'2026-12-01T03:00:00Z'};
 const read=n=>readFileSync(new URL('../migrations/'+n,import.meta.url),'utf8');
+// Pin the fixture-clock to its synthetic offer generatedAt; production TTL logic is unchanged.
+const FIXTURE_POLICY={now:()=>Date.parse('2026-12-01T03:00:00Z'),verifySelection:()=>true};
 async function fixture(t){
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'read-only-i5'}}));
  t.after(()=>mf.dispose());
@@ -66,7 +68,7 @@ async function planSetup(t){
 }
 test('I5: trusted plan-only preparation persists immutable D1 snapshot and never books',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
- const gateway=createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true});
+ const gateway=createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY);
  const first=await gateway.prepare(f.id,f.auth,f.input);
  assert.equal(first.created,true);assert.equal(first.state,'NOT_STARTED');assert.equal(first.bookingPerformed,false);
  const view=await f.journal.readJournal(first.orderId,f.input.accessToken);
@@ -90,7 +92,7 @@ test('I5: no verifier fails closed without source lock or provider calls',async 
 test('I5: wrong plan token blocks before any trusted preflight',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
  const wrong=new Request(f.auth.url,{method:'POST',headers:{'X-Plan-Token':'wrong'}});
- await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true}).prepare(f.id,wrong,f.input));
+ await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY).prepare(f.id,wrong,f.input));
  assert.equal(remote.calls.length,0);
 });
 test('I5: unverified material selection does not create D1 checkout and releases mutex',async t=>{
@@ -111,7 +113,7 @@ test('I5: public preparation endpoint denies when server trusted verifier unavai
 
 test('I5: changed customer or approved price cannot reuse original checkout',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
- const gateway=createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true});
+ const gateway=createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY);
  const first=await gateway.prepare(f.id,f.auth,f.input);
  assert.equal(first.created,true);
  for(const changed of [
@@ -127,7 +129,7 @@ test('I5: changed customer or approved price cannot reuse original checkout',asy
 });
 test('I5: changed provider price fails closed before D1 checkout and releases plan lock',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
- const gateway=createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true});
+ const gateway=createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY);
  await assert.rejects(gateway.prepare(f.id,f.auth,{...f.input,approvedTotal:9000}),
   e=>e instanceof PreparationError&&e.code==='PRICE_CHANGED');
  assert.equal((await f.env.DB.prepare('SELECT order_lock FROM jt_plans WHERE id=?').bind(f.id).first()).order_lock,null);
@@ -137,7 +139,7 @@ test('I5: changed provider price fails closed before D1 checkout and releases pl
 });
 test('I5: explicit approved price is required before any network call',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
- const gateway=createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true});
+ const gateway=createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY);
  await assert.rejects(gateway.prepare(f.id,f.auth,{...f.input,approvedTotal:undefined}),
   e=>e instanceof PreparationError&&e.code==='INVALID_CHECKOUT_INPUT');
  assert.equal(remote.calls.length,0);
@@ -146,14 +148,14 @@ test('I5: explicit approved price is required before any network call',async t=>
 test('I5: provider-required email is verified before creating checkout and releases lock on rejection',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
  const fetcher=async(u,i)=>{const r=await remote.fetcher(u,i);if(!u.endsWith('/capabilities'))return r;return new Response(JSON.stringify({...await r.json(),requiredCustomerFields:['name','phone','email']}),{status:r.status})};
- const gateway=createInteropPlanPreparation(f.env,fetcher,{verifySelection:()=>true});
+ const gateway=createInteropPlanPreparation(f.env,fetcher,FIXTURE_POLICY);
  await assert.rejects(gateway.prepare(f.id,f.auth,{...f.input,customer:{name:f.input.customer.name,phone:f.input.customer.phone}}),e=>e instanceof PreparationError&&e.code==='REQUIRED_CUSTOMER_FIELD_MISSING');
  assert.equal((await f.env.DB.prepare('SELECT order_lock FROM jt_plans WHERE id=?').bind(f.id).first()).order_lock,null);assert.ok(remote.calls.every(c=>c.method==='GET'));
 });
 
 test('I5 consent: changed material selection or absent consent blocks before any provider call',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
- const gateway=createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true});
+ const gateway=createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY);
  await assert.rejects(gateway.prepare(f.id,f.auth,{...f.input,consent:false}),e=>e.code==='INVALID_CHECKOUT_INPUT');
  await assert.rejects(gateway.prepare(f.id,f.auth,{...f.input,approvedItems:[{...item,withDriver:true}]}),e=>e.code==='APPROVED_SELECTION_MISMATCH');
  assert.equal(remote.calls.length,0);assert.equal((await f.env.DB.prepare('SELECT order_lock FROM jt_plans WHERE id=?').bind(f.id).first()).order_lock,null);
@@ -174,7 +176,7 @@ test('I5 preparation opt-in requires explicit separate flag, disabled booking, a
 
 test('I5 token recovery endpoint authenticates original plan, key and checkout token; no provider call or second row',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
- const prepared=await createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true}).prepare(f.id,f.auth,f.input);
+ const prepared=await createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY).prepare(f.id,f.auth,f.input);
  const count=remote.calls.length;
  const recover=(headers)=>worker.fetch(new Request(f.auth.url,{method:'GET',headers:{'X-Plan-Token':f.ownerToken,'X-Checkout-Key':f.input.key,'X-Interop-Token':f.input.accessToken,...headers}}),f.env);
  const r=await recover({});assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');const data=await r.json();assert.equal(data.orderId,prepared.orderId);assert.equal(data.status,'NOT_STARTED');assert.doesNotMatch(JSON.stringify(data),/Synthetic Plan|0800000000|opaque-fixture/);
@@ -186,7 +188,7 @@ test('I5 token recovery endpoint authenticates original plan, key and checkout t
 
 test('I5 internal bridge requires both credentials, bound plan lock, server authorization, then HOLD/CONFIRM separately',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
- const prepared=await createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true}).prepare(f.id,f.auth,f.input);
+ const prepared=await createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY).prepare(f.id,f.auth,f.input);
  const env={...f.env,BOOKING_ENABLED:'true'},clock=()=>Date.parse('2026-12-01T03:00:00Z'),options={now:clock,authorize:()=>true};
  const args=[f.id,f.auth,f.input.key,f.input.accessToken];
  const before=remote.calls.length;
@@ -203,12 +205,12 @@ test('I5 internal bridge requires both credentials, bound plan lock, server auth
  assert.equal(confirmed.status,'CONFIRMED');assert.equal(remote.calls.filter(c=>c.method==='POST').length,2);
  const status=await (await worker.fetch(new Request('https://fixture.test/api/interop/checkouts/'+prepared.orderId,{headers:{'X-Interop-Token':f.input.accessToken}}),f.env)).json();
  assert.equal(status.status,'CONFIRMED');assert.equal(status.paymentVerified,false);
- await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true}).prepare(f.id,f.auth,f.input),e=>e.code==='CHECKOUT_ALREADY_STARTED');
+ await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY).prepare(f.id,f.auth,f.input),e=>e.code==='CHECKOUT_ALREADY_STARTED');
  assert.equal(remote.calls.filter(c=>c.method==='POST').length,2);
 });
 test('I5 internal bridge refuses a checkout whose plan lock was lost or replaced',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
- await createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true}).prepare(f.id,f.auth,f.input);
+ await createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY).prepare(f.id,f.auth,f.input);
  await f.env.DB.prepare('UPDATE jt_plans SET order_lock=? WHERE id=?').bind('different-lock',f.id).run();
  const bridge=createInternalCheckoutBridge({...f.env,BOOKING_ENABLED:'true'},remote.fetcher,{authorize:()=>true});
  await assert.rejects(bridge.hold(f.id,f.auth,f.input.key,f.input.accessToken),e=>e.code==='SOURCE_LOCK_MISMATCH');
@@ -221,15 +223,15 @@ test('I5 internal bridge is not imported by Worker routes or legacy orders',()=>
 test('payment preparation: explicit server and customer opt-in, no silent fallback, no HOLD on unsupported provider',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport');
  const input={...f.input,paymentMode:'simulated'};
- await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true}).prepare(f.id,f.auth,input),e=>e.code==='PAYMENT_MODE_NOT_ALLOWED');
+ await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY).prepare(f.id,f.auth,input),e=>e.code==='PAYMENT_MODE_NOT_ALLOWED');
  assert.equal(remote.calls.length,0);
- await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true},{allowSimulatedPaymentPreparation:true}).prepare(f.id,f.auth,input),e=>e.code==='PAYMENT_CAPABILITY_NOT_READY');
+ await assert.rejects(createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY,{allowSimulatedPaymentPreparation:true}).prepare(f.id,f.auth,input),e=>e.code==='PAYMENT_CAPABILITY_NOT_READY');
  assert.ok(remote.calls.every(c=>c.method==='GET'));assert.equal((await f.env.DB.prepare('SELECT order_lock FROM jt_plans WHERE id=?').bind(f.id).first()).order_lock,null);
  assert.equal((await f.env.DB.prepare('SELECT COUNT(*) AS n FROM jt_checkout_requests').first()).n,1);
 });
 test('payment alignment: paid prepare, authorized HOLD/CONFIRM, voucher and receipt read model; no duplicate inventory reduction',async t=>{
  const f=await planSetup(t),remote=mockProvider('transport',2,{simulatedPayment:true});
- const input={...f.input,paymentMode:'simulated'},gateway=createInteropPlanPreparation(f.env,remote.fetcher,{verifySelection:()=>true},{allowSimulatedPaymentPreparation:true});
+ const input={...f.input,paymentMode:'simulated'},gateway=createInteropPlanPreparation(f.env,remote.fetcher,FIXTURE_POLICY,{allowSimulatedPaymentPreparation:true});
  const prepared=await gateway.prepare(f.id,f.auth,input);assert.equal(prepared.bookingPerformed,false);
  assert.equal((await f.journal.loadCheckout(prepared.orderId,input.accessToken)).intent.paymentMode,'simulated');
  assert.ok(remote.calls.every(c=>c.method==='GET'));assert.equal(remote.remaining(),2);

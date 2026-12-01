@@ -11,10 +11,10 @@ test('custom package rejects a single kind, injected prices and duplicates befor
  for(const body of [{items:[hotel]},{items:[hotel,hotel]},{items:[hotel,{...wisata,price:1}]},{items:[hotel,wisata],customer:{name:'x'}}])assert.throws(()=>validateCustomSelection(body));
  let calls=0;await assert.rejects(quoteCustomPackage({}, {items:[hotel,hotel]},async()=>{calls++;return 1}));assert.equal(calls,0);
 });
-test('custom bundle quote applies configured server discount only when every component is available',async()=>{
+test('custom bundle quote ignores old discount config for new quotes',async()=>{
  const env={CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'5'};const lookup=async(_e,x)=>x.type==='hotel'?850000:180000;
- const q=await quoteCustomPackage(env,{items:[hotel,wisata]},lookup);assert.equal(q.pricing.componentsSubtotal,1030000);assert.equal(q.pricing.bundleDiscount,51500);assert.equal(q.pricing.total,978500);assert.equal(q.available,true);
- const fail=await quoteCustomPackage(env,{items:[hotel,wisata]},async(_e,x)=>{if(x.type==='hotel')throw Error('offline');return 180000});assert.equal(fail.available,false);assert.equal(fail.pricing.bundleDiscount,0);assert.equal(discountFor({},2,100000),0);assert.throws(()=>discountFor({CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'99'},2,100000));
+ const q=await quoteCustomPackage(env,{items:[hotel,wisata]},lookup);assert.equal(q.pricing.componentsSubtotal,1030000);assert.equal(q.pricing.bundleDiscount,0);assert.equal(q.pricing.total,1030000);assert.equal(q.available,true);
+ const fail=await quoteCustomPackage(env,{items:[hotel,wisata]},async(_e,x)=>{if(x.type==='hotel')throw Error('offline');return 180000});assert.equal(fail.available,false);assert.equal(fail.pricing.bundleDiscount,0);assert.equal(discountFor({},2,100000),0);assert.equal(discountFor({CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'99'},2,100000),0);
 });
 test('verified journal exposes only the shortest all-held expiry; no hold countdown for not started or unresolved',()=>{
  const checkout={orderId:'JT-'+'a'.repeat(32),externalRef:'fixture',intent:{paymentMode:'simulated'},offers:[{provider:'hotel'},{provider:'wisata'}]};
@@ -69,7 +69,7 @@ test('curated editorial recipes resolve only real catalog IDs, cover >=12 when s
  const a=await materializeCurated(env,hotels,rooms,destinations,2);
  const b=await materializeCurated(env,[...hotels].reverse(),[...rooms].reverse(),[...destinations].reverse(),2);
  assert.ok(a.length>=12);assert.deepEqual(a,b);assert.equal(new Set(a.map(p=>p.id)).size,a.length);
- for(const p of a){assert.ok(p.catalogVerified&&p.active);assert.ok(p.id.length<=64);for(const c of p.components){if(c.kind==='hotel')assert.ok(rooms.some(r=>r.hotelId===c.hotelId&&r.roomId===c.roomId));else assert.ok(destinations.some(d=>d.id===c.destinationId));}}
+ for(const p of a){assert.ok(p.catalogVerified&&p.active);assert.equal(p.bundleDiscount.value,0);assert.ok(p.id.length<=64);for(const c of p.components){if(c.kind==='hotel')assert.ok(rooms.some(r=>r.hotelId===c.hotelId&&r.roomId===c.roomId));else assert.ok(destinations.some(d=>d.id===c.destinationId));}}
  assert.equal((await materializeCurated(env,hotels,[],destinations,2)).length,0);
  assert.equal((await materializeCurated(env,hotels,rooms,destinations,5)).length,0);
  const changed=await materializeCurated(env,hotels,rooms.filter(r=>r.roomId!==a[0].components[0].roomId),destinations,2);
@@ -86,8 +86,8 @@ import vm from 'node:vm';
 
 test('Phase 3 package approval is bound to exact gross, discount, payable and material selection',async()=>{
  const q=await quoteCustomPackage({CUSTOM_BUNDLE_DISCOUNT_PERCENT_2:'5'},{items:[hotel,wisata]},async(_e,it)=>it.type==='hotel'?850000:180000);
- const approved={approvedItems:[hotel,wisata],approvedDiscount:51500,approvedTotal:978500};
- assert.deepEqual(validatePackageApproval(q,approved),{items:[hotel,wisata],gross:1030000,discount:51500,payable:978500});
+ const approved={approvedItems:[hotel,wisata],approvedDiscount:0,approvedTotal:1030000};
+ assert.deepEqual(validatePackageApproval(q,approved),{items:[hotel,wisata],gross:1030000,discount:0,payable:1030000});
  for(const patch of [{approvedTotal:1},{approvedDiscount:1},{approvedItems:[hotel,{...wisata,quantity:1}]},{approvedItems:[hotel,{...wisata,plannedStartTime:'11:00'}]}])
   assert.throws(()=>validatePackageApproval(q,{...approved,...patch}));
  assert.throws(()=>validatePackageApproval({...q,available:false},approved));
@@ -129,12 +129,12 @@ test('Phase 3 customer staging approval is scoped to exact checkout, secret, ori
  const approval=(await (await issueSimulationApproval(issueReq('Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN),env)).json()).approval;
  const expired=(await (await issueSimulationApproval(issueReq('Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN),env,()=>Date.now()-31*60000)).json()).approval;
  const journal=createInteropJournal(DB),now=new Date().toISOString();
- const created=await journal.reserveCheckout(key,token,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:10000,discount:500,payable:9500},items:[{item:hotel,expectedTotal:10000}]},[{provider:'hotel',entityType:'lodging',resourceId:'R1',offerId:'synthetic',quantity:1,period:{startDate:hotel.checkIn,endDate:hotel.checkOut},totalPrice:10000,currency:'IDR',generatedAt:now}]);
+ const created=await journal.reserveCheckout(key,token,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:10000,discount:0,payable:10000},items:[{item:hotel,expectedTotal:10000}]},[{provider:'hotel',entityType:'lodging',resourceId:'R1',offerId:'synthetic',quantity:1,period:{startDate:hotel.checkIn,endDate:hotel.checkOut},totalPrice:10000,currency:'IDR',generatedAt:now}]);
  const id=created.checkout.orderId,headers={Origin:origin,'X-Checkout-Key':key,'X-Interop-Token':token,'X-Simulation-Approval':approval};
  let calls=0;const fetcher=async()=>{calls++;throw Error('unexpected provider request')};
  const req=(patch={},body='{}')=>new Request(origin+'/api/interop/checkouts/recover/customer-simulation/status',{method:'POST',headers:{...headers,...patch},body});
  const status=await (await handleCustomerSimulation(req(),env,'recover','status',fetcher)).json();
- assert.equal(status.orderId,id);assert.equal(status.status,'NOT_STARTED');assert.equal(status.ledgerState,'not_created');assert.equal(status.pricing.payable,9500);
+ assert.equal(status.orderId,id);assert.equal(status.status,'NOT_STARTED');assert.equal(status.ledgerState,'not_created');assert.equal(status.pricing.payable,10000);
  for(const patch of [{'X-Interop-Token':'b'.repeat(64)},{'X-Checkout-Key':key+'x'},{'X-Simulation-Approval':approval.slice(0,-1)+(approval.endsWith('a')?'b':'a')},{'X-Simulation-Approval':expired},{Origin:'https://other.example.invalid'}])await assert.rejects(handleCustomerSimulation(req(patch),env,'recover','status',fetcher));
  await assert.rejects(handleCustomerSimulation(req(),env,'JT-'+'b'.repeat(32),'status',fetcher));
  await assert.rejects(handleCustomerSimulation(req({},'{"paid":true}'),env,id,'confirm',fetcher));assert.equal(calls,0);
@@ -154,14 +154,14 @@ test('Phase 3 shared browser payment controls follow journal state, never enable
 import {mockProvider,TOKEN} from './fixtures/interop-provider.mjs';
 import {createInteropClient} from '../src/interop.ts';
 import {simulationServiceFee} from '../src/plans.ts';
-test('Phase 3 exact simulation fee policy is explicit, zero without services and never applied to legacy booking',()=>{
+test('New simulation quotes ignore legacy fee configuration',()=>{
  const env={BOOKING_ENABLED:'false',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true',SIMULATED_SERVICE_FEE_IDR:'40000'};
- assert.equal(850000+270000+180000+simulationServiceFee(env,3),1340000);
+ assert.equal(850000+270000+180000+simulationServiceFee(env,3),1300000);
  assert.equal(simulationServiceFee(env,0),0);
  assert.equal(simulationServiceFee({...env,BOOKING_ENABLED:'true'},3),0);
  assert.equal(simulationServiceFee({...env,INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'false'},3),0);
  assert.equal(simulationServiceFee({...env,SIMULATED_SERVICE_FEE_IDR:undefined},3),0);
- assert.throws(()=>simulationServiceFee({...env,SIMULATED_SERVICE_FEE_IDR:'-1'},3));
+ assert.equal(simulationServiceFee({...env,SIMULATED_SERVICE_FEE_IDR:'-1'},3),0);
 });
 
 test('Phase 3 customer HTTP workflow: three isolated provider fixtures, stock, ledger, scoped approval, and no duplicate confirmation',async t=>{
@@ -191,7 +191,7 @@ test('Phase 3 customer HTTP workflow: three isolated provider fixtures, stock, l
   const o=result.offers[0];offers.push({provider:o.provider,entityType:o.entityType,resourceId:o.resourceId,offerId:o.offerId,period:o.period,quantity:1,totalPrice:o.totalPrice,currency:o.currency,generatedAt:result.generatedAt});
  }
  const journal=createInteropJournal(DB);
- const prepared=await journal.reserveCheckout(key,secret,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:30000,discount:1500,payable:28500},items:items.map(item=>({item,expectedTotal:10000}))},offers);
+ const prepared=await journal.reserveCheckout(key,secret,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:30000,discount:0,payable:30000},items:items.map(item=>({item,expectedTotal:10000}))},offers);
  const id=prepared.checkout.orderId;
  const approval=(await(await issueSimulationApproval(new Request(origin+'/api/interop/simulation/approval',{method:'POST',headers:{Authorization:'Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({key,tokenHash:await sha256(secret)})}),env)).json()).approval;
  const headers={Origin:origin,'X-Checkout-Key':key,'X-Interop-Token':secret,'X-Simulation-Approval':approval};
@@ -201,7 +201,7 @@ test('Phase 3 customer HTTP workflow: three isolated provider fixtures, stock, l
  assert.equal((await send('payment')).method,'QRIS_SIMULATED');
  assert.equal((await send('status')).ledgerState,'unpaid');
  assert.equal((await send('confirm')).status,'CONFIRMED');
- const verified=await send('status');assert.equal(verified.paymentVerified,true);assert.equal(verified.pricing.payable,28500);assert.equal(verified.ledgerState,'paid');
+ const verified=await send('status');assert.equal(verified.paymentVerified,true);assert.equal(verified.pricing.payable,30000);assert.equal(verified.ledgerState,'paid');
  assert.ok(verified.items.every(x=>x.paymentState==='paid'&&x.state==='CONFIRMED'));
  assert.equal((await send('confirm')).status,'BLOCKED');
  assert.deepEqual(kinds.map(k=>mocks[k].remaining()),[2,2,2]);

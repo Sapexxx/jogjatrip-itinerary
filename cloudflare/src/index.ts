@@ -2,6 +2,7 @@ import type { WorkerEnv } from './types.ts';
 import {handleLog,purgeInteropLog} from './interop-log.ts';
 import {handleInteropMonitor,monitorScope} from './interop-monitor.ts';
 import {bookingReleaseAllowed,productionReleaseReady,productionPrerequisitesConfigured,productionScope} from './contract03-release-gate.ts';
+import {createProductionCheckoutExecutor,productionCheckoutAvailable} from './contract03-production-executor.ts';
 import {PriceApprovalError} from './contract03-pricing.ts';
 import {checkoutItinerary} from './contract03-itinerary.ts';
 import {createInteropJournal} from './interop-journal.ts';
@@ -40,6 +41,21 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   if(!eventScope(env))fail(404,'Endpoint tidak tersedia');
   const plan=await authorizedPlan(env,p[3],req);
   return Response.json(await planEventHint(env,plan.activities,plan.updatedAt),{headers:{'Cache-Control':'no-store'}});
+ }
+ // Production customer routes are independently scoped. Never dispatch into staging or legacy.
+ if(p[1]==='interop'&&p[2]==='production'){
+  if(!productionCheckoutAvailable(env,u.origin))fail(503,'Pemesanan produksi belum diotorisasi');
+  const executor=createProductionCheckoutExecutor(env);
+  if(p.length===6&&p[3]==='operator'&&p[5]==='observations'&&method==='GET')return executor.inspectForOperator(req,p[4]);
+  if(method!=='POST')fail(404,'Endpoint tidak tersedia');
+  if(p.length===6&&p[3]==='packages'&&p[5]==='prepare')return executor.preparePackage(req,p[4]);
+  if(p.length===6&&p[3]==='itineraries'&&p[5]==='prepare')return executor.preparePlan(req,p[4]);
+  if(p.length===6&&p[3]==='checkouts'){
+   if(p[5]==='accept-selection')return executor.acceptSelection(req,p[4]);
+   if(p[5]==='cancel-line')return executor.cancelLine(req,p[4]);
+   return executor.action(req,p[4],p[5]);
+  }
+  fail(404,'Endpoint tidak tersedia');
  }
  // I5: recover the original persisted checkout without repeating preflight or creating an order.
  if(p.length===5&&p[1]==='interop'&&p[2]==='itineraries'&&p[4]==='prepare'&&method==='GET'){
@@ -91,7 +107,7 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
   return new Response(JSON.stringify(snapshot),{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}});
  }
  if(p.length===2&&p[1]==='semantic'&&method==='GET')return json(semanticVocabulary);
- if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:bookingReleaseAllowed(env,u.origin),productionReleaseReady:productionReleaseReady(env,u.origin),productionPrerequisitesConfigured:productionPrerequisitesConfigured(env,u.origin),simulationCustomerEnabled:simulationCustomerEnabled(env,u.origin),phase4DemoEnabled:demoEnabled(env,u.origin),bookingEventFeedEnabled:!!eventScope(env),interopMonitorEnabled:!!monitorScope(env,u.origin),singleServiceBuilderEnabled:singleServiceEnabled(env),contract03PricingEnabled:env.INTEROP_CONTRACT03_PRICING_ENABLED==='true',contract03CheckoutEnabled:checkout03Enabled(env),contract03CancelEnabled:cancellationStagingEnabled(env,u.origin)&&simulationCustomerEnabled(env,u.origin),interopPreparationEnabled:!productionScope(env,u.origin)&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:!productionScope(env,u.origin)&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
+ if(p.length===2&&p[1]==='health'&&method==='GET')return json({service:'JogjaTrip',status:'ok',storage:'cloudflare-d1',bookingEnabled:bookingReleaseAllowed(env,u.origin),productionReleaseReady:productionReleaseReady(env,u.origin),productionCheckoutEnabled:productionCheckoutAvailable(env,u.origin),productionPrerequisitesConfigured:productionPrerequisitesConfigured(env,u.origin),simulationCustomerEnabled:simulationCustomerEnabled(env,u.origin),phase4DemoEnabled:demoEnabled(env,u.origin),bookingEventFeedEnabled:!!eventScope(env),interopMonitorEnabled:!!monitorScope(env,u.origin),singleServiceBuilderEnabled:singleServiceEnabled(env),contract03PricingEnabled:env.INTEROP_CONTRACT03_PRICING_ENABLED==='true',contract03CheckoutEnabled:checkout03Enabled(env),contract03CancelEnabled:(productionCheckoutAvailable(env,u.origin)&&env.INTEROP_CONTRACT03_CANCEL_ENABLED==='true')||(cancellationStagingEnabled(env,u.origin)&&simulationCustomerEnabled(env,u.origin)),interopPreparationEnabled:!productionScope(env,u.origin)&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',simulatedPaymentPreparationEnabled:!productionScope(env,u.origin)&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'&&env.BOOKING_ENABLED==='false',providers:{hotel:!!env.HOTEL_API_URL,wisata:!!env.WISATA_API_URL,transport:!!env.TRANSPORT_API_URL},note:'Konfigurasi URL bukan pemeriksaan konektivitas provider'});
  if(p.length===3&&p[1]==='catalog'&&method==='GET')return json(await catalog(env,p[2],u.searchParams.get('region')||'',u.searchParams));
  if(p.length===2&&p[1]==='recommendations'&&method==='GET')return json(await recommendations(env,u.searchParams.get('hotelId')||''));
  if(p.length===2&&p[1]==='quote'&&method==='POST')return json(await quote(env,await readJSON(req)));
@@ -132,4 +148,4 @@ async function handle(req: Request,env: WorkerEnv): Promise<Response>{if(!env.DB
  }
  fail(404,'Endpoint tidak tersedia')
 }
-export default {async scheduled(_controller:unknown,env:WorkerEnv){await Promise.all([eventScope(env)?syncBookingEvents(env):Promise.resolve(),observeConfirmStaging(env),maintainCheckoutStaging(env),purgeInteropLog(env)])},async fetch(request: Request,env: WorkerEnv): Promise<Response>{try{return await handle(request,env)}catch(err){if(err instanceof PriceApprovalError)return json({error:err.message,changes:err.changes},409);if(err instanceof ApiError)return json({error:err.message},err.code);if(err instanceof PreparationError){return new Response(JSON.stringify({error:err.code}),{status:err.status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}if(err instanceof JournalError){return new Response(JSON.stringify({error:err.status===404?'Checkout tidak ditemukan atau token tidak valid':'Status checkout belum dapat diverifikasi'}),{status:err.status===404?404:409,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}console.error('Worker error',err?.stack||err);return json({error:'Kesalahan server. Periksa Workers Logs dan konfigurasi D1.'},503)}}};
+export default {async scheduled(_controller:unknown,env:WorkerEnv){await Promise.all([eventScope(env)?syncBookingEvents(env):Promise.resolve(),observeConfirmStaging(env),maintainCheckoutStaging(env),createProductionCheckoutExecutor(env).observe(),createProductionCheckoutExecutor(env).maintain(),purgeInteropLog(env)])},async fetch(request: Request,env: WorkerEnv): Promise<Response>{try{return await handle(request,env)}catch(err){if(err instanceof PriceApprovalError)return json({error:err.message,changes:err.changes},409);if(err instanceof ApiError)return json({error:err.message},err.code);if(err instanceof PreparationError){return new Response(JSON.stringify({error:err.code}),{status:err.status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}if(err instanceof JournalError){return new Response(JSON.stringify({error:err.status===404?'Checkout tidak ditemukan atau token tidak valid':'Status checkout belum dapat diverifikasi'}),{status:err.status===404?404:409,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}})}console.error('Worker error',err?.stack||err);return json({error:'Kesalahan server. Periksa Workers Logs dan konfigurasi D1.'},503)}}};

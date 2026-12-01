@@ -30,7 +30,7 @@ export async function quotePackageWithSwap(env:WorkerEnv,p:any,body:any){
  if(!s||Object.keys(s).length!==2||typeof s.hotelId!=='string'||typeof s.roomId!=='string')fail(400,'Pilihan hotel pengganti tidak valid');
  const match=(await pool(env,p,body.guests)).find(x=>x.hotelId===s.hotelId&&x.roomId===s.roomId);if(!match)fail(409,'Hotel pengganti tidak sesuai wilayah atau tipe kamar');
  const template={...p,components:p.components.map(c=>c.id===match.component.id?{...c,hotelId:s.hotelId,roomId:s.roomId}:c)};
- const q=await expand(env,template,body);return {...q,hotelSwap:{hotelId:s.hotelId,roomId:s.roomId},note:'Hotel pengganti dipilih pengguna; diskon masih bersyarat; stok belum ditahan.'};
+ const q=await expand(env,template,body);return {...q,hotelSwap:{hotelId:s.hotelId,roomId:s.roomId},note:'Hotel pengganti dipilih pengguna; harga diperiksa ulang; stok belum ditahan.'};
 }
 
 

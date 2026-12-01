@@ -33,6 +33,8 @@ export interface WorkerEnv {
   INTEROP_LOG_READ_TOKEN?:string;
   INTEROP_MONITOR_ENABLED?:string;
   PRODUCTION_RELEASE_APPROVED?:string;
+  // Secret only; distinct from every partner, event, log and staging token.
+  PRODUCTION_RECOVERY_OPERATOR_TOKEN?:string;
   INTEROP_LOG_HOTEL_TOKEN?:string;
   INTEROP_LOG_TRANSPORT_TOKEN?:string;
   INTEROP_LOG_WISATA_TOKEN?:string;
