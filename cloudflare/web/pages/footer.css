@@ -1,0 +1,27 @@
+/* Footer: preserve the existing palette and typography; no transaction state in global navigation. */
+.jt-site-footer{display:block;background:var(--bg-surface);color:var(--text-muted);padding:var(--s-6) max(5%,calc((100vw - 1240px)/2)) var(--s-4);font-size:var(--fs-meta);border-top:1px solid var(--border)}
+.jt-footer-inner{max-width:1240px;margin:auto;min-width:0}
+.jt-footer-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:var(--s-7);align-items:start;padding-bottom:var(--s-5)}
+.jt-site-footer .brand{color:var(--text);font-size:var(--fs-lg);letter-spacing:-.035em;white-space:normal}
+.jt-site-footer .brand-symbol{width:36px;height:36px;font-size:var(--fs-body);border-radius:var(--r-md)}
+.jt-footer-intro p{max-width:36ch;margin:var(--s-4) 0;color:var(--text-muted);font-size:var(--fs-meta);line-height:var(--lh-body)}
+.jt-footer-location{display:flex;align-items:center;gap:var(--s-2);font-size:var(--fs-caption);color:var(--text-muted)}
+.jt-footer-location .ui-icon{color:var(--accent)}
+.jt-site-footer h2{font:700 var(--fs-body)/var(--lh-tight) var(--font-body);letter-spacing:normal;color:var(--text);margin:0 0 var(--s-3)}
+.jt-footer-nav{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.jt-footer-nav a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:0 var(--s-1);color:var(--accent);font-weight:500;text-decoration:none;border-radius:var(--r-sm)}
+.jt-footer-nav a:hover{text-decoration:underline;background:var(--accent-bg)}
+.jt-footer-partners ul{list-style:none;padding:0;margin:0;display:grid;gap:var(--s-3)}
+.jt-footer-partners li{display:flex;align-items:center;gap:var(--s-3);min-width:0}
+.jt-footer-partners strong,.jt-footer-partners small{display:block}
+.jt-footer-partners strong{color:var(--text);font-weight:600}
+.jt-footer-partners small{color:var(--text-muted)}
+.jt-footer-provider-icon{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:var(--r-sm)}
+.jt-footer-hotel{background:var(--provider-hotel-bg);color:var(--provider-hotel-fg)}
+.jt-footer-transport{background:var(--provider-trans-bg);color:var(--provider-trans-fg)}
+.jt-footer-wisata{background:var(--provider-wisata-bg);color:var(--provider-wisata-fg)}
+.jt-footer-bottom{border-top:1px solid var(--border);padding-top:var(--s-4)}
+.jt-footer-bottom>p{margin:0;font-size:var(--fs-caption);color:var(--text-muted);line-height:var(--lh-body)}
+.jt-site-footer a:focus-visible{outline:var(--focus-ring);outline-offset:2px}
+@media(max-width:800px){.jt-site-footer{padding:var(--s-6) var(--s-5) var(--s-4)}.jt-footer-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-5)}.jt-footer-intro{grid-column:1/-1}}
+@media(max-width:390px){.jt-site-footer{padding:var(--s-5) var(--s-4) var(--s-3)}.jt-footer-grid{gap:var(--s-4)}.jt-footer-partners li{gap:var(--s-2)}.jt-footer-provider-icon{width:32px;height:32px}}
