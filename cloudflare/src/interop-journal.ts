@@ -132,6 +132,8 @@ export function createInteropJournal(db:D1Binding,options:{now?:()=>number;lease
   const lookup=()=>db.prepare('SELECT * FROM jt_checkout_requests WHERE key_hash=?').bind(keyHash).first();
   const replay=(row:any)=>{demand(row.access_hash===accessHash,'CHECKOUT_KEY_CONFLICT',409);demand(row.request_hash===requestHash,'IDEMPOTENCY_CONFLICT',409);return {created:false,checkout:rowCheckout(row)}};
   const prior=await lookup();if(prior)return replay(prior);
+  // Historical intents remain replayable, but no new record can apply a subsidy or fee.
+  demand((normalized.serviceFee??0)===0&&(normalized.packagePricing?.discount??0)===0,'NEW_PRICING_POLICY_VIOLATION',409);
   const prepared=normalizeOffers(normalized,offers),id='JT-'+hex(crypto.getRandomValues(new Uint8Array(16))),createdAt=iso();
   const result=await db.prepare('INSERT INTO jt_checkout_requests(order_id,key_hash,access_hash,request_hash,execution_mode,intent_json,offers_json,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(key_hash) DO NOTHING').bind(id,keyHash,accessHash,requestHash,'CONTRACT_0_2',canonical(normalized),canonical(prepared),createdAt).run();
   const row=await lookup();demand(row,'CHECKOUT_WRITE_UNVERIFIED',503);

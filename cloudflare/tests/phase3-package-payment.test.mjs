@@ -69,7 +69,7 @@ test('curated editorial recipes resolve only real catalog IDs, cover >=12 when s
  const a=await materializeCurated(env,hotels,rooms,destinations,2);
  const b=await materializeCurated(env,[...hotels].reverse(),[...rooms].reverse(),[...destinations].reverse(),2);
  assert.ok(a.length>=12);assert.deepEqual(a,b);assert.equal(new Set(a.map(p=>p.id)).size,a.length);
- for(const p of a){assert.ok(p.catalogVerified&&p.active);assert.ok(p.id.length<=64);for(const c of p.components){if(c.kind==='hotel')assert.ok(rooms.some(r=>r.hotelId===c.hotelId&&r.roomId===c.roomId));else assert.ok(destinations.some(d=>d.id===c.destinationId));}}
+ for(const p of a){assert.ok(p.catalogVerified&&p.active);assert.equal(p.bundleDiscount.value,0);assert.ok(p.id.length<=64);for(const c of p.components){if(c.kind==='hotel')assert.ok(rooms.some(r=>r.hotelId===c.hotelId&&r.roomId===c.roomId));else assert.ok(destinations.some(d=>d.id===c.destinationId));}}
  assert.equal((await materializeCurated(env,hotels,[],destinations,2)).length,0);
  assert.equal((await materializeCurated(env,hotels,rooms,destinations,5)).length,0);
  const changed=await materializeCurated(env,hotels,rooms.filter(r=>r.roomId!==a[0].components[0].roomId),destinations,2);
@@ -129,12 +129,12 @@ test('Phase 3 customer staging approval is scoped to exact checkout, secret, ori
  const approval=(await (await issueSimulationApproval(issueReq('Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN),env)).json()).approval;
  const expired=(await (await issueSimulationApproval(issueReq('Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN),env,()=>Date.now()-31*60000)).json()).approval;
  const journal=createInteropJournal(DB),now=new Date().toISOString();
- const created=await journal.reserveCheckout(key,token,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:10000,discount:500,payable:9500},items:[{item:hotel,expectedTotal:10000}]},[{provider:'hotel',entityType:'lodging',resourceId:'R1',offerId:'synthetic',quantity:1,period:{startDate:hotel.checkIn,endDate:hotel.checkOut},totalPrice:10000,currency:'IDR',generatedAt:now}]);
+ const created=await journal.reserveCheckout(key,token,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:10000,discount:0,payable:10000},items:[{item:hotel,expectedTotal:10000}]},[{provider:'hotel',entityType:'lodging',resourceId:'R1',offerId:'synthetic',quantity:1,period:{startDate:hotel.checkIn,endDate:hotel.checkOut},totalPrice:10000,currency:'IDR',generatedAt:now}]);
  const id=created.checkout.orderId,headers={Origin:origin,'X-Checkout-Key':key,'X-Interop-Token':token,'X-Simulation-Approval':approval};
  let calls=0;const fetcher=async()=>{calls++;throw Error('unexpected provider request')};
  const req=(patch={},body='{}')=>new Request(origin+'/api/interop/checkouts/recover/customer-simulation/status',{method:'POST',headers:{...headers,...patch},body});
  const status=await (await handleCustomerSimulation(req(),env,'recover','status',fetcher)).json();
- assert.equal(status.orderId,id);assert.equal(status.status,'NOT_STARTED');assert.equal(status.ledgerState,'not_created');assert.equal(status.pricing.payable,9500);
+ assert.equal(status.orderId,id);assert.equal(status.status,'NOT_STARTED');assert.equal(status.ledgerState,'not_created');assert.equal(status.pricing.payable,10000);
  for(const patch of [{'X-Interop-Token':'b'.repeat(64)},{'X-Checkout-Key':key+'x'},{'X-Simulation-Approval':approval.slice(0,-1)+(approval.endsWith('a')?'b':'a')},{'X-Simulation-Approval':expired},{Origin:'https://other.example.invalid'}])await assert.rejects(handleCustomerSimulation(req(patch),env,'recover','status',fetcher));
  await assert.rejects(handleCustomerSimulation(req(),env,'JT-'+'b'.repeat(32),'status',fetcher));
  await assert.rejects(handleCustomerSimulation(req({},'{"paid":true}'),env,id,'confirm',fetcher));assert.equal(calls,0);
@@ -191,7 +191,7 @@ test('Phase 3 customer HTTP workflow: three isolated provider fixtures, stock, l
   const o=result.offers[0];offers.push({provider:o.provider,entityType:o.entityType,resourceId:o.resourceId,offerId:o.offerId,period:o.period,quantity:1,totalPrice:o.totalPrice,currency:o.currency,generatedAt:result.generatedAt});
  }
  const journal=createInteropJournal(DB);
- const prepared=await journal.reserveCheckout(key,secret,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:30000,discount:1500,payable:28500},items:items.map(item=>({item,expectedTotal:10000}))},offers);
+ const prepared=await journal.reserveCheckout(key,secret,{customer:{name:'Synthetic customer',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:30000,discount:0,payable:30000},items:items.map(item=>({item,expectedTotal:10000}))},offers);
  const id=prepared.checkout.orderId;
  const approval=(await(await issueSimulationApproval(new Request(origin+'/api/interop/simulation/approval',{method:'POST',headers:{Authorization:'Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({key,tokenHash:await sha256(secret)})}),env)).json()).approval;
  const headers={Origin:origin,'X-Checkout-Key':key,'X-Interop-Token':secret,'X-Simulation-Approval':approval};
@@ -201,7 +201,7 @@ test('Phase 3 customer HTTP workflow: three isolated provider fixtures, stock, l
  assert.equal((await send('payment')).method,'QRIS_SIMULATED');
  assert.equal((await send('status')).ledgerState,'unpaid');
  assert.equal((await send('confirm')).status,'CONFIRMED');
- const verified=await send('status');assert.equal(verified.paymentVerified,true);assert.equal(verified.pricing.payable,28500);assert.equal(verified.ledgerState,'paid');
+ const verified=await send('status');assert.equal(verified.paymentVerified,true);assert.equal(verified.pricing.payable,30000);assert.equal(verified.ledgerState,'paid');
  assert.ok(verified.items.every(x=>x.paymentState==='paid'&&x.state==='CONFIRMED'));
  assert.equal((await send('confirm')).status,'BLOCKED');
  assert.deepEqual(kinds.map(k=>mocks[k].remaining()),[2,2,2]);

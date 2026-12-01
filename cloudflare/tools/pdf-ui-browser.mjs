@@ -46,8 +46,8 @@ try{
   const nav=await call('Page.navigate',{url:base+'/pdf-demo.html?auditViewport='+width+'#/susun'});if(nav.errorText)throw Error('Navigation failed: '+nav.errorText);
   await until('document.readyState==="complete"&&!!document.querySelector("#demoMain h1")');await capture(width,1,'Susun liburan Jogja');
   await click('go','rencana');await capture(width,2,'Rencana perjalanan');
-  await check(width,'default total','document.body.innerText.includes("Rp1.340.000")');
-  await click('scope','hotel');await check(width,'partial scope','document.body.innerText.includes("Rp490.000")');await click('scope','hotel');
+  await check(width,'default total','document.body.innerText.includes("Rp1.300.000")');
+  await click('scope','hotel');await check(width,'partial scope','document.body.innerText.includes("Rp450.000")');await click('scope','hotel');
   await click('checkout-custom');await capture(width,3,'Tinjau dan bayar');
   await check(width,'no hold before consent','document.body.innerText.includes("Belum ditahan")&&document.querySelector("[data-action=pay-start]").disabled');
   await change('consent',true);await click('pay-start');await check(width,'hold after explicit action','document.querySelector("#holdStatus").textContent.includes("Hold simulasi")');await click('pay-confirm');
