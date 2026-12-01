@@ -1,0 +1,55 @@
+name: Fase 11 production public GET preflight (NO MUTATION)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/phase11-production-readonly-preflight.yml'
+      - 'cloudflare/tools/phase11-production-readonly-preflight.mjs'
+      - 'cloudflare/tests/phase11-production-readonly-preflight.test.mjs'
+      - 'docs/PHASE11_PRODUCTION_CONTROLLED_TEST_PLAN.md'
+permissions:
+  contents: read
+jobs:
+  production-public-readonly:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-prod-readonly-1c-1d-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Guard tests production GET allowlist, no mutation, I6 NO-GO
+        run: node --test tests/phase11-production-readonly-preflight.test.mjs
+      - name: Only seven pinned unauthenticated GET requests to public production origins
+        run: node tools/phase11-production-readonly-preflight.mjs
+      - name: Fail closed unless all acceptance cases remain deferred
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync('phase11-production-report/readiness.json','utf8'));
+          assert.equal(r.kind,'PHASE11_PRODUCTION_READ_ONLY_PROBE_NOT_ACCEPTANCE');
+          assert.equal(r.checks.length,7);
+          assert.ok(r.checks.every(x=>x.scope==='PRODUCTION_READ_ONLY'&&x.method==='GET'&&!x.mutationTested));
+          assert.equal(r.realE2e.passed,0);
+          assert.equal(r.realE2e.deferred,24);
+          assert.equal(r.realIndependence.passed,0);
+          assert.equal(r.realIndependence.pending,3);
+          assert.equal(r.httpMutationCount,0);
+          assert.equal(r.productionDeploymentCount,0);
+          assert.equal(r.featureFlagChanges,0);
+          assert.equal(r.releaseGate,'NO_GO');
+          console.log('PASS: Production GET reachability is not acceptance, I6 NO-GO');
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase11-production-public-get-not-acceptance
+          path: cloudflare/phase11-production-report/
+          retention-days: 14
