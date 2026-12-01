@@ -1,0 +1,89 @@
+name: Fase 11 closed staging refresh (owner approved)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - '.github/workflows/phase11-closed-staging-refresh.yml'
+      - 'cloudflare/tools/phase11-closed-staging-refresh.mjs'
+      - 'cloudflare/tests/phase11-closed-staging-refresh.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: jogjatrip-phase3-staging
+  cancel-in-progress: false
+jobs:
+  guard:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-closed-staging-refresh-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node tools/phase11-closed-staging-refresh.mjs source
+      - run: node --test tests/phase11-closed-staging-refresh.test.mjs
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run typecheck
+      - run: npx --no-install wrangler deploy --config wrangler.phase3-staging.jsonc --dry-run
+  deploy-closed:
+    needs: guard
+    if: github.event.action == 'labeled' && github.event.label.name == 'staging-smoke-approved' && github.event.sender.login == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-closed-staging-refresh-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - name: Verify closed runtime and empty isolated D1 before deployment
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 50c5789f4e6e123745c2fbf3004e1c44
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
+        run: |
+          mkdir -p closed-staging-report
+          node tools/phase11-closed-staging-refresh.mjs runtime > closed-staging-report/before.json
+      - name: Deploy only staging Worker with flags OFF, no migration
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 50c5789f4e6e123745c2fbf3004e1c44
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
+        run: npx --no-install wrangler deploy --config wrangler.phase3-staging.jsonc
+      - name: Verify runtime remains closed and journal unchanged
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 50c5789f4e6e123745c2fbf3004e1c44
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
+        run: |
+          node tools/phase11-closed-staging-refresh.mjs runtime > closed-staging-report/after.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';
+          const a=JSON.parse(fs.readFileSync('closed-staging-report/before.json')),b=JSON.parse(fs.readFileSync('closed-staging-report/after.json'));
+          assert.notEqual(a.version,b.version,'No new staging version verified');assert.deepEqual(a.counts,b.counts);
+          JS
+      - name: Staging own health and exact asset hashes (GET only)
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if node tools/phase11-closed-staging-refresh.mjs smoke > closed-staging-report/smoke.json; then exit 0; fi
+            sleep 4
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase11-closed-staging-refresh-evidence
+          path: cloudflare/closed-staging-report/
+          retention-days: 14
