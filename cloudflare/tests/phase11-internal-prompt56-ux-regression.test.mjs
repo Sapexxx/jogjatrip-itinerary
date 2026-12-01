@@ -35,6 +35,9 @@ test('user-facing CTAs avoid jargon and correctly describe read-only review stag
 test('strict Contract 0.3 UI has only one payment total, no inherited fee and no invented hold',()=>{
   assert.match(packages,/const strict=window\.JTContract03PricingEnabled===true/);
   assert.match(packages,/const legacyDiscount=!strict/);
+  assert.match(packages,/function readableQuoteName\(item\)/);
+  assert.match(packages,/escapeHTML\(readableQuoteName\(x.item\)\)/);
+  assert.doesNotMatch(packages,/<strong>\$\{escapeHTML\(x\.componentId\)\}<\/strong>/);
   assert.match(packages,/Total pembayaran \(simulasi\)/);
   assert.match(packages,/Harga baru diperiksa dan berlaku untuk peninjauan maksimal 5 menit/);
   assert.match(packages,/Stok belum ditahan/);
