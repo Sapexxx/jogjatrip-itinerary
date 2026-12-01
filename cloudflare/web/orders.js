@@ -43,7 +43,7 @@ function jdRender(result){const o=result.order||result,details=result.details||[
 }
 let jdLoading=false;
 async function jdFetch(sync=false){const id=jd('#lookupId').value.trim(),token=jd('#lookupToken').value.trim();if(!id||!token){toast('Masukkan ID pesanan dan token akses');return}if(jdLoading)return;jdLoading=true;const button=jd(sync?'#syncBtn':'#lookupBtn');if(button)button.disabled=true;const target=jd('#lookupResult');target.innerHTML='<div class="jd-loading">Memeriksa reservasi dan mengambil nama layanan dari API…</div>';
- try {const result=await request('/api/orders/'+encodeURIComponent(id)+'/details',{headers:{'X-Order-Token':token}});jdRender(result);if(sync)toast('Status dan detail reservasi diperbarui dari penyedia yang tersedia')}catch(e){target.innerHTML=`<div class="jd-warning">Tidak dapat memuat detail reservasi: ${jdEsc(e.message)}</div>`;toast(e.message)}finally{jdLoading=false;if(button)button.disabled=false}}
+ try {const result=await request('/api/orders/'+encodeURIComponent(id)+'/details',{headers:{'X-Order-Token':token}});jdRender(result);if(sync)toast('Status dan detail reservasi diperbarui dari penyedia yang tersedia')}catch(e){target.innerHTML=`<div class="jd-warning">Tidak dapat memuat detail reservasi. Periksa kode akses atau coba lagi saat penyedia tersedia.</div>`;toast('Status pesanan belum dapat diperiksa. Coba lagi; jangan melakukan pemesanan ulang.') }finally{jdLoading=false;if(button)button.disabled=false}}
 // Replace older generic status output and the two original click paths.
 async function lookup(){return jdFetch(false)}
 jd('#lookupBtn').onclick=()=>jdFetch(false);
