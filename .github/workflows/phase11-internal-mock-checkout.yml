@@ -70,7 +70,7 @@ jobs:
         run: |
           node --experimental-strip-types tools/phase10-acceptance-rehearsal.mjs
           cp phase10-report/simulation-results.json phase11-mock-report/scenarios.json
-          cp phase10-report/simulation-results.csv phase11-mock-report/scenarios.csv
+          cp phase10-report/simulation-matrix.csv phase11-mock-report/scenarios.csv
       - name: Enforce no false PASS or live provider claims
         run: |
           node --input-type=module <<'JS'
