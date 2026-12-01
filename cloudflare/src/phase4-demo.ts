@@ -24,7 +24,7 @@ export function createDemo(id:string,source:Source,scenario:Scenario,now:number,
  const defaults:Kind[]=source==='hotel'?['hotel']:source==='transport'?['transport']:['wisata','transport','hotel'];
  if(scope!==undefined&&(!Array.isArray(scope)||!scope.length||scope.length>3||new Set(scope).size!==scope.length||scope.some(k=>!defaults.includes(k))||source==='package'&&scope.length<2))fail(400,'Cakupan contoh tidak valid');
  const kinds=scope?defaults.filter(k=>scope.includes(k)):defaults;
- const gross=kinds.reduce((n,k)=>n+amounts[k],0),discount=source==='package'?Math.floor(gross*5/100):0,fee=source==='itinerary'?40000:0;
+ const gross=kinds.reduce((n,k)=>n+amounts[k],0),discount=0,fee=0;
  const paid=['success','confirm-rejected','unknown'].includes(scenario)?gross-discount+fee:0;
  const affected=kinds.includes('hotel')?'hotel':kinds[0];
  const components:Component[]=kinds.map(kind=>{
@@ -49,10 +49,10 @@ export function changeDemo(input:Demo,action:string,option:string|undefined,now:
   if(!options)fail(409,'Tidak ada komponen gagal yang dapat dipulihkan');
   const item=d.components.find(x=>x.kind===options.kind&&x.state==='REJECTED')!;
   if(action==='refund'){
-   if(options.refundExtra)fail(409,'Perubahan diskon memerlukan peninjauan operator');
+   if(options.refundExtra)fail(409,'Nilai refund tambahan memerlukan peninjauan operator');
    d.refunded+=options.refund;d.paid-=options.refund;d.discount=0;if(!d.components.some(x=>x!==item))d.fee=0;
    item.state='REFUNDED';d.paymentState=d.paid===0?'refunded':'partially_refunded';d.status=d.paid===0?'REFUNDED':'PARTIAL_RESOLVED';
-   log('Refund simulasi '+options.refund+' IDR; diskon dihitung ulang, komponen lain tetap.');
+   log('Refund simulasi '+options.refund+' IDR; komponen lain tetap.');
   }else{
    const alt=options.alternatives.find(x=>x.id===option);
    if(!alt||!options.replacementAvailable)fail(409,'Pilihan contoh sudah kedaluwarsa atau tidak valid');

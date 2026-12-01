@@ -16,9 +16,9 @@ function priceSummary({selected,prices,mode='custom',packagePrice=null,serviceFe
  if(mode!=='custom'&&mode!=='package')throw Error('INVALID_MODE');
  if(mode==='package'){
   if(!integer(packagePrice))throw Error('INVALID_PACKAGE_TOTAL');
-  // PDF package totals INCLUDE service fee. Do not add it twice.
-  return {mode,selected:enabled,subtotal:packagePrice,serviceFeeIncluded:true,feeAdded:0,total:packagePrice,
-   label:'Total paket termasuk biaya layanan'};
+  // The supplied package total is the authoritative quote; no fee is added.
+  return {mode,selected:enabled,subtotal:packagePrice,serviceFeeIncluded:false,feeAdded:0,total:packagePrice,
+   label:'Total paket'};
  }
  const values={};
  for(const key of PROVIDERS){
@@ -26,12 +26,11 @@ function priceSummary({selected,prices,mode='custom',packagePrice=null,serviceFe
   values[key]=enabled[key]?prices?.[key]??0:null;
  }
  const any=PROVIDERS.some(key=>enabled[key]);
- const fee=any?(serviceFee??40000):0;
- if(!integer(fee))throw Error('INVALID_SERVICE_FEE');
+ const fee=0;
  const subtotal=PROVIDERS.reduce((n,key)=>n+(values[key]??0),0);
  if(!Number.isSafeInteger(subtotal+fee))throw Error('TOTAL_OVERFLOW');
  return {mode,selected:enabled,lines:values,subtotal,feeAdded:fee,serviceFeeIncluded:false,total:subtotal+fee,
-  label:any?'Total termasuk biaya layanan':'Belum ada layanan dipesan'};
+  label:any?'Total layanan':'Belum ada layanan dipesan'};
 }
 function holdDisplay(hold,now=Date.now()){
  // A countdown must be sourced from a backend-confirmed, explicit expiry.
