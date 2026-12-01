@@ -1,0 +1,49 @@
+name: Fase 11 independent preflight guards (NO NETWORK MUTATION)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/phase11-production-readonly-preflight.yml'
+      - 'cloudflare/tools/phase11-production-readonly-preflight.mjs'
+      - 'cloudflare/tests/phase11-production-readonly-preflight.test.mjs'
+      - 'docs/PHASE11_PRODUCTION_CONTROLLED_TEST_PLAN.md'
+permissions:
+  contents: read
+jobs:
+  independent-guards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify GET allowlist and I6 NO-GO using injected responses only
+        run: node --test tests/phase11-production-readonly-preflight.test.mjs
+      - name: Generate clearly labeled local fixture guard report
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          import {probeProduction,makeReport} from './tools/phase11-production-readonly-preflight.mjs';
+          const manifest=JSON.parse(await fs.readFile('docs/contract03-release-evidence.json','utf8'));
+          let actualNetworkCalls=0;
+          const fixtures=await probeProduction(async(url,opts)=>{
+            assert.equal(opts.method,'GET');assert.equal(opts.redirect,'error');assert.equal(opts.headers.Authorization,undefined);
+            return new Response(null,{status:url.endsWith('/capabilities')?401:200});
+          });
+          const report=makeReport(manifest,fixtures);
+          assert.equal(report.releaseGate,'NO_GO');assert.equal(report.realE2e.passed,0);assert.equal(report.realIndependence.passed,0);
+          await fs.mkdir('phase11-production-report',{recursive:true});
+          await fs.writeFile('phase11-production-report/fixture-guards.json',JSON.stringify({kind:'LOCAL_FIXTURE_GUARDS_NOT_LIVE_PROBE',actualNetworkCalls,fixtureStatusCodes:fixtures.map(x=>x.httpStatus),formalAcceptancePassed:0,releaseGate:report.releaseGate},null,2));
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase11-local-fixture-guards-not-live
+          path: cloudflare/phase11-production-report/
+          retention-days: 14
