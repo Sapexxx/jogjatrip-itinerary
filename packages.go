@@ -361,23 +361,13 @@ func (s *Server) expand(ctx context.Context, p PackageTemplate, r PackageRequest
 			}
 		}
 	}
-	q.Pricing.BundleDiscount = discountValue(p.BundleDiscount, q.Pricing.ComponentsSubtotal)
-	q.Pricing.AppliedDiscount = q.Pricing.BundleDiscount
-	q.Pricing.Total = q.Pricing.ComponentsSubtotal + q.Pricing.AddOnsSubtotal - q.Pricing.AppliedDiscount
+	q.Pricing.BundleDiscount = 0
+	q.Pricing.AppliedDiscount = 0
+	q.Pricing.Total = q.Pricing.ComponentsSubtotal + q.Pricing.AddOnsSubtotal
 	if q.Pricing.Total < 0 {
 		q.Pricing.Total = 0
 	}
 	return q, nil
-}
-func discountValue(d Discount, subtotal int64) int64 {
-	v := d.Value
-	if d.Type == "percent" {
-		v = subtotal * d.Value / 100
-	}
-	if v > subtotal {
-		v = subtotal
-	}
-	return v
 }
 func (s *Server) packages(w http.ResponseWriter, r *http.Request) {
 	ps, e := s.packageList()
