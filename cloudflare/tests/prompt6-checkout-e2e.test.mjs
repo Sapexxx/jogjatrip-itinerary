@@ -19,7 +19,7 @@ const tokens={hotel:'h'.repeat(40),wisata:'w'.repeat(40),transport:'t'.repeat(40
 const day=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
 const migrations=['0002_interop_holds.sql','0005_simulated_payments.sql','0007_simulated_refunds.sql','0008_contract03_line_cancellations.sql','0009_contract03_failure_refunds.sql','0010_contract03_confirm_observations.sql','0011_contract03_selection_consents.sql'];
 let fixtureCount=0;
-async function fixture(t,{failure=null}={}){
+async function fixture(t,{failure=null,production=false}={}){
  const seq=++fixtureCount,secret=seq.toString(16).padStart(64,'a'),key='jt_prompt6_e2e_fixture_'+seq;
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'prompt6-e2e-'+seq}}));
  t.after(()=>mf.dispose());
@@ -61,7 +61,7 @@ async function fixture(t,{failure=null}={}){
   offers.push({provider:o.provider,entityType:o.entityType,resourceId:o.resourceId,offerId:o.offerId,period:o.period,quantity:1,totalPrice:o.totalPrice,currency:'IDR',generatedAt:queried.generatedAt});
  }
  const journal=createInteropJournal(DB);
- const intent={contractVersion:'0.3.0',customer:{name:'Fixture checkout',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:30000,discount:0,payable:30000},items:items.map(item=>({item,expectedTotal:10000}))};
+ const intent={contractVersion:'0.3.0',...(production?{executionScope:'production'}:{}),customer:{name:'Fixture checkout',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:30000,discount:0,payable:30000},items:items.map(item=>({item,expectedTotal:10000}))};
  const checkout=(await journal.reserveCheckout(key,secret,intent,offers)).checkout,id=checkout.orderId;
  const approval=(await (await issueSimulationApproval(new Request(stage+'/api/interop/simulation/approval',{method:'POST',headers:{Authorization:'Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({key,tokenHash:await sha256(secret)})}),env)).json()).approval;
  const headers={Origin:stage,'X-Checkout-Key':key,'X-Interop-Token':secret,'X-Simulation-Approval':approval};
@@ -225,4 +225,161 @@ test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFI
  assert.equal(voucherNodes().length,3);
  assert.equal(holdPosts,1);assert.equal(paymentPosts,1);assert.equal(confirmPosts,1);
  assert.equal(get('jtStagePay').hidden,true,'No second CONFIRM button after payment verified');
+});
+
+/** Production executor candidate is exercised ONLY through local D1 and a translated
+ * fixture fetcher; the real facade stays disabled even with fully populated flags. */
+const prodOrigin='https://jogjatrip-itinerary.azzahraghania110.workers.dev';
+const prodUrls={hotel:'https://jogjastay-hotel-service.jogjawisata.workers.dev',wisata:'https://jogjawisata-service.vercel.app',transport:'https://jogjatrans-service.jogjawisata.workers.dev'};
+const recoveryOperator='recovery-fixture-secret-'.padEnd(40,'r');
+function productionFixtureEnv(f){return {...f.env,PRODUCTION_RECOVERY_OPERATOR_TOKEN:recoveryOperator,BOOKING_ENABLED:'true',BOOKING_EVENT_SCOPE:'production',PRODUCTION_RELEASE_APPROVED:'true',INTEROP_STAGING_APPROVED:'false',INTEROP_SIMULATION_EXECUTION_ENABLED:'false',INTEROP_SIMULATION_CUSTOMER_ENABLED:'false',PHASE4_DEMO_ENABLED:'false',INTEROP_CONTRACT03_PRICING_ENABLED:'true',INTEROP_CONTRACT03_CHECKOUT_ENABLED:'true',INTEROP_LOG_ENABLED:'true',BOOKING_EVENT_ENABLED:'true',INTEROP_MONITOR_ENABLED:'true',SINGLE_SERVICE_BUILDER_ENABLED:'true',HOTEL_API_URL:prodUrls.hotel,WISATA_API_URL:prodUrls.wisata,TRANSPORT_API_URL:prodUrls.transport,WISATA_NEW_PARTNER_TOKEN:tokens.wisata,BOOKING_EVENT_OPERATOR_TOKEN:'1'.repeat(40),BOOKING_EVENT_HOTEL_TOKEN:'2'.repeat(40),BOOKING_EVENT_TRANSPORT_TOKEN:'3'.repeat(40),BOOKING_EVENT_WISATA_TOKEN:'4'.repeat(40),INTEROP_LOG_READ_TOKEN:'5'.repeat(40),INTEROP_LOG_HOTEL_TOKEN:'6'.repeat(40),INTEROP_LOG_TRANSPORT_TOKEN:'7'.repeat(40),INTEROP_LOG_WISATA_TOKEN:'8'.repeat(40)}}
+function productionRequest(f,action,opts={}){return new Request(prodOrigin+'/api/internal-fixture/'+action,{method:'POST',headers:{Origin:prodOrigin,'X-Checkout-Key':f.key,'X-Interop-Token':f.secret,...opts.headers},body:opts.body??'{}'})}
+function productionFixtureTransport(f,contract='0.3.0'){return async(url,init)=>{const u=new URL(url),kind=kinds.find(k=>u.origin===prodUrls[k]);assert.ok(kind,'unexpected provider origin');const translated=new URL(u.pathname+u.search,urls[kind]);const r=await f.fetcher(translated.toString(),init);if(u.pathname.endsWith('/capabilities')&&r.ok){const data=await r.json();return Response.json({...data,contract})}return r}}
+test('production executor facade remains fail-closed with all configured flags and no provider calls',async t=>{
+ const {createProductionCheckoutExecutor}=await import('../src/contract03-production-executor.ts');
+ const f=await fixture(t,{production:true}),env=productionFixtureEnv(f);let calls=0;
+ const x=createProductionCheckoutExecutor(env,async()=>{calls++;throw Error('live transport forbidden')});
+ await assert.rejects(x.action(productionRequest(f,'hold'),f.id,'hold'),e=>e.code==='PRODUCTION_RELEASE_NOT_AUTHORIZED');
+ await assert.rejects(x.action(productionRequest(f,'status'),f.id,'status'),e=>e.code==='PRODUCTION_RELEASE_NOT_AUTHORIZED');
+ assert.equal(calls,0);assert.equal(f.trace.length,0);
+});
+test('production candidate: pinned origins, owner credentials, exact zero-discount payment and verified vouchers',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts');const f=await fixture(t,{production:true});
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f),()=>true);
+ await assert.rejects(x.action(productionRequest(f,'hold',{headers:{Origin:'https://evil.invalid'}}),f.id,'hold'),e=>e.code==='INVALID_CHECKOUT_ORIGIN');
+ await assert.rejects(x.action(productionRequest(f,'hold',{headers:{'X-Interop-Token':'b'.repeat(64)}}),f.id,'hold'));
+ await assert.rejects(x.action(productionRequest(f,'hold',{body:'{"amount":1}'}),f.id,'hold'),e=>e.code==='INVALID_ACTION_BODY');
+ assert.equal(f.trace.length,0);
+ const run=async action=>(await(await x.action(productionRequest(f,action),f.id,action)).json());
+ await assert.rejects(run('payment'));assert.equal((await run('hold')).status,'AWAITING_CONFIRMATION');
+ await run('payment');assert.equal((await f.ledger()).amount,30000);
+ assert.equal((await run('confirm')).status,'CONFIRMED');const view=await run('status');
+ assert.equal(view.pricing.payable,30000);assert.equal(view.pricing.discount,0);assert.equal(view.pricing.serviceFee,0);assert.equal(view.ledgerState,'paid');assert.ok(view.items.every(i=>i.voucher?.code&&i.paymentVerified));assert.equal(f.sent('HOLD').length,3);assert.equal(f.sent('CONFIRM').length,3);
+ await run('confirm');assert.equal(f.sent('CONFIRM').length,3);
+});
+test('production candidate refuses legacy capability before any HOLD, even after local preparation',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts');const f=await fixture(t,{production:true});
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f,'0.2.0'),()=>true);
+ await assert.rejects(x.action(productionRequest(f,'hold'),f.id,'hold'),e=>e.code==='PROVIDER_CONTRACT03_NOT_READY');assert.equal(f.trace.length,0);assert.equal(await f.ledger(),null);
+});
+
+test('production candidate refuses unscoped historical or staging checkout without calling providers',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts');const f=await fixture(t);let calls=0;
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),async()=>{calls++;throw Error('network forbidden')},()=>true);
+ await assert.rejects(x.action(productionRequest(f,'hold'),f.id,'hold'),e=>e.code==='PRODUCTION_INTENT_INVALID');assert.equal(calls,0);
+});
+
+test('production candidate failed payment releases stock, without duplicate release or charge',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f),()=>true);
+ const run=async a=>(await(await x.action(productionRequest(f,a),f.id,a)).json());
+ assert.equal((await run('hold')).status,'AWAITING_CONFIRMATION');await run('payment');
+ assert.equal((await run('fail-payment')).status,'COMPENSATED');
+ assert.equal((await run('status')).paymentVerified,false);assert.equal((await f.ledger()).state,'unpaid');
+ await run('fail-payment');assert.equal(f.sent('RELEASE').length,3);assert.equal(f.sent('CONFIRM').length,0);
+ assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[3,3,3]);
+});
+test('production maintenance expires unpaid holds using provider proof; never sends a second release',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});let clock=Date.now();
+ const env={...productionFixtureEnv(f),INTEROP_CONTRACT03_MAINTENANCE_ENABLED:'true',INTEROP_CONTRACT03_CANCEL_ENABLED:'true'};
+ const x=createProductionExecutorCandidate(env,productionFixtureTransport(f),()=>true,()=>clock);
+ const run=async a=>(await(await x.action(productionRequest(f,a),f.id,a)).json());
+ await run('hold');await run('payment');
+ clock+=16*60000;for(const m of Object.values(f.mocks))m.advance(16*60000);
+ await assert.rejects(run('payment'));assert.equal((await run('status')).ledgerState,'expired');
+ const m=await x.maintain();assert.equal(m.cleaned,1);assert.equal((await run('status')).status,'COMPENSATED');
+ assert.equal((await x.maintain()).candidates,0);assert.equal(f.sent('CONFIRM').length,0);assert.equal(f.sent('RELEASE').length,0);
+ assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[3,3,3]);
+});
+test('production recovery observes lost CONFIRM without replay; trusted operator only can reconcile expired fence',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true,failure:{kind:'hotel',step:'CONFIRM',mode:'lost-after-write'}});let clock=Date.now();
+ const env={...productionFixtureEnv(f),INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED:'true'};
+ const x=createProductionExecutorCandidate(env,productionFixtureTransport(f),()=>true,()=>clock);
+ const run=async a=>(await(await x.action(productionRequest(f,a),f.id,a)).json());
+ await run('hold');await run('payment');assert.equal((await run('confirm')).status,'UNKNOWN');
+ const lock=await f.DB.prepare('SELECT fence,expires_ms FROM jt_order_locks WHERE order_id=?').bind(f.id).first();
+ clock=lock.expires_ms+2000;
+ assert.equal((await x.observe()).confirmedEvidence,1);
+ const view=await run('status');assert.equal(view.status,'UNKNOWN');assert.equal(view.observations[0].state,'CONFIRMED_EVIDENCE');
+ await assert.rejects(x.reconcileForOperator(operatorRequest(f,'POST'),f.id,lock.fence,async()=>false),e=>e.code==='QUIESCENCE_REQUIRED');
+ await assert.rejects(run('confirm'));
+ const recovery=await x.reconcileForOperator(operatorRequest(f,'POST'),f.id,lock.fence,async()=>true);assert.equal(recovery.status,'PARTIAL');
+ assert.equal(f.sent('CONFIRM').length,1);assert.equal(f.sent('RELEASE').length,0);assert.equal((await f.ledger()).amount,30000);
+});
+
+function operatorRequest(f,method='GET',overrides={}){
+ return new Request(prodOrigin+'/api/interop/production/operator/'+f.id+'/observations',{method,headers:{Authorization:'Bearer '+recoveryOperator,'X-Interop-Token':f.secret,...overrides}});
+}
+test('production recovery staff credential is isolated; observation is owner-scoped read-only',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});
+ const env={...productionFixtureEnv(f),INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED:'true'};
+ let calls=0;const forbidden=async()=>{calls++;throw Error('network forbidden')};
+ const x=createProductionExecutorCandidate(env,forbidden,()=>true);
+ await assert.rejects(x.inspectForOperator(operatorRequest(f,'GET',{Authorization:'Bearer '+tokens.hotel}),f.id),e=>e.code==='OPERATOR_AUTH_REQUIRED');
+ await assert.rejects(x.inspectForOperator(operatorRequest(f,'GET',{Origin:prodOrigin}),f.id),e=>e.code==='INVALID_OPERATOR_REQUEST');
+ await assert.rejects(x.inspectForOperator(operatorRequest(f,'GET',{'X-Interop-Token':'b'.repeat(64)}),f.id));
+ await assert.rejects(createProductionExecutorCandidate({...env,PRODUCTION_RECOVERY_OPERATOR_TOKEN:tokens.hotel},forbidden,()=>true).inspectForOperator(operatorRequest(f,'GET',{Authorization:'Bearer '+tokens.hotel}),f.id),e=>e.code==='OPERATOR_AUTH_REQUIRED');
+ const v=await(await x.inspectForOperator(operatorRequest(f),f.id)).json();
+ assert.deepEqual(Object.keys(v).sort(),['lock','observations','orderId']);assert.equal(v.orderId,f.id);assert.equal(calls,0);assert.equal(f.trace.length,0);
+ await assert.rejects(x.reconcileForOperator(operatorRequest(f,'POST'),f.id,1,async()=>{throw Error('must not verify missing fence')}),e=>e.code==='RECOVERY_NOT_AVAILABLE');
+});
+test('production one-click payment uses immutable total and never repeats a paid action',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f),()=>true);
+ const run=async a=>(await(await x.action(productionRequest(f,a),f.id,a)).json());
+ await assert.rejects(run('pay-and-confirm'));assert.equal(await f.ledger(),null);
+ await run('hold');assert.equal((await run('pay-and-confirm')).status,'CONFIRMED');
+ assert.equal((await f.ledger()).amount,30000);assert.equal((await f.ledger()).state,'paid');
+ await assert.rejects(run('pay-and-confirm'),e=>e.code==='PAYMENT_ALREADY_PROCESSED');
+ assert.equal(f.sent('CONFIRM').length,3);assert.equal(f.sent('HOLD').length,3);
+ const status=await run('status');assert.ok(status.items.every(i=>i.paymentVerified&&i.voucher?.code));
+});
+
+test('production browser VM with actual local D1 executor: one payment action, lost HTTP response, status-only recovery',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f),()=>true);
+ const nodes=new Map();
+ class Node{
+  constructor(id=''){this.id=id;this.value='';this.textContent='';this.hidden=false;this.disabled=false;this.checked=false;this.children=[];this._html='';}
+  set innerHTML(value){this._html=value;for(const match of value.matchAll(/id="([^"]+)"/g))get(match[1]);}
+  get innerHTML(){return this._html}
+  append(...children){this.children.push(...children)}
+  replaceChildren(...children){this.children=children}
+  addEventListener(){}
+  setAttribute(){}
+  querySelector(selector){return get('selector-'+selector)}
+  closest(selector){return get('label-'+this.id)}
+  select(){}
+ }
+ function get(id){if(!nodes.has(id))nodes.set(id,new Node(id));return nodes.get(id)}
+ const store=new Map(),storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
+ const context={mode:'package',id:'custom',valid:true,quote:{available:true,items:f.items.map(item=>({item,amount:10000})),pricing:{total:30000,bundleDiscount:0}}};
+ storage.setItem('jt_phase3_package_pending_v1',JSON.stringify({id:'custom',key:f.key,orderId:f.id,state:'PREPARED',executionScope:'production'}));
+ let lost=true,latest=null;const paths=[];
+ const fetcher=async(path,opts)=>{
+  assert.match(path,/^\/api\/interop\/production\/checkouts\/(?:recover|JT-[a-f0-9]{32})\/(?:status|hold|pay-and-confirm)$/);
+  assert.equal(opts.method,'POST');assert.equal(opts.headers['X-Interop-Token'],f.secret);assert.equal(opts.headers['X-Checkout-Key'],f.key);
+  assert.equal(Object.hasOwn(opts.headers,'X-Simulation-Approval'),false);
+  const [,id,action]=path.match(/\/checkouts\/([^/]+)\/([^/]+)$/);paths.push(action);
+  if(action!=='status')assert.equal(storage.getItem('jt_phase3_stage_uncertain_'+f.key),'1','browser locks before mutating network call');
+  const res=await x.action(new Request(prodOrigin+path,{method:'POST',headers:{Origin:prodOrigin,...opts.headers},body:opts.body}),id,action);
+  if(action==='pay-and-confirm'&&lost){lost=false;throw Error('browser response deliberately lost after successful execution')}
+  return res;
+ };
+ const window={document:{getElementById:get,createElement:tag=>new Node(tag)},localStorage:storage,fetch:fetcher,crypto:globalThis.crypto,navigator:{clipboard:{writeText:async()=>{}}},setInterval(){},JTContract03CheckoutEnabled:true,JTContract03PricingEnabled:true,JTUXDialog:{confirm:async()=>true},JTPhase3Checkout:{simulationContext:()=>context,showVerifiedHold:v=>{latest=v}}};
+ vm.runInNewContext(readFileSync(new URL('../web/order-status.js',import.meta.url),'utf8'),{window});
+ vm.runInNewContext(readFileSync(new URL('../web/checkout-simulation.js',import.meta.url),'utf8'),{window,Date,Response,JSON,money:n=>String(n)});
+ window.JTPhase3SimulationUI.open(context);window.JTPhase3SimulationUI.setEnabled(true,true);
+ get('jtStageToken').value=f.secret;window.JTPhase3SimulationUI.setEnabled(true,true);
+ await get('jtStageStatus').onclick();assert.equal(get('jtStageHold').hidden,false);
+ await get('jtStageHold').onclick();assert.equal(latest.status,'AWAITING_CONFIRMATION');
+ assert.equal(get('jtStagePayment').hidden,true);assert.equal(get('jtStagePay').hidden,false);
+ await get('jtStagePay').onclick();assert.equal((await f.ledger()).state,'paid');assert.equal((await f.ledger()).amount,30000);
+ assert.equal(storage.getItem('jt_phase3_stage_uncertain_'+f.key),'1');assert.equal(get('jtStagePay').hidden,true);
+ await get('jtStagePay').onclick();assert.equal(paths.filter(x=>x==='pay-and-confirm').length,1);
+ await get('jtStageStatus').onclick();assert.equal(latest.status,'CONFIRMED');assert.equal(latest.paymentVerified,true);
+ assert.equal(storage.getItem('jt_phase3_stage_uncertain_'+f.key),null);assert.equal(get('jtStagePay').hidden,true);
+ const vouchers=get('jtStageItems').children.flatMap(row=>row.children||[]).filter(x=>x.textContent.startsWith('Voucher dari'));
+ assert.equal(vouchers.length,3);assert.equal(f.sent('CONFIRM').length,3);assert.equal(f.sent('HOLD').length,3);
+ assert.equal([...store.values()].some(s=>s.includes(f.secret)),false);
 });

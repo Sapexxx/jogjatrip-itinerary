@@ -88,11 +88,13 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
   // Persist a nonsecret lock before network I/O. Never automatically replay a
   // possibly persisted preparation; recovery is a separate operator/user flow.
   transition(scope,'IN_FLIGHT');
+  if(approval.production===true)storage.setItem(slot(scope),JSON.stringify({...get(scope),executionScope:'production'}));
   try{
    onToken(accessToken);
-   const response=await fetcher('/api/interop/itineraries/'+encodeURIComponent(scope.slice(5))+'/prepare',{
+   const path=approval.production===true?'/api/interop/production/itineraries/'+encodeURIComponent(scope.slice(5))+'/prepare':'/api/interop/itineraries/'+encodeURIComponent(scope.slice(5))+'/prepare';
+   const response=await fetcher(path,{
     method:'POST',credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',
-    headers:{'Content-Type':'application/json','Accept':'application/json','X-Plan-Token':approval.planToken},
+    headers:{'Content-Type':'application/json','Accept':'application/json','X-Plan-Token':approval.planToken,...(approval.production===true?{'X-Checkout-Key':draft.key,'X-Interop-Token':accessToken}:{})},
     body:JSON.stringify({key:draft.key,accessToken,consent:true,approvedTotal:approval.approvedTotal,approvedItems,...(approvedPrices?{approvedPrices}:{}),customer,...(approval.paymentMode==='simulated'?{paymentMode:'simulated'}:{})})
    });
    if(!response.ok){
@@ -110,7 +112,7 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
    }
    const result=await response.json();
    assert(/^JT-[a-f0-9]{32}$/.test(result.orderId)&&result.bookingPerformed===false&&result.state==='NOT_STARTED'&&typeof result.created==='boolean','INVALID_PREPARATION_RESPONSE');
-   const current=get(scope);storage.setItem(slot(scope),JSON.stringify({...current,state:'PREPARED',orderId:result.orderId}));
+   const current=get(scope);storage.setItem(slot(scope),JSON.stringify({...current,state:'PREPARED',orderId:result.orderId,...(approval.production===true?{executionScope:'production'}:{})}));
    return {orderId:result.orderId,created:result.created,bookingPerformed:false};
   }catch(e){if(get(scope)?.state==='IN_FLIGHT')transition(scope,'UNKNOWN');throw e}
  }
@@ -118,8 +120,9 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
   const prior=get(scope);
   assert(/^plan:[A-Za-z0-9_-]{1,128}$/.test(scope)&&prior&&LOCKED.has(prior.state),'RECOVERY_REFERENCE_REQUIRED');
   assert(typeof planToken==='string'&&/^[a-f0-9]{48}$/.test(planToken)&&typeof token==='string'&&/^[a-f0-9]{64}$/.test(token),'RECOVERY_AUTH_REQUIRED');
-  const response=await fetcher('/api/interop/itineraries/'+encodeURIComponent(scope.slice(5))+'/prepare',{
-   method:'GET',credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',
+  const prod=prior.executionScope==='production';
+  const response=await fetcher(prod?'/api/interop/production/checkouts/recover/status':'/api/interop/itineraries/'+encodeURIComponent(scope.slice(5))+'/prepare',{
+   method:prod?'POST':'GET',...(prod?{body:'{}'}:{}),credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',
    headers:{Accept:'application/json','X-Plan-Token':planToken,'X-Checkout-Key':prior.key,'X-Interop-Token':token}
   });
   if(!response.ok)throw Error('RECOVERY_NOT_VERIFIED');
@@ -246,7 +249,7 @@ function mount(){
     const customer={name:doc.getElementById('ibName')?.value,phone:doc.getElementById('ibPhone')?.value,email:doc.getElementById('ibEmail')?.value};
     prep.busy=true;submit.disabled=true;
     try{
-     const result=await manager.prepareServer(input,{consent:consent.checked,priceAccepted:price.checked,approvedTotal:input.quote.total,strictPricing:root.JTContract03PricingEnabled===true,planToken:live.planToken,accessToken:prep.token,customer,...(simulatedPaymentEnabled&&prep.payMode.checked?{paymentMode:'simulated'}:{})},root.fetch.bind(root),token=>{tokenInput.value=token;orderInput.value=''});
+     const result=await manager.prepareServer(input,{consent:consent.checked,priceAccepted:price.checked,approvedTotal:input.quote.total,strictPricing:root.JTContract03PricingEnabled===true,planToken:live.planToken,accessToken:prep.token,customer,...(root.JTProductionCheckoutEnabled===true?{production:true,paymentMode:'simulated'}:{}),...(simulatedPaymentEnabled&&prep.payMode.checked?{paymentMode:'simulated'}:{})},root.fetch.bind(root),token=>{tokenInput.value=token;orderInput.value=''});
      orderInput.value=result.orderId;out.textContent='Checkout '+result.orderId+' tersimpan. Belum ada booking. Simpan token akses pada kolom status.';
     }catch(e){out.textContent=e.message==='PRICE_APPROVAL_CHANGED'?root.JTContract03PriceChangeText?.(e.changes)||'Harga berubah; periksa kembali.':e.message==='PAYMENT_CAPABILITY_NOT_READY'?'Pembayaran simulasi bersama belum didukung seluruh provider terpilih. Tidak ada HOLD atau pembayaran. Periksa pilihan; jangan beralih mode tanpa persetujuan.':e.message==='PAYMENT_MODE_NOT_ALLOWED'?'Mode pembayaran simulasi belum diizinkan server. Tidak ada checkout baru dari permintaan ini; periksa status referensi sebelumnya sebelum mengulang.':'Persiapan belum dapat diverifikasi. Periksa status atau minta bantuan operator; jangan ulangi jika hasil belum pasti.'}
     finally{prep.busy=false;prep.token=null;prep.saved.checked=false;consent.checked=false;price.checked=false;refresh('plan')}
@@ -272,7 +275,7 @@ function mount(){
    if(prep){
     const live=root.JTInteropI5Plan?.(),signature=input?canonical({scope:input.scope,items:input.items,quote:input.quote,revision:live?.quoteRevision??0}):null;
     if(signature!==prep.signature){prep.signature=signature;prep.consent.checked=false;prep.price.checked=false;prep.payMode.checked=false;prep.token=null;prep.saved.checked=false}
-    prep.section.hidden=!preparationEnabled;prep.payLabel.hidden=!simulatedPaymentEnabled;if(!simulatedPaymentEnabled)prep.payMode.checked=false;
+    prep.section.hidden=!preparationEnabled;prep.payLabel.hidden=!simulatedPaymentEnabled||root.JTProductionCheckoutEnabled===true;if(!simulatedPaymentEnabled)prep.payMode.checked=false;
     const names={hotel:'Sistem Hotel',wisata:'Sistem Wisata',transport:'Sistem Transportasi'};
     const counts={};for(const item of input?.items||[]){if(Object.hasOwn(names,item.type))counts[item.type]=(counts[item.type]||0)+1;}
     const selected=Object.keys(counts).map(k=>names[k]);
