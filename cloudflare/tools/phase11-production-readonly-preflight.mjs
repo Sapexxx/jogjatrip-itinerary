@@ -18,7 +18,7 @@ export function isPermittedGet(value,method){
   try {
     const u=new URL(value);
     if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)return false;
-    return Object.values(TARGETS).some(t=>u.origin===new URL(t.origin).origin&&t.endpoints.includes(u.pathname));
+    return Object.values(TARGETS).some(t=>t.endpoints.some(endpoint=>value===t.origin+endpoint));
   }catch{return false}
 }
 const networkError=e=>e?.name==='TimeoutError'?'TIMEOUT':e?.name==='AbortError'?'ABORTED':'NETWORK_OR_TLS_ERROR';
