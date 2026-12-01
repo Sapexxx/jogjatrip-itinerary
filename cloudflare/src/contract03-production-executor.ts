@@ -1,0 +1,107 @@
+/** Internal production executor candidate. Not registered as a public Worker route.
+ * Never authorize live execution from configuration or a browser-supplied approval.
+ * The release facade below remains closed while productionReleaseReady is false.
+ * An injected transport and release policy allow isolated local regression tests.
+ */
+import type {WorkerEnv,ProviderKind} from './types.ts';
+import {productionPrerequisitesConfigured,productionReleaseReady} from './contract03-release-gate.ts';
+import {createInteropClient} from './interop.ts';
+import {providerAudit} from './interop-log.ts';
+import {createInteropJournal,JournalError} from './interop-journal.ts';
+import {createSimulatedCheckoutBridge} from './simulated-checkout-bridge.ts';
+import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
+import {projectCheckout} from './interop-gateway.ts';
+import {approvedGross} from './contract03-selection.ts';
+import {createLineCancellation,readLineCancellations} from './contract03-line-cancellation.ts';
+import {readFailureRefunds} from './contract03-failure-refunds.ts';
+import {prepareSimulatedPackage} from './interop-package-preparation.ts';
+import {createInteropPlanPreparation} from './interop-plan-preparation.ts';
+import {createMaterialSelectionPolicy} from './interop-selection.ts';
+import {readJSON} from './core.ts';
+type Fetcher=(url:string,init:RequestInit)=>Promise<Response>;
+type PreparedInput=Parameters<ReturnType<typeof createInteropPlanPreparation>['prepare']>[2];
+const productionOrigin='https://jogjatrip-itinerary.azzahraghania110.workers.dev';
+const origins={hotel:'https://jogjastay-hotel-service.jogjawisata.workers.dev',wisata:'https://jogjawisata-service.vercel.app',transport:'https://jogjatrans-service.jogjawisata.workers.dev'} as const;
+const kinds=Object.keys(origins) as ProviderKind[];
+const noStore={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const keyOk=(v:string)=>/^[A-Za-z0-9_-]{16,100}$/.test(v);
+const tokenOk=(v:string)=>/^[a-f0-9]{64}$/.test(v);
+const orderOk=(v:string)=>/^JT-[a-f0-9]{32}$/.test(v);
+function require(v:unknown,code:string,status=409){if(!v)throw new JournalError(code,status)}
+/** Server-internal candidate. Release policy is a trusted code dependency, never request data.
+ * Do not mount this factory itself in any public route. */
+export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fetcher,reviewedRelease:(env:WorkerEnv,origin:string)=>boolean){
+ const env={...inputEnv};
+ const journal=createInteropJournal(env.DB);
+ function enabled(){return reviewedRelease(env,productionOrigin)===true&&productionPrerequisitesConfigured(env,productionOrigin)&&env.BOOKING_ENABLED==='true'&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'}
+ function authorize(req:Request){
+  require(enabled(),'PRODUCTION_RELEASE_NOT_AUTHORIZED',503);
+  require(new URL(req.url).origin===productionOrigin&&req.method==='POST'&&req.headers.get('Origin')===productionOrigin,'INVALID_CHECKOUT_ORIGIN',403);
+  const key=req.headers.get('X-Checkout-Key')||'',token=req.headers.get('X-Interop-Token')||'';
+  require(keyOk(key)&&tokenOk(token),'INVALID_CHECKOUT_CREDENTIALS',403);
+  return {key,token};
+ }
+ const clients=()=>Object.fromEntries(kinds.map(provider=>[provider,createInteropClient({provider,baseUrl:origins[provider],token:(provider==='hotel'?env.HOTEL_PARTNER_TOKEN:provider==='wisata'?env.WISATA_NEW_PARTNER_TOKEN:env.TRANSPORT_PARTNER_TOKEN)!,fetcher,audit:providerAudit(env,provider)})])) as Record<ProviderKind,ReturnType<typeof createInteropClient>>;
+ const policy=()=>({...createMaterialSelectionPolicy(env,fetcher),requireContract03:true});
+ async function recordFor(req:Request,id:string,allowRecover=false){
+  const auth=authorize(req);
+  require(orderOk(id)||allowRecover&&id==='recover','NOT_FOUND',404);
+  const record=await journal.lookupCheckoutByKey(auth.key,auth.token);
+  require(id==='recover'||id===record.orderId,'NOT_FOUND',404);
+  const intent=record.intent,gross=record.offers.reduce((n,o)=>n+o.totalPrice,0);
+  require(intent.contractVersion==='0.3.0'&&intent.paymentMode==='simulated'&&intent.consent===true&&Number.isSafeInteger(gross)&&gross>=0&&(intent.serviceFee??0)===0&&(intent.source.kind==='package'||intent.source.kind==='plan')&&(intent.source.kind!=='package'||!!intent.packagePricing&&intent.packagePricing.gross===gross&&intent.packagePricing.discount===0&&intent.packagePricing.payable===gross),'PRODUCTION_INTENT_INVALID');
+  return {...auth,record};
+ }
+ async function emptyBody(req:Request){const raw=await req.text();require(!raw.trim()||raw.trim()==='{}','INVALID_ACTION_BODY',400)}
+ return Object.freeze({
+  async preparePackage(req:Request,id:string){
+   const auth=authorize(req);require(/^[a-z0-9][a-z0-9-]{0,127}$/.test(id),'NOT_FOUND',404);
+   const body=await readJSON(req);require(body?.key===auth.key&&body?.accessToken===auth.token,'INVALID_CHECKOUT_CREDENTIALS',403);
+   const r=await prepareSimulatedPackage(env,id,body,fetcher,policy());
+   return Response.json(r,{status:r.created?201:200,headers:noStore});
+  },
+  async preparePlan(req:Request,id:string){
+   const auth=authorize(req);const body=await readJSON(req) as PreparedInput;
+   require(body?.key===auth.key&&body?.accessToken===auth.token&&body.paymentMode==='simulated'&&Array.isArray(body.approvedItems),'INVALID_CHECKOUT_INPUT',400);
+   const r=await createInteropPlanPreparation(env,fetcher,policy(),{allowSimulatedPaymentPreparation:true}).prepare(id,req,body);
+   return Response.json(r,{status:r.created?201:200,headers:noStore});
+  },
+  async action(req:Request,id:string,action:string){
+   require(['hold','payment','confirm','fail-payment','status'].includes(action),'NOT_FOUND',404);
+   const auth=await recordFor(req,id,action==='status');await emptyBody(req);const record=auth.record;
+   if(action==='status'){
+    const view=await journal.readJournal(record.orderId,auth.token);
+    const snapshot=projectCheckout(view,await readLineCancellations(env.DB,record.orderId,record.offers.length),await readFailureRefunds(env.DB,record.orderId,record.offers.length));
+    const ledger=createSimulatedPaymentAdapter(env.DB,()=>false,Date.now,()=>null);
+    let ledgerState:string='not_created';try{ledgerState=await ledger.status('PAY-'+record.orderId)}catch(e){if(!(e instanceof JournalError&&e.code==='PAYMENT_NOT_FOUND'))throw e}
+    const gross=record.offers.reduce((n,o)=>n+o.totalPrice,0),payable=view.selection?.accepted?approvedGross(view):gross;
+    return Response.json({...snapshot,ledgerState,pricing:{gross:payable,discount:0,serviceFee:0,payable},source:record.intent.source},{headers:noStore});
+   }
+   const peers=clients();
+   // Never fall back to an older contract, even after a prior journal reservation.
+   if(action==='hold'){
+    const selected=[...new Set(record.offers.map(o=>o.provider))];
+    const caps=await Promise.all(selected.map(k=>peers[k].capabilities()));
+    require(caps.every(c=>c.contract==='0.3.0'&&c.holds&&c.durableStorage&&c.holdTtlMinutes===15&&c.paymentSupported===true&&c.paymentMode==='simulated'),'PROVIDER_CONTRACT03_NOT_READY');
+   }
+   const bridge=createSimulatedCheckoutBridge(env.DB,peers,{enabled:true,authorize:order=>enabled()&&order===record.orderId,auditEnabled:env.INTEROP_LOG_ENABLED==='true'});
+   const result=await(action==='hold'?bridge.hold(record.orderId,auth.token):action==='payment'?bridge.createPayment(record.orderId,auth.token):action==='confirm'?bridge.confirm(record.orderId,auth.token):bridge.failPayment(record.orderId,auth.token));
+   return Response.json(result,{headers:noStore});
+  },
+  async acceptSelection(req:Request,id:string){
+   const auth=await recordFor(req,id),body=await readJSON(req);
+   require(body&&Object.keys(body).length===3&&body.consent===true&&Array.isArray(body.excluded)&&Number.isSafeInteger(body.payable),'SELECTION_CONSENT_REQUIRED',400);
+   return Response.json(await journal.acceptSelection(id,auth.token,body.excluded,body.payable),{headers:noStore});
+  },
+  async cancelLine(req:Request,id:string){
+   const auth=await recordFor(req,id);require(env.INTEROP_CONTRACT03_CANCEL_ENABLED==='true','CANCEL_NOT_AUTHORIZED',403);
+   const body=await readJSON(req);require(body&&Object.keys(body).length===2&&body.consent===true&&Number.isInteger(body.index)&&body.index>=0&&body.index<auth.record.offers.length,'INVALID_CANCEL_SELECTION',400);
+   const result=await createLineCancellation(env.DB,clients(),(order,index)=>enabled()&&order===id&&index===body.index,Date.now,env.INTEROP_LOG_ENABLED==='true').cancel(id,auth.token,body.index);
+   return Response.json(result,{status:result.state==='PENDING'||result.state==='VERIFIED'?202:200,headers:noStore});
+  }
+ });
+}
+/** Only facade eligible for future production route wiring; external I6 gate still closed. */
+export function createProductionCheckoutExecutor(env:WorkerEnv,fetcher:Fetcher=(url,init)=>fetch(url,init)){
+ return createProductionExecutorCandidate(env,fetcher,productionReleaseReady);
+}

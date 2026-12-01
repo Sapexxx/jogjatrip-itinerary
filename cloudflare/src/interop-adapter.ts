@@ -41,6 +41,8 @@ export interface PreparedOffer {
 export type OfferResult={ok:true;offer:PreparedOffer}|{ok:false;reason:OfferFailure;httpStatus?:number};
 export type PreparedCheckout={decision:ModeDecision;offers:OfferResult[];preflightComplete:boolean;bookingEnabled:boolean};
 export interface AdapterPolicy {
+ /** Production candidate requires an explicit 0.3 capability advertisement. */
+ requireContract03?:boolean;
  /** Server-owned explicit policy, default false. Existing legacy routes are unchanged. */
  allowLegacy?:boolean;
  /** Trusted, synchronous server-side mapping. NEVER supply this from client input.
@@ -104,6 +106,7 @@ export function createProviderAdapter(env:Config,fetcher:Fetcher,policy:AdapterP
   if(!configuredToken((kind==='wisata'?wisataToken(config):config[bindings[kind].token])))return failure(kind,'MISSING_TOKEN');
   try{
    const cap=await client(kind).capabilities();
+   if(opts.requireContract03===true&&cap.contract!=='0.3.0')return failure(kind,'INVALID_CAPABILITIES',cap);
    if(!cap.holds)return failure(kind,'HOLDS_UNSUPPORTED',cap);
    if(!cap.durableStorage)return failure(kind,'DURABILITY_UNVERIFIED',cap);
    if(!cap.entityTypes.includes(bindings[kind].entity))return failure(kind,'ENTITY_UNSUPPORTED',cap);

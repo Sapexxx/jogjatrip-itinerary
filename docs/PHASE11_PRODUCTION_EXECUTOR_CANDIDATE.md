@@ -1,0 +1,7 @@
+# Production checkout executor candidate — Fase 11 (internal, NO-GO)
+
+Candidate module: `cloudflare/src/contract03-production-executor.ts`. It separates production origins, owner key/token, server release authority, package/plan preflight, strict 0.3 capability advertisement, HOLD, one simulated ledger, CONFIRM, status, selection consent and per-line CANCEL from the staging operator path. Uses existing durable journal and saga; no migration. No real payment, discount, platform fee or legacy fallback. Tests use local D1 and injected mock transport. The fixture-only trusted release callback is not a public route or an approval.
+
+**Release remains blocked:** productionReleaseReady still returns false and no HTTP route imports the candidate. No flag or evidence status is changed. Production origin/config is pinned; do not reuse staging approval or credentials. Existing production release gate, prepared-order scoping, customer route/UX wiring, recovery/maintenance policy, cancellation/partial/expiry and actual provider acceptance still require review and additional tests before production use. This PR is an internal implementation increment, not a release or acceptance claim.
+
+Review all actual provider capabilities and policy, 24 E2E and 3 independence cases, observed event sync and PM/owner evidence before activation. No provider mutation, no deploy, no main push.
