@@ -3,13 +3,8 @@ import {fail,asDate,validTime,validateItem} from './core.ts';
 import {availability} from './provider.ts';
 import {checkout03Enabled,validLineLimits,singleServiceEnabled} from './contract03-checkout.ts';
 // Read-only price review. Never accept client prices, payment fields, or customer data.
-export function discountFor(env:Pick<WorkerEnv,'CUSTOM_BUNDLE_DISCOUNT_PERCENT_2'|'CUSTOM_BUNDLE_DISCOUNT_PERCENT_3'|'INTEROP_CONTRACT03_PRICING_ENABLED'>,types:number,subtotal:number){
- if(env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')return 0;
- const raw=types===3?env.CUSTOM_BUNDLE_DISCOUNT_PERCENT_3:env.CUSTOM_BUNDLE_DISCOUNT_PERCENT_2;
- if(raw===undefined||raw==='')return 0;
- if(!/^\d{1,2}$/.test(raw)||Number(raw)>50)fail(503,'Konfigurasi diskon paket belum valid');
- return Math.floor(subtotal*Number(raw)/100);
-}
+// Kept as a zero-only compatibility helper; legacy environment overrides are ignored.
+export function discountFor(_env:unknown,_types:number,_subtotal:number){return 0}
 export function validateCustomSelection(input:any,multi=false,single=false){
  const primary=input?.primaryKind,optionB=primary!==undefined;
  if(optionB&&(!single||!multi||!['hotel','wisata','transport'].includes(primary)))fail(400,'Satu Layanan belum aktif atau jenis tidak valid');
@@ -30,11 +25,11 @@ export function validateCustomSelection(input:any,multi=false,single=false){
  if(!optionB&&kinds.size<2)fail(400,'Paket memerlukan minimal dua jenis layanan');return {items:input.items,kinds,primaryKind:optionB?primary:undefined};
 }
 export async function quoteCustomPackage(env:WorkerEnv,input:any,lookup=availability){
- const {items,kinds,primaryKind}=validateCustomSelection(input,checkout03Enabled(env),singleServiceEnabled(env));
+ const {items,primaryKind}=validateCustomSelection(input,checkout03Enabled(env),singleServiceEnabled(env));
  const rows=await Promise.all(items.map(async (item:any,index:number)=>{try{const amount=await lookup(env,item);if(!Number.isSafeInteger(amount)||amount<0)throw Error('invalid price');return {item,componentId:'slot-'+(index+1),required:primaryKind===undefined||index===0,...(primaryKind!==undefined&&index>0?{addOnId:'single-addon-'+index}:{}),available:true,amount}}catch{return {item,componentId:'slot-'+(index+1),required:primaryKind===undefined||index===0,...(primaryKind!==undefined&&index>0?{addOnId:'single-addon-'+index}:{}),available:false,amount:0,error:'Harga atau stok tidak dapat diverifikasi'}}}));
  const available=rows.every(x=>x.available),subtotal=rows.reduce((sum,x)=>sum+x.amount,0);
  if(!Number.isSafeInteger(subtotal))fail(502,'Total harga tidak valid');
- const bundleDiscount=available&&primaryKind===undefined?discountFor(env,kinds.size,subtotal):0;
+ const bundleDiscount=0;
  const mainSubtotal=primaryKind===undefined?subtotal:rows[0].amount;
- return {packageId:'custom',...(primaryKind!==undefined?{primaryKind}:{}),available,items:rows,pricing:{componentsSubtotal:mainSubtotal,addOnsSubtotal:subtotal-mainSubtotal,bundleDiscount,appliedDiscount:bundleDiscount,total:subtotal-bundleDiscount},warnings:rows.filter(x=>!x.available).map(x=>x.componentId+': tidak tersedia'),currency:'IDR',note:primaryKind!==undefined?'Quote satu layanan dan add-on opsional; tanpa diskon atau biaya. Stok belum ditahan.':'Quote saja, stok belum ditahan; diskon bersyarat. Tidak ada booking atau pembayaran.'};
+ return {packageId:'custom',...(primaryKind!==undefined?{primaryKind}:{}),available,items:rows,pricing:{componentsSubtotal:mainSubtotal,addOnsSubtotal:subtotal-mainSubtotal,bundleDiscount,appliedDiscount:bundleDiscount,total:subtotal},warnings:rows.filter(x=>!x.available).map(x=>x.componentId+': tidak tersedia'),currency:'IDR',note:primaryKind!==undefined?'Quote satu layanan dan add-on opsional; tanpa diskon atau biaya. Stok belum ditahan.':'Quote saja, stok belum ditahan. Tidak ada booking atau pembayaran.'};
 }
