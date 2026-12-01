@@ -18,7 +18,7 @@ function canonical(v){
 function inspect({scope,items,quote}){
  if(!/^(cart|plan:[A-Za-z0-9_-]{1,128})$/.test(scope||''))return 'Simpan itinerary terlebih dahulu sebelum menyiapkan referensi.';
  const multi=root.JTContract03CheckoutEnabled===true;
- if(!Array.isArray(items)||!items.length||items.length>(multi?9:3))return multi?'Maksimal sembilan layanan per checkout.':'Contract 0.2 memerlukan 1–3 pilihan provider yang berbeda.';
+ if(!Array.isArray(items)||!items.length||items.length>(multi?9:3))return multi?'Maksimal sembilan layanan per checkout.':'Pilih 1–3 layanan dari penyedia yang berbeda.';
  const allowed=new Set(['hotel','wisata','transport']);
  if(items.some(x=>!x||!allowed.has(x.type))||(!multi&&new Set(items.map(x=>x.type)).size!==items.length))
   return 'Pilihan provider tidak valid; perbaiki pilihan terlebih dahulu.';
@@ -128,9 +128,10 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
   if(!response.ok)throw Error('RECOVERY_NOT_VERIFIED');
   const data=await response.json();
   assert(data.verifiedBy==='D1_JOURNAL'&&/^JT-[a-f0-9]{32}$/.test(data.orderId)&&(!prior.orderId||prior.orderId===data.orderId)&&typeof data.paymentVerified==='boolean'&&data.bookingsAtomic===false&&(data.status==='NOT_STARTED'||STATES.has(data.status)&&!['DRAFT','PREPARED'].includes(data.status)),'INVALID_RECOVERY_RESPONSE');
+  if(prod)assert(data.source?.kind==='plan'&&data.source.id===scope.slice(5)&&data.paymentMode==='simulated','INVALID_RECOVERY_RESPONSE');
   // Always retain the local lock: even a terminal journal result is not proof
   // that the plan is editable or that a second checkout is authorized.
-  const current=get(scope);assert(current&&current.key===prior.key,'RECOVERY_REFERENCE_CHANGED');
+  const current=get(scope);assert(current&&current.key===prior.key&&current.executionScope===prior.executionScope,'RECOVERY_REFERENCE_CHANGED');
   storage.setItem(slot(scope),JSON.stringify({...current,state:data.status==='NOT_STARTED'?'PREPARED':LOCKED.has(data.status)?data.status:'PREPARED',orderId:data.orderId}));
   return data;
  }
@@ -141,13 +142,13 @@ function createDraftManager(storage,cryptoProvider,clock=()=>Date.now()){
  return Object.freeze({get,prepare,prepareServer,createToken,recoverServer,reset});
 }
 const descriptions={
- PREPARED:'Snapshot checkout tersimpan di D1. Belum ada HOLD, CONFIRM atau pembayaran. Jangan membuat checkout baru.',
- DRAFT:'Referensi checkout lokal tersedia. Belum ada HOLD, CONFIRM, pembayaran atau panggilan provider.',
+ PREPARED:'Referensi pesanan tersimpan. Belum ada penahanan stok, reservasi atau pembayaran. Jangan membuat pesanan baru.',
+ DRAFT:'Referensi rencana tersedia. Belum ada penahanan stok, reservasi atau pembayaran.',
  IN_FLIGHT:'Permintaan mungkin masih diproses. Jangan lakukan checkout ulang.',
- UNKNOWN:'Hasil transaksi belum diketahui. Jangan kirim ulang; diperlukan reconciliation dari server.',
- AWAITING_CONFIRMATION:'Hold tercatat, tetapi belum berarti reservasi terkonfirmasi atau dibayar.',
- CONFIRMED:'Provider telah mengonfirmasi sesuai bukti backend; pembayaran tetap diverifikasi terpisah.',
- COMPENSATED:'Kompensasi tercatat; periksa status aktual setiap provider.',
+ UNKNOWN:'Hasil transaksi belum diketahui. Jangan kirim ulang; periksa status pesanan.',
+ AWAITING_CONFIRMATION:'Pilihan ditahan. Reservasi dan pembayaran belum terkonfirmasi.',
+ CONFIRMED:'Penyedia telah mengonfirmasi reservasi. Periksa status pembayaran secara terpisah.',
+ COMPENSATED:'Penanganan transaksi tercatat. Periksa status setiap layanan.',
  PARTIAL:'Sebagian provider berhasil, sebagian belum. Periksa rincian sebelum tindakan lanjutan.',
  BLOCKED:'Checkout tidak dapat dilanjutkan. Periksa syarat transaksi.'
 };
@@ -236,7 +237,7 @@ function mount(){
     statusOut.textContent='File kode rahasia diunduh. Simpan di tempat yang aman; jangan bagikan kepada orang lain.';
    });
    const recover=doc.createElement('button');recover.type='button';recover.className='outlinewide';recover.textContent='Cari kembali nomor pesanan (baca saja)';
-   recover.addEventListener('click',async()=>{const input=view.get(),live=root.JTInteropI5Plan?.();if(!input||!live||recover.disabled)return;recover.disabled=true;try{const data=await manager.recoverServer(input.scope,live.planToken,tokenInput.value.trim(),root.fetch.bind(root));orderInput.value=data.orderId;statusOut.textContent='D1 journal: '+data.status+'. ID checkout berhasil dipulihkan. Tidak ada transaksi baru.'}catch{statusOut.textContent='Pemulihan belum terverifikasi. Jangan membuat checkout baru.'}finally{tokenInput.value='';refresh('plan')}});
+   recover.addEventListener('click',async()=>{const input=view.get(),live=root.JTInteropI5Plan?.();if(!input||!live||recover.disabled)return;recover.disabled=true;try{const data=await manager.recoverServer(input.scope,live.planToken,tokenInput.value.trim(),root.fetch.bind(root));orderInput.value=data.orderId;statusOut.textContent='Status pesanan: '+(root.JTUXStatus?.journal(data.status)||'Sedang diperiksa')+'. Nomor pesanan berhasil dipulihkan. Tidak ada transaksi baru.'}catch{statusOut.textContent='Pemulihan belum terverifikasi. Jangan membuat checkout baru.'}finally{tokenInput.value='';refresh('plan')}});
    statusForm.append(copyToken,downloadToken,recover);prep.recover=recover;
    saved.addEventListener('change',()=>refresh('plan'));
    const reset=()=>{consent.checked=false;price.checked=false;refresh('plan')};
@@ -263,7 +264,7 @@ function mount(){
    try{
     const draft=await manager.prepare(input);
     detail.textContent='Referensi '+draft.key.slice(0,16)+'… '+(draft.reused?'digunakan kembali. ':'disiapkan. ')+description(draft.state);
-   }catch(e){detail.textContent=e.message}
+   }catch(e){detail.textContent='Referensi belum dapat disimpan. Periksa pilihan atau status pesanan sebelumnya.'}
    finally{refresh(view.id)}
   });
  }
@@ -280,7 +281,7 @@ function mount(){
     const counts={};for(const item of input?.items||[]){if(Object.hasOwn(names,item.type))counts[item.type]=(counts[item.type]||0)+1;}
     const selected=Object.keys(counts).map(k=>names[k]);
     prep.consentText.textContent=' Saya setuju nama, telepon, dan email digunakan untuk persiapan checkout'+(selected.length?' bagi '+selected.join(', '):'')+'; data hanya diteruskan pada transaksi yang nanti diotorisasi.';
-    prep.review.textContent=(selected.length?Object.keys(counts).map(k=>names[k]+': '+counts[k]+' pilihan').join(' · '):'Belum ada layanan terpilih')+' · Stok belum ditahan. Total menggunakan quote server; tidak ada biaya tambahan yang dihitung oleh UI.';
+    prep.review.textContent=(selected.length?Object.keys(counts).map(k=>names[k]+': '+counts[k]+' pilihan').join(' · '):'Belum ada layanan terpilih')+' · Stok belum ditahan. Total mengikuti harga yang diperiksa; tidak ada biaya layanan tambahan.';
     prep.amount.textContent=' Saya menyetujui total '+(input?.quote?'Rp '+input.quote.total.toLocaleString('id-ID'):'(belum tersedia)')+' (simulasi).';
     const blocked=!!problem||!!root.JTPhase3Checkout&&root.JTPhase3Checkout.canPrepare()!==true||root.JTPhase2CheckoutBlocked?.()===true||!input?.quote?.available||!!(prior&&LOCKED.has(prior.state))||prep.busy;
     prep.payMode.disabled=blocked;prep.consent.disabled=blocked;prep.price.disabled=blocked;prep.makeToken.disabled=blocked;prep.saved.disabled=blocked||!prep.token;prep.recover.disabled=!(prior&&LOCKED.has(prior.state))||prep.busy;prep.submit.disabled=blocked||!prep.consent.checked||!prep.price.checked||!prep.saved.checked||!prep.token;
@@ -291,7 +292,7 @@ function mount(){
    }else{
     action.disabled=!!problem;
     detail.textContent=problem|| (prior?description(prior.state):
-     'Quote sebelumnya belum membuktikan kemampuan HOLD provider. Referensi ini hanya untuk draft.');
+     'Harga dan ketersediaan perlu diperiksa kembali. Referensi ini hanya untuk rencana.');
    }
   }
  }

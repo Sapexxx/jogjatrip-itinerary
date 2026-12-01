@@ -70,7 +70,7 @@ export function createInteropPlanPreparation(
     // durable checkout or disclose its data to a changed request.
     matchSelection(input.approvedItems,prior.intent.items.map(i=>i.item));
     const original=prior.intent.customer;
-    if(prior.intent.source.kind!=='plan'||prior.intent.source.id!==planId)
+    if(prior.intent.executionScope!==options.executionScope||prior.intent.source.kind!=='plan'||prior.intent.source.id!==planId)
      throw new PreparationError('SOURCE_CONFLICT',409);
     if((prior.intent.contractVersion==='0.3.0')!==multi||prior.intent.paymentMode!==input.paymentMode||original.name!==input.customer.name||original.phone!==input.customer.phone||
        (original.email??undefined)!==(input.customer.email??undefined)||
