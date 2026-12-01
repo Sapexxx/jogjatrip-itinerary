@@ -91,6 +91,15 @@ try{
    await fs.writeFile(path.join(out,width+'-'+name+'.png'),Buffer.from(image.data,'base64'));
    report.push({viewport:width,page:name,...info,overflow:info.scrollWidth>info.width});
   }
+  // Footer evidence: real navigation, disclosure, accessible hit areas and responsive layout.
+  await evaluate("page('explore');document.querySelector('.jt-site-footer').scrollIntoView({block:'start'})");
+  await wait(100);
+  const footerInfo=await evaluate(`(()=>{const f=document.querySelector('.jt-site-footer'),nav=f.querySelector('nav'),d=f.querySelector('details'),s=d.querySelector('summary'),bounds=f.getBoundingClientRect(),targets=[...nav.querySelectorAll('a'),s];const layout=targets.every(e=>{const r=e.getBoundingClientRect();return r.height>=44&&r.width>=44&&r.left>=0&&r.right<=document.documentElement.clientWidth+1});const providers=[...f.querySelectorAll('.jt-footer-partners strong')].map(x=>x.textContent);const initial=!d.open;s.click();const opened=d.open;s.click();const closed=!d.open;return {layout,providers,disclosure:initial&&opened&&closed,overflow:f.scrollWidth>f.clientWidth,visible:bounds.width>0}})()`);
+  checks.push({viewport:width,check:'Prompt 6 footer layout, 44px targets, attribution and disclosure',passed:footerInfo.layout&&footerInfo.disclosure&&!footerInfo.overflow&&footerInfo.visible&&footerInfo.providers.join(',')==='JogjaStay,JogjaTrans,JogjaWisata',details:footerInfo});
+  const footerImage=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+  await fs.writeFile(path.join(out,width+'-footer.png'),Buffer.from(footerImage.data,'base64'));
+  const footerNav=await evaluate(`(()=>{const f=document.querySelector('.jt-site-footer');for(const [p,h] of [['journey','#/itinerary'],['packages','#/paket'],['orders','#/pesanan'],['explore','#/beranda']]){f.querySelector('[data-page="'+p+'"]').click();if(location.hash!==h||document.querySelector('.page.active')?.id!==p)return false}return true})()`);
+  checks.push({viewport:width,check:'Footer links navigate to existing internal pages',passed:footerNav});
   // Prompt 6: native builder selects must not collide with labels or clip their values.
   await evaluate("page('buildPackage')");
   const builderLayout=await evaluate("(()=>{const labels=[...document.querySelectorAll('#buildPackage .fields label')],controls=labels.map(l=>({label:l,select:l.querySelector('select')}));return controls.length===5&&controls.every(({label,select})=>{const lr=label.getBoundingClientRect(),sr=select.getBoundingClientRect();return getComputedStyle(select).display==='block'&&sr.top>lr.top+8&&sr.width>=Math.min(lr.width,360)-2&&sr.height>=44&&sr.right<=document.documentElement.clientWidth})})()");
