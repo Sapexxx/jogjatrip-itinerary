@@ -19,7 +19,7 @@ const tokens={hotel:'h'.repeat(40),wisata:'w'.repeat(40),transport:'t'.repeat(40
 const day=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
 const migrations=['0002_interop_holds.sql','0005_simulated_payments.sql','0007_simulated_refunds.sql','0008_contract03_line_cancellations.sql','0009_contract03_failure_refunds.sql','0010_contract03_confirm_observations.sql','0011_contract03_selection_consents.sql'];
 let fixtureCount=0;
-async function fixture(t,{failure=null}={}){
+async function fixture(t,{failure=null,production=false}={}){
  const seq=++fixtureCount,secret=seq.toString(16).padStart(64,'a'),key='jt_prompt6_e2e_fixture_'+seq;
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'prompt6-e2e-'+seq}}));
  t.after(()=>mf.dispose());
@@ -61,7 +61,7 @@ async function fixture(t,{failure=null}={}){
   offers.push({provider:o.provider,entityType:o.entityType,resourceId:o.resourceId,offerId:o.offerId,period:o.period,quantity:1,totalPrice:o.totalPrice,currency:'IDR',generatedAt:queried.generatedAt});
  }
  const journal=createInteropJournal(DB);
- const intent={contractVersion:'0.3.0',customer:{name:'Fixture checkout',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:30000,discount:0,payable:30000},items:items.map(item=>({item,expectedTotal:10000}))};
+ const intent={contractVersion:'0.3.0',...(production?{executionScope:'production'}:{}),customer:{name:'Fixture checkout',phone:'0800000000'},consent:true,source:{kind:'package',id:'custom'},paymentMode:'simulated',packagePricing:{gross:30000,discount:0,payable:30000},items:items.map(item=>({item,expectedTotal:10000}))};
  const checkout=(await journal.reserveCheckout(key,secret,intent,offers)).checkout,id=checkout.orderId;
  const approval=(await (await issueSimulationApproval(new Request(stage+'/api/interop/simulation/approval',{method:'POST',headers:{Authorization:'Bearer '+env.INTEROP_SIMULATION_OPERATOR_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({key,tokenHash:await sha256(secret)})}),env)).json()).approval;
  const headers={Origin:stage,'X-Checkout-Key':key,'X-Interop-Token':secret,'X-Simulation-Approval':approval};
@@ -236,14 +236,14 @@ function productionRequest(f,action,opts={}){return new Request(prodOrigin+'/api
 function productionFixtureTransport(f,contract='0.3.0'){return async(url,init)=>{const u=new URL(url),kind=kinds.find(k=>u.origin===prodUrls[k]);assert.ok(kind,'unexpected provider origin');const translated=new URL(u.pathname+u.search,urls[kind]);const r=await f.fetcher(translated.toString(),init);if(u.pathname.endsWith('/capabilities')&&r.ok){const data=await r.json();return Response.json({...data,contract})}return r}}
 test('production executor facade remains fail-closed with all configured flags and no provider calls',async t=>{
  const {createProductionCheckoutExecutor}=await import('../src/contract03-production-executor.ts');
- const f=await fixture(t),env=productionFixtureEnv(f);let calls=0;
+ const f=await fixture(t,{production:true}),env=productionFixtureEnv(f);let calls=0;
  const x=createProductionCheckoutExecutor(env,async()=>{calls++;throw Error('live transport forbidden')});
  await assert.rejects(x.action(productionRequest(f,'hold'),f.id,'hold'),e=>e.code==='PRODUCTION_RELEASE_NOT_AUTHORIZED');
  await assert.rejects(x.action(productionRequest(f,'status'),f.id,'status'),e=>e.code==='PRODUCTION_RELEASE_NOT_AUTHORIZED');
  assert.equal(calls,0);assert.equal(f.trace.length,0);
 });
 test('production candidate: pinned origins, owner credentials, exact zero-discount payment and verified vouchers',async t=>{
- const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts');const f=await fixture(t);
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts');const f=await fixture(t,{production:true});
  const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f),()=>true);
  await assert.rejects(x.action(productionRequest(f,'hold',{headers:{Origin:'https://evil.invalid'}}),f.id,'hold'),e=>e.code==='INVALID_CHECKOUT_ORIGIN');
  await assert.rejects(x.action(productionRequest(f,'hold',{headers:{'X-Interop-Token':'b'.repeat(64)}}),f.id,'hold'));
@@ -257,7 +257,13 @@ test('production candidate: pinned origins, owner credentials, exact zero-discou
  await run('confirm');assert.equal(f.sent('CONFIRM').length,3);
 });
 test('production candidate refuses legacy capability before any HOLD, even after local preparation',async t=>{
- const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts');const f=await fixture(t);
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts');const f=await fixture(t,{production:true});
  const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f,'0.2.0'),()=>true);
  await assert.rejects(x.action(productionRequest(f,'hold'),f.id,'hold'),e=>e.code==='PROVIDER_CONTRACT03_NOT_READY');assert.equal(f.trace.length,0);assert.equal(await f.ledger(),null);
+});
+
+test('production candidate refuses unscoped historical or staging checkout without calling providers',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts');const f=await fixture(t);let calls=0;
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),async()=>{calls++;throw Error('network forbidden')},()=>true);
+ await assert.rejects(x.action(productionRequest(f,'hold'),f.id,'hold'),e=>e.code==='PRODUCTION_INTENT_INVALID');assert.equal(calls,0);
 });

@@ -41,7 +41,7 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
   require(keyOk(key)&&tokenOk(token),'INVALID_CHECKOUT_CREDENTIALS',403);
   return {key,token};
  }
- const clients=()=>Object.fromEntries(kinds.map(provider=>[provider,createInteropClient({provider,baseUrl:origins[provider],token:(provider==='hotel'?env.HOTEL_PARTNER_TOKEN:provider==='wisata'?env.WISATA_NEW_PARTNER_TOKEN:env.TRANSPORT_PARTNER_TOKEN)!,fetcher,audit:providerAudit(env,provider)})])) as Record<ProviderKind,ReturnType<typeof createInteropClient>>;
+ const clients=()=>Object.fromEntries(kinds.map(provider=>{const c=createInteropClient({provider,baseUrl:origins[provider],token:(provider==='hotel'?env.HOTEL_PARTNER_TOKEN:provider==='wisata'?env.WISATA_NEW_PARTNER_TOKEN:env.TRANSPORT_PARTNER_TOKEN)!,fetcher,audit:providerAudit(env,provider)});return [provider,{...c,async capabilities(){const cap=await c.capabilities();require(cap.contract==='0.3.0','PROVIDER_CONTRACT03_NOT_READY');return cap}}]})) as Record<ProviderKind,ReturnType<typeof createInteropClient>>;
  const policy=()=>({...createMaterialSelectionPolicy(env,fetcher),requireContract03:true});
  async function recordFor(req:Request,id:string,allowRecover=false){
   const auth=authorize(req);
@@ -49,7 +49,7 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
   const record=await journal.lookupCheckoutByKey(auth.key,auth.token);
   require(id==='recover'||id===record.orderId,'NOT_FOUND',404);
   const intent=record.intent,gross=record.offers.reduce((n,o)=>n+o.totalPrice,0);
-  require(intent.contractVersion==='0.3.0'&&intent.paymentMode==='simulated'&&intent.consent===true&&Number.isSafeInteger(gross)&&gross>=0&&(intent.serviceFee??0)===0&&(intent.source.kind==='package'||intent.source.kind==='plan')&&(intent.source.kind!=='package'||!!intent.packagePricing&&intent.packagePricing.gross===gross&&intent.packagePricing.discount===0&&intent.packagePricing.payable===gross),'PRODUCTION_INTENT_INVALID');
+  require(intent.executionScope==='production'&&intent.contractVersion==='0.3.0'&&intent.paymentMode==='simulated'&&intent.consent===true&&Number.isSafeInteger(gross)&&gross>=0&&(intent.serviceFee??0)===0&&(intent.source.kind==='package'||intent.source.kind==='plan')&&(intent.source.kind!=='package'||!!intent.packagePricing&&intent.packagePricing.gross===gross&&intent.packagePricing.discount===0&&intent.packagePricing.payable===gross),'PRODUCTION_INTENT_INVALID');
   return {...auth,record};
  }
  async function emptyBody(req:Request){const raw=await req.text();require(!raw.trim()||raw.trim()==='{}','INVALID_ACTION_BODY',400)}
@@ -57,13 +57,13 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
   async preparePackage(req:Request,id:string){
    const auth=authorize(req);require(/^[a-z0-9][a-z0-9-]{0,127}$/.test(id),'NOT_FOUND',404);
    const body=await readJSON(req);require(body?.key===auth.key&&body?.accessToken===auth.token,'INVALID_CHECKOUT_CREDENTIALS',403);
-   const r=await prepareSimulatedPackage(env,id,body,fetcher,policy());
+   const r=await prepareSimulatedPackage(env,id,body,fetcher,policy(),undefined,{executionScope:'production'});
    return Response.json(r,{status:r.created?201:200,headers:noStore});
   },
   async preparePlan(req:Request,id:string){
    const auth=authorize(req);const body=await readJSON(req) as PreparedInput;
    require(body?.key===auth.key&&body?.accessToken===auth.token&&body.paymentMode==='simulated'&&Array.isArray(body.approvedItems),'INVALID_CHECKOUT_INPUT',400);
-   const r=await createInteropPlanPreparation(env,fetcher,policy(),{allowSimulatedPaymentPreparation:true}).prepare(id,req,body);
+   const r=await createInteropPlanPreparation(env,fetcher,policy(),{allowSimulatedPaymentPreparation:true,executionScope:'production'}).prepare(id,req,body);
    return Response.json(r,{status:r.created?201:200,headers:noStore});
   },
   async action(req:Request,id:string,action:string){
@@ -72,7 +72,7 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
    if(action==='status'){
     const view=await journal.readJournal(record.orderId,auth.token);
     const snapshot=projectCheckout(view,await readLineCancellations(env.DB,record.orderId,record.offers.length),await readFailureRefunds(env.DB,record.orderId,record.offers.length));
-    const ledger=createSimulatedPaymentAdapter(env.DB,()=>false,Date.now,()=>null);
+    const ledger=createSimulatedPaymentAdapter(env.DB,(order,op)=>order===record.orderId&&op==='status',Date.now,()=>null);
     let ledgerState:string='not_created';try{ledgerState=await ledger.status('PAY-'+record.orderId)}catch(e){if(!(e instanceof JournalError&&e.code==='PAYMENT_NOT_FOUND'))throw e}
     const gross=record.offers.reduce((n,o)=>n+o.totalPrice,0),payable=view.selection?.accepted?approvedGross(view):gross;
     return Response.json({...snapshot,ledgerState,pricing:{gross:payable,discount:0,serviceFee:0,payable},source:record.intent.source},{headers:noStore});

@@ -38,7 +38,7 @@ export function createInteropPlanPreparation(
  env:WorkerEnv,
  fetcher:(url:string,init:RequestInit)=>Promise<Response>,
  trustedPolicy:AdapterPolicy={},
- options:{allowSimulatedPaymentPreparation?:boolean}={}
+ options:{allowSimulatedPaymentPreparation?:boolean;executionScope?:'production'}={}
 ){
  const journal=createInteropJournal(env.DB);
  return Object.freeze({
@@ -46,7 +46,7 @@ export function createInteropPlanPreparation(
    if(env.INTEROP_HOLDS!=='true')throw new PreparationError('FEATURE_DISABLED',404);
    await authorizedPlan(env,planId,request);
    const prior=await journal.lookupCheckoutByKey(key,token);
-   if(prior.intent.source.kind!=='plan'||prior.intent.source.id!==planId)throw new JournalError('NOT_FOUND',404);
+   if(prior.intent.executionScope!==options.executionScope||prior.intent.source.kind!=='plan'||prior.intent.source.id!==planId)throw new JournalError('NOT_FOUND',404);
    return projectCheckout(await journal.readJournal(prior.orderId,token));
   },
   async prepare(planId:string,request:Request,input:PreparedInput){
@@ -126,7 +126,7 @@ export function createInteropPlanPreparation(
     if(!Number.isSafeInteger(actualTotal)||actualTotal!==input.approvedTotal)
      throw new PreparationError('PRICE_CHANGED',409);
     const intent:CheckoutIntent={
-     source:{kind:'plan',id:planId},customer:input.customer,consent:true,...(multi?{contractVersion:'0.3.0' as const}:{}),...(input.paymentMode==='simulated'?{paymentMode:'simulated' as const}:{}),
+     source:{kind:'plan',id:planId},customer:input.customer,consent:true,...(options.executionScope?{executionScope:options.executionScope}:{}),...(multi?{contractVersion:'0.3.0' as const}:{}),...(input.paymentMode==='simulated'?{paymentMode:'simulated' as const}:{}),
      ...(fee?{serviceFee:fee}:{}),items:items.map((item,i)=>({item,expectedTotal:offers[i].totalPrice,...(multi?{activityId:plan.activities[selected[i]].id}:{})}))
     };
     // A lost D1 acknowledgement cannot prove the INSERT did not commit.
