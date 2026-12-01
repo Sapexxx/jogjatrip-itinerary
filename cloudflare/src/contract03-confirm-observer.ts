@@ -4,7 +4,8 @@ import {terminalUnfulfilled} from './contract03-terminal-proof.ts';
 type Client=Pick<ReturnType<typeof createInteropClient>,'getHold'>;
 type Candidate={order_id:string;item_index:number;provider:ProviderKind;hold_id:string;created_at:string;updated_at:string;offers_json:string;state:string;observation_state:string|null;last_checked_ms:number|null;first_uncertain_ms:number|null;expires_ms:number|null};
 const interval=120000,windowMs=1800000;
-export async function observePendingConfirms(db:D1Binding,clients:Partial<Record<ProviderKind,Client>>,now=Date.now){
+export async function observePendingConfirms(db:D1Binding,clients:Partial<Record<ProviderKind,Client>>,now=Date.now,scope:'staging'|'production'='staging'){
+ if(scope!=='staging'&&scope!=='production')throw Error('INVALID_OBSERVATION_SCOPE');
  const tick=now();
  // Query bounded candidates; no customer token or customer data is read.
  const statement=db.prepare(`SELECT o.order_id,o.item_index,o.provider,o.hold_id,o.created_at,o.updated_at,o.state,c.offers_json,
@@ -14,9 +15,10 @@ export async function observePendingConfirms(db:D1Binding,clients:Partial<Record
    LEFT JOIN jt_order_locks l ON l.order_id=o.order_id
    WHERE o.operation='CONFIRM' AND o.state IN ('UNKNOWN','IN_FLIGHT') AND o.hold_id IS NOT NULL
    AND json_extract(c.intent_json,'$.contractVersion')='0.3.0'
+   AND COALESCE(json_extract(c.intent_json,'$.executionScope'),'staging')=?
    AND (l.expires_ms IS NULL OR l.expires_ms<=?)
    AND (x.state IS NULL OR (x.state='PENDING' AND x.last_checked_ms<=?))
-   ORDER BY COALESCE(x.last_checked_ms,0),o.updated_at LIMIT 6`).bind(tick,tick-interval);
+   ORDER BY COALESCE(x.last_checked_ms,0),o.updated_at LIMIT 6`).bind(scope,tick,tick-interval);
  if(!statement.all)throw Error('CONFIRM_OBSERVATION_QUERY_UNAVAILABLE');
  const rows=(await statement.all<Candidate>()).results;
  const results={checked:0,confirmedEvidence:0,terminalEvidence:0,escalated:0,pending:0};

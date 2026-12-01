@@ -11,13 +11,13 @@ import {createFailureRefundService} from '../src/contract03-failure-refunds.ts';
 import {observePendingConfirms,readConfirmObservations} from '../src/contract03-confirm-observer.ts';
 import worker from '../src/index.ts';
 const token='a'.repeat(64),stamp='2026-12-01T03:00:00Z',expiry='2026-12-01T03:15:00Z';
-async function fixture(t,{lost=false,mismatch=false,rejected=false,unpaid=false,terminal=false,active=false,unknown=false}={}){
+async function fixture(t,{lost=false,mismatch=false,rejected=false,unpaid=false,terminal=false,active=false,unknown=false,production=false}={}){
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response("fixture")}}',d1Databases:{DB:'cancel03'}}));t.after(()=>mf.dispose());
  const db=await mf.getD1Database('DB');
  for(const name of ['0002_interop_holds.sql','0005_simulated_payments.sql','0007_simulated_refunds.sql','0008_contract03_line_cancellations.sql','0009_contract03_failure_refunds.sql','0010_contract03_confirm_observations.sql'])for(const sql of readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(sql).run();
  let clock=Date.now();const j=createInteropJournal(db,{now:()=>clock,leaseMs:1000}),items=[1,2].map(i=>({item:{type:'transport',vehicleId:'V'+i,startDate:'2026-12-12',endDate:'2026-12-13',withDriver:false},expectedTotal:100000}));
  const offers=items.map((x,i)=>({provider:'transport',entityType:'vehicle_rental',resourceId:x.item.vehicleId,offerId:'O'+i,quantity:1,period:{startDate:x.item.startDate,endDate:x.item.endDate},totalPrice:100000,currency:'IDR',generatedAt:stamp}));
- const {checkout:c}=await j.reserveCheckout('checkout_cancel_fixture_01',token,{customer:{name:'Synthetic customer',phone:'0800000000'},source:{kind:'plan',id:'fixture'},consent:true,contractVersion:'0.3.0',paymentMode:'simulated',items},offers);
+ const {checkout:c}=await j.reserveCheckout('checkout_cancel_fixture_01',token,{customer:{name:'Synthetic customer',phone:'0800000000'},source:{kind:'plan',id:'fixture'},consent:true,contractVersion:'0.3.0',...(production?{executionScope:'production'}:{}),paymentMode:'simulated',items},offers);
  const proof=await j.claimLock(c.orderId,token),snapshots=[];
  for(let i=0;i<2;i++){
   const op=await j.beginOperation(proof,i,'HOLD');
@@ -155,4 +155,24 @@ test('explicit unsupported cancellation never sends CANCEL or authorizes refund'
  const f=await fixture(t);f.client.capabilities=async()=>({cancelSupported:false,paymentSupported:true,paymentMode:'simulated',durableStorage:true});
  await assert.rejects(f.service().cancel(f.c.orderId,token,0),e=>e.code==='CANCEL_UNSUPPORTED');
  assert.equal(f.posts(),0);assert.equal(await f.refundSum(),0);assert.equal((await createInteropReadGateway(f.db).lookup(f.c.orderId,token)).items[0].state,'CONFIRMED');
+});
+
+test('environment-specific maintenance cannot refund a production order from staging',async t=>{
+ const f=await fixture(t,{terminal:true,production:true}),now=()=>Date.parse(expiry)+1000;
+ assert.equal((await maintainCheckout(f.db,{transport:f.client},now)).candidates,0);
+ assert.equal(await f.refundSum(),0);
+ assert.equal((await maintainCheckout(f.db,{transport:f.client},now,false,'production')).refunded,1);
+ assert.equal(await f.refundSum(),100000);assert.equal(f.posts(),0);
+ assert.equal((await maintainCheckout(f.db,{transport:f.client},now,false,'production')).refunded,0);
+ const v=await createInteropReadGateway(f.db).lookup(f.c.orderId,token);
+ assert.equal(v.items[0].state,'CONFIRMED');assert.equal(v.items[1].refundAmount,100000);
+});
+test('production observation never selects staging records and staging never selects production',async t=>{
+ const p=await fixture(t,{unknown:true,production:true}),s=await fixture(t,{unknown:true});let calls=0;
+ const peer=f=>({getHold:async id=>{calls++;return f.client.getHold(id)}});
+ assert.equal((await observePendingConfirms(p.db,{transport:peer(p)},p.clock)).checked,0);
+ assert.equal((await observePendingConfirms(s.db,{transport:peer(s)},s.clock,'production')).checked,0);
+ assert.equal(calls,0);
+ assert.equal((await observePendingConfirms(p.db,{transport:peer(p)},p.clock,'production')).terminalEvidence,1);
+ assert.equal(calls,1);assert.equal(await p.refundSum(),0);assert.equal(p.posts(),0);
 });

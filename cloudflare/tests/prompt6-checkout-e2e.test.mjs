@@ -267,3 +267,41 @@ test('production candidate refuses unscoped historical or staging checkout witho
  const x=createProductionExecutorCandidate(productionFixtureEnv(f),async()=>{calls++;throw Error('network forbidden')},()=>true);
  await assert.rejects(x.action(productionRequest(f,'hold'),f.id,'hold'),e=>e.code==='PRODUCTION_INTENT_INVALID');assert.equal(calls,0);
 });
+
+test('production candidate failed payment releases stock, without duplicate release or charge',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});
+ const x=createProductionExecutorCandidate(productionFixtureEnv(f),productionFixtureTransport(f),()=>true);
+ const run=async a=>(await(await x.action(productionRequest(f,a),f.id,a)).json());
+ assert.equal((await run('hold')).status,'AWAITING_CONFIRMATION');await run('payment');
+ assert.equal((await run('fail-payment')).status,'COMPENSATED');
+ assert.equal((await run('status')).paymentVerified,false);assert.equal((await f.ledger()).state,'unpaid');
+ await run('fail-payment');assert.equal(f.sent('RELEASE').length,3);assert.equal(f.sent('CONFIRM').length,0);
+ assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[3,3,3]);
+});
+test('production maintenance expires unpaid holds using provider proof; never sends a second release',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true});let clock=Date.now();
+ const env={...productionFixtureEnv(f),INTEROP_CONTRACT03_MAINTENANCE_ENABLED:'true',INTEROP_CONTRACT03_CANCEL_ENABLED:'true'};
+ const x=createProductionExecutorCandidate(env,productionFixtureTransport(f),()=>true,()=>clock);
+ const run=async a=>(await(await x.action(productionRequest(f,a),f.id,a)).json());
+ await run('hold');await run('payment');
+ clock+=16*60000;for(const m of Object.values(f.mocks))m.advance(16*60000);
+ await assert.rejects(run('payment'));assert.equal((await run('status')).ledgerState,'expired');
+ const m=await x.maintain();assert.equal(m.cleaned,1);assert.equal((await run('status')).status,'COMPENSATED');
+ assert.equal((await x.maintain()).candidates,0);assert.equal(f.sent('CONFIRM').length,0);assert.equal(f.sent('RELEASE').length,0);
+ assert.deepEqual(kinds.map(k=>f.mocks[k].remaining()),[3,3,3]);
+});
+test('production recovery observes lost CONFIRM without replay; trusted operator only can reconcile expired fence',async t=>{
+ const {createProductionExecutorCandidate}=await import('../src/contract03-production-executor.ts'),f=await fixture(t,{production:true,failure:{kind:'hotel',step:'CONFIRM',mode:'lost-after-write'}});let clock=Date.now();
+ const env={...productionFixtureEnv(f),INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED:'true'};
+ const x=createProductionExecutorCandidate(env,productionFixtureTransport(f),()=>true,()=>clock);
+ const run=async a=>(await(await x.action(productionRequest(f,a),f.id,a)).json());
+ await run('hold');await run('payment');assert.equal((await run('confirm')).status,'UNKNOWN');
+ const lock=await f.DB.prepare('SELECT fence,expires_ms FROM jt_order_locks WHERE order_id=?').bind(f.id).first();
+ clock=lock.expires_ms+2000;
+ assert.equal((await x.observe()).confirmedEvidence,1);
+ const view=await run('status');assert.equal(view.status,'UNKNOWN');assert.equal(view.observations[0].state,'CONFIRMED_EVIDENCE');
+ await assert.rejects(x.reconcileForOperator(f.id,f.secret,lock.fence,async()=>false),e=>e.code==='QUIESCENCE_REQUIRED');
+ await assert.rejects(run('confirm'));
+ const recovery=await x.reconcileForOperator(f.id,f.secret,lock.fence,async()=>true);assert.equal(recovery.status,'PARTIAL');
+ assert.equal(f.sent('CONFIRM').length,1);assert.equal(f.sent('RELEASE').length,0);assert.equal((await f.ledger()).amount,30000);
+});

@@ -13,6 +13,9 @@ import {createSimulatedPaymentAdapter} from './payment-adapter.ts';
 import {projectCheckout} from './interop-gateway.ts';
 import {approvedGross} from './contract03-selection.ts';
 import {createLineCancellation,readLineCancellations} from './contract03-line-cancellation.ts';
+import {createHoldSaga} from './interop-saga.ts';
+import {maintainCheckout} from './contract03-maintenance.ts';
+import {observePendingConfirms,readConfirmObservations} from './contract03-confirm-observer.ts';
 import {readFailureRefunds} from './contract03-failure-refunds.ts';
 import {prepareSimulatedPackage} from './interop-package-preparation.ts';
 import {createInteropPlanPreparation} from './interop-plan-preparation.ts';
@@ -31,9 +34,9 @@ const orderOk=(v:string)=>/^JT-[a-f0-9]{32}$/.test(v);
 function require(v:unknown,code:string,status=409){if(!v)throw new JournalError(code,status)}
 /** Server-internal candidate. Release policy is a trusted code dependency, never request data.
  * Do not mount this factory itself in any public route. */
-export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fetcher,reviewedRelease:(env:WorkerEnv,origin:string)=>boolean){
+export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fetcher,reviewedRelease:(env:WorkerEnv,origin:string)=>boolean,clock=Date.now){
  const env={...inputEnv};
- const journal=createInteropJournal(env.DB);
+ const journal=createInteropJournal(env.DB,{now:clock});
  function enabled(){return reviewedRelease(env,productionOrigin)===true&&productionPrerequisitesConfigured(env,productionOrigin)&&env.BOOKING_ENABLED==='true'&&env.INTEROP_HOLDS==='true'&&env.INTEROP_PREPARE_ENABLED==='true'&&env.INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED==='true'}
  function authorize(req:Request){
   require(enabled(),'PRODUCTION_RELEASE_NOT_AUTHORIZED',503);
@@ -55,6 +58,23 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
  }
  async function emptyBody(req:Request){const raw=await req.text();require(!raw.trim()||raw.trim()==='{}','INVALID_ACTION_BODY',400)}
  return Object.freeze({
+  /** No customer-provided claim can authorize takeover. Keep this internal until staff auth and quiescence policy are reviewed. */
+  async reconcileForOperator(id:string,token:string,fence:number,verifyQuiescence:(id:string,fence:number)=>Promise<boolean>){
+   require(enabled()&&env.INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED==='true','RECOVERY_NOT_AUTHORIZED',403);
+   require(orderOk(id)&&tokenOk(token)&&Number.isSafeInteger(fence)&&fence>0,'INVALID_RECOVERY_INPUT',400);
+   const record=await journal.loadCheckout(id,token);
+   require(record.intent.executionScope==='production'&&record.intent.contractVersion==='0.3.0'&&record.intent.paymentMode==='simulated','PRODUCTION_INTENT_INVALID');
+   require(await verifyQuiescence(id,fence)===true,'QUIESCENCE_REQUIRED',409);
+   return createHoldSaga(journal,clients(),{now:clock,authorizeRecovery:order=>enabled()&&order===id}).reconcile(id,token,fence,true);
+  },
+  async observe(){
+   if(!enabled()||env.INTEROP_CONTRACT03_RECONCILE_POLL_ENABLED!=='true')return;
+   return observePendingConfirms(env.DB,clients(),clock,'production');
+  },
+  async maintain(){
+   if(!enabled()||env.INTEROP_CONTRACT03_MAINTENANCE_ENABLED!=='true'||env.INTEROP_CONTRACT03_CANCEL_ENABLED!=='true')return;
+   return maintainCheckout(env.DB,clients(),clock,env.INTEROP_LOG_ENABLED==='true','production');
+  },
   async preparePackage(req:Request,id:string){
    const auth=authorize(req);require(/^[a-z0-9][a-z0-9-]{0,127}$/.test(id),'NOT_FOUND',404);
    const body=await readJSON(req);require(body?.key===auth.key&&body?.accessToken===auth.token,'INVALID_CHECKOUT_CREDENTIALS',403);
@@ -73,10 +93,10 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
    if(action==='status'){
     const view=await journal.readJournal(record.orderId,auth.token);
     const snapshot=projectCheckout(view,await readLineCancellations(env.DB,record.orderId,record.offers.length),await readFailureRefunds(env.DB,record.orderId,record.offers.length));
-    const ledger=createSimulatedPaymentAdapter(env.DB,(order,op)=>order===record.orderId&&op==='status',Date.now,()=>null);
+    const ledger=createSimulatedPaymentAdapter(env.DB,(order,op)=>order===record.orderId&&op==='status',clock,()=>null);
     let ledgerState:string='not_created';try{ledgerState=await ledger.status('PAY-'+record.orderId)}catch(e){if(!(e instanceof JournalError&&e.code==='PAYMENT_NOT_FOUND'))throw e}
     const gross=record.offers.reduce((n,o)=>n+o.totalPrice,0),payable=view.selection?.accepted?approvedGross(view):gross;
-    return Response.json({...snapshot,ledgerState,pricing:{gross:payable,discount:0,serviceFee:0,payable},source:record.intent.source},{headers:noStore});
+    return Response.json({...snapshot,ledgerState,pricing:{gross:payable,discount:0,serviceFee:0,payable},source:record.intent.source,observations:await readConfirmObservations(env.DB,record.orderId,record.offers.length)},{headers:noStore});
    }
    const peers=clients();
    // Never fall back to an older contract, even after a prior journal reservation.
@@ -85,7 +105,7 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
     const caps=await Promise.all(selected.map(k=>peers[k].capabilities()));
     require(caps.every(c=>c.contract==='0.3.0'&&c.holds&&c.durableStorage&&c.holdTtlMinutes===15&&c.paymentSupported===true&&c.paymentMode==='simulated'),'PROVIDER_CONTRACT03_NOT_READY');
    }
-   const bridge=createSimulatedCheckoutBridge(env.DB,peers,{enabled:true,authorize:order=>enabled()&&order===record.orderId,auditEnabled:env.INTEROP_LOG_ENABLED==='true'});
+   const bridge=createSimulatedCheckoutBridge(env.DB,peers,{enabled:true,authorize:order=>enabled()&&order===record.orderId,auditEnabled:env.INTEROP_LOG_ENABLED==='true',now:clock});
    const result=await(action==='hold'?bridge.hold(record.orderId,auth.token):action==='payment'?bridge.createPayment(record.orderId,auth.token):action==='confirm'?bridge.confirm(record.orderId,auth.token):bridge.failPayment(record.orderId,auth.token));
    return Response.json(result,{headers:noStore});
   },
@@ -97,7 +117,7 @@ export function createProductionExecutorCandidate(inputEnv:WorkerEnv,fetcher:Fet
   async cancelLine(req:Request,id:string){
    const auth=await recordFor(req,id);require(env.INTEROP_CONTRACT03_CANCEL_ENABLED==='true','CANCEL_NOT_AUTHORIZED',403);
    const body=await readJSON(req);require(body&&Object.keys(body).length===2&&body.consent===true&&Number.isInteger(body.index)&&body.index>=0&&body.index<auth.record.offers.length,'INVALID_CANCEL_SELECTION',400);
-   const result=await createLineCancellation(env.DB,clients(),(order,index)=>enabled()&&order===id&&index===body.index,Date.now,env.INTEROP_LOG_ENABLED==='true').cancel(id,auth.token,body.index);
+   const result=await createLineCancellation(env.DB,clients(),(order,index)=>enabled()&&order===id&&index===body.index,clock,env.INTEROP_LOG_ENABLED==='true').cancel(id,auth.token,body.index);
    return Response.json(result,{status:result.state==='PENDING'||result.state==='VERIFIED'?202:200,headers:noStore});
   }
  });

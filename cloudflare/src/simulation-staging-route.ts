@@ -153,7 +153,7 @@ export async function handleConfirmReconciliation(req:Request,env:Config,id:stri
  const input=await readJSON(req);
  if(!input||Object.keys(input).length!==2||input.quiescenceConfirmed!==true||!Number.isSafeInteger(input.expectedFence)||input.expectedFence<1)fail(400,'Bukti quiescence dan fence operator diperlukan');
  const journal=createInteropJournal(env.DB),checkout=await journal.loadCheckout(id,token);
- if(checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan 0.3');
+ if(checkout.intent.executionScope==='production'||checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan staging 0.3');
  const saga=createHoldSaga(journal,stagingClients(env,credentials,fetcher),{authorizeRecovery:order=>order===id});
  return Response.json(await saga.reconcile(id,token,input.expectedFence,true),{headers:noStore});
 }
@@ -164,6 +164,8 @@ export async function handleUnfulfilledRefund(req:Request,env:Config,id:string,f
  const credentials=await requireOperator(req,env),token=req.headers.get('X-Interop-Token')||'';
  const body=await readJSON(req);
  if(!body||Object.keys(body).length!==1||!Number.isInteger(body.index)||body.index<0||body.index>8)fail(400,'Pilih indeks layanan');
+ const checkout=await createInteropJournal(env.DB).loadCheckout(id,token);
+ if(checkout.intent.executionScope==='production')fail(404,'Checkout tidak ditemukan');
  const result=await createFailureRefundService(env.DB,stagingClients(env,credentials,fetcher),(order,index)=>order===id&&index===body.index,Date.now,false,env.INTEROP_LOG_ENABLED==='true').refund(id,token,body.index);
  return Response.json(result,{headers:noStore});
 }
@@ -178,7 +180,7 @@ export async function handleConfirmObservations(req:Request,env:Config,id:string
  if(!cancellationStagingEnabled(env,new URL(req.url).origin))fail(404,'Endpoint tidak tersedia');
  await requireOperator(req,env);
  const token=req.headers.get('X-Interop-Token')||'',checkout=await createInteropJournal(env.DB).loadCheckout(id,token);
- if(checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan 0.3');
+ if(checkout.intent.executionScope==='production'||checkout.intent.contractVersion!=='0.3.0')fail(409,'Checkout bukan staging 0.3');
  const lock=await env.DB.prepare('SELECT fence,expires_ms,purpose FROM jt_order_locks WHERE order_id=?').bind(id).first<{fence:number;expires_ms:number|null;purpose:string|null}>();
  return Response.json({orderId:id,lock,observations:await readConfirmObservations(env.DB,id,checkout.offers.length)},{headers:noStore});
 }
