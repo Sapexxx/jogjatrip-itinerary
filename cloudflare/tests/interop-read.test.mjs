@@ -250,3 +250,22 @@ test('payment preparation health is disabled unless all three explicit gates are
  const f=await planSetup(t),health=async e=>(await (await worker.fetch(new Request('https://fixture.test/api/health'),e)).json()).simulatedPaymentPreparationEnabled;
  assert.equal(await health(f.env),false);assert.equal(await health({...f.env,INTEROP_PREPARE_ENABLED:'true'}),false);assert.equal(await health({...f.env,INTEROP_PREPARE_ENABLED:'true',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true'}),true);assert.equal(await health({...f.env,INTEROP_PREPARE_ENABLED:'true',INTEROP_SIMULATED_PAYMENT_PREPARE_ENABLED:'true',BOOKING_ENABLED:'true'}),false);
 });
+
+test('Prompt 5: itinerary replay cannot cross production/staging scope or call a provider',async t=>{
+ const f=await planSetup(t);
+ const env={...f.env,INTEROP_CONTRACT03_PRICING_ENABLED:'true',INTEROP_CONTRACT03_CHECKOUT_ENABLED:'true'};
+ const input={...f.input,paymentMode:'simulated',approvedItems:[item],approvedPrices:[10000]};
+ const opts={allowSimulatedPaymentPreparation:true};
+ let calls=0;const forbidden=async()=>{calls++;throw Error('provider access forbidden')};
+ const journal=createInteropJournal(env.DB);
+ const make=executionScope=>({source:{kind:'plan',id:f.id},customer:input.customer,consent:true,paymentMode:'simulated',contractVersion:'0.3.0',...(executionScope?{executionScope}:{}),items:[{item,expectedTotal:10000}]});
+ const staged=await journal.reserveCheckout(input.key,input.accessToken,make(),[offer]);
+ await assert.rejects(createInteropPlanPreparation(env,forbidden,FIXTURE_POLICY,{...opts,executionScope:'production'}).prepare(f.id,f.auth,input),e=>e.code==='SOURCE_CONFLICT');
+ const prodInput={...input,key:'checkout_production_scope_test',accessToken:'d'.repeat(64)};
+ const prod=await journal.reserveCheckout(prodInput.key,prodInput.accessToken,make('production'),[offer]);
+ await assert.rejects(createInteropPlanPreparation(env,forbidden,FIXTURE_POLICY,opts).prepare(f.id,f.auth,prodInput),e=>e.code==='SOURCE_CONFLICT');
+ await assert.rejects(createInternalCheckoutBridge({...env,BOOKING_ENABLED:'true'},forbidden,{authorize:()=>true}).hold(f.id,f.auth,prodInput.key,prodInput.accessToken),e=>e.code==='NOT_FOUND');
+ assert.equal(calls,0);assert.notEqual(staged.checkout.orderId,prod.checkout.orderId);
+ assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM jt_interop_operations').first()).n,0);
+ assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM jt_checkout_requests').first()).n,3);
+});

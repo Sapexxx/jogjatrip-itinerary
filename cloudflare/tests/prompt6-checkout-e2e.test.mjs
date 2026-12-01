@@ -178,6 +178,8 @@ test('UI fixture: HOLD lost response recovers via D1 status, then payment, CONFI
   replaceChildren(...children){this.children=children}
   addEventListener(){}
   setAttribute(){}
+  querySelector(selector){return get('selector-'+selector)}
+  closest(selector){return get('label-'+this.id)}
   select(){}
  }
  function get(id){if(!nodes.has(id))nodes.set(id,new Node(id));return nodes.get(id)}

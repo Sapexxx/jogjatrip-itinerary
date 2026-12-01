@@ -1,0 +1,9 @@
+# Prompt 5/6 final internal audit increment
+Baseline main b1b3549 (PR66), deployed production PR70 version 1c2df2cd-f17b-4726-8c43-fdde1d1542ba. Staging PR71 guard passed; deploy-closed skipped, staging still 9f516ff9-0aba-475d-89d7-c5691fc5cf7a. Do not claim staging refreshed.
+## Concrete findings and fixes
+- Prompt 5 item 3: itinerary replay compared plan identity but omitted executionScope. Both directions now reject SOURCE_CONFLICT before preflight. Legacy internal bridge refuses production-scoped orders.
+- Prompt 6: production plan recovery checks exact plan source and simulated mode; validates reference/scope before replacing local marker. Existing 0.2 response shape unchanged.
+- Prompt 6: checkout status responses must match current UI generation, mode, key, token and approval; delayed status cannot overwrite a changed credential or mode. Mutating controls recheck credential context after confirmation dialog. Mode changes clear in-memory secrets and restore staging/production presentation correctly.
+- Customer-facing references use Indonesian status labels instead of raw D1 journal, HOLD, CONFIRM, quote and reconciliation. Cache-busted modified assets.
+## Coverage and limitations
+New local D1 replay/legacy bridge regression and browser manager recovery test; existing UI evidence must be rerun on this exact head. No provider requests for new tests, no changes to pricing/stock/payment rules, no DB migration, no contract/config/evidence changes, no activation. Prompt 5 event, staff log and monitor still require actual cross-system proof; Prompt 6 full real checkout and human accessibility review remain pending. Real 24/3 and I6 remain blocked. PR71 must be reconciled to the reviewed latest main before a later staging deployment, not silently deploy an older candidate.
