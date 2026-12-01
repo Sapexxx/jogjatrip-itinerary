@@ -9,3 +9,5 @@ Baseline main b1b3549, production candidate PR70 deployed; PR66 integrated docum
 
 ## Boundaries
 No change to application logic, contract, release evidence, provider repositories or production. Staging refresh is not authenticated acceptance, not I6. All provider readiness and real 24+3 tests remain separate. No automatic release approval.
+## Final baseline reconciliation
+Main `351de711e76f8436ee004717315353edd4a94c88` includes merged PR72 (449 tests) and PR73 (451 tests). The prior guard at `77980085` passed 452/452; deployment job skipped. Revalidate this new head before applying owner approval. No runtime deployment or acceptance claim follows from successful guard CI alone. The old production-release PR25 remains draft and must not be merged into cloudflare-deploy.
