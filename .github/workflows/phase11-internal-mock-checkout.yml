@@ -1,0 +1,98 @@
+name: Phase 11 isolated checkout E2E with mock providers (NO DEPLOY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/phase11-internal-mock-checkout.yml'
+      - 'cloudflare/tests/**'
+      - 'cloudflare/tools/phase10-acceptance-rehearsal.mjs'
+      - 'cloudflare/src/**'
+      - 'cloudflare/web/**'
+      - 'cloudflare/migrations/**'
+      - 'cloudflare/docs/contract03-release-evidence.json'
+permissions:
+  contents: read
+jobs:
+  mock-provider-checkout:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-internal-prompt56-end-to-end-ux-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install deterministic local test dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify NO-GO production manifests and all feature flags OFF
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const m=JSON.parse(fs.readFileSync('docs/contract03-release-evidence.json','utf8'));
+          assert.equal(m.status,'BLOCKED');
+          assert.equal(m.developmentDecision,'ACCEPTANCE_DEFERRED_NOT_PASS');
+          assert.equal(m.e2e.length,24);
+          assert.ok(m.e2e.every(x=>x.status==='DEFERRED'));
+          assert.equal(m.independence.length,3);
+          assert.ok(m.independence.every(x=>x.status==='PENDING'));
+          assert.equal(m.productionExecutor.status,'PENDING');
+          const cfg=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));
+          const stages=[cfg.vars,cfg.previews.vars,JSON.parse(fs.readFileSync('wrangler.phase3-staging.jsonc','utf8')).vars];
+          for(const vars of stages){
+            const flags=Object.entries(vars).filter(([key])=>/ENABLED$|APPROVED$/.test(key)||key==='INTEROP_HOLDS');
+            assert.equal(flags.length,18);
+            assert.ok(flags.every(([,value])=>value==='false'));
+          }
+          console.log('PASS: 24 actual E2E remain DEFERRED, 3 independence PENDING, all flags OFF');
+          JS
+      - name: Execute E2E HOLD, payment, vouchers, fail/unknown, cancellation/refunds, staff logs/events against only in-memory mocks
+        run: |
+          mkdir -p phase11-mock-report
+          set -o pipefail
+          node --experimental-strip-types --test \
+            tests/prompt6-checkout-e2e.test.mjs \
+            tests/interop-saga.test.mjs \
+            tests/interop-final-acceptance.test.mjs \
+            tests/contract03-line-cancellation.test.mjs \
+            tests/contract03-interop-log.test.mjs \
+            tests/contract03-monitor.test.mjs \
+            tests/phase9-monitor-evidence.test.mjs \
+            tests/phase10-acceptance-24.test.mjs \
+            | tee phase11-mock-report/test-output.tap
+      - name: Execute 24 scenario simulation and store explicit non-production evidence
+        run: |
+          node --experimental-strip-types tools/phase10-acceptance-rehearsal.mjs
+          cp phase10-report/simulation-results.json phase11-mock-report/scenarios.json
+          cp phase10-report/simulation-results.csv phase11-mock-report/scenarios.csv
+      - name: Enforce no false PASS or live provider claims
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const x=JSON.parse(fs.readFileSync('phase11-mock-report/scenarios.json','utf8'));
+          assert.equal(x.reportKind,'PHASE10_INTERNAL_REHEARSAL_NOT_ACCEPTANCE');
+          assert.equal(x.results.length,24);
+          assert.equal(x.totals.simulatedPassed,24);
+          assert.equal(x.totals.realProviderPassed,0);
+          assert.equal(x.totals.realProviderDeferred,24);
+          assert.equal(x.totals.providerIndependencePending,3);
+          assert.equal(x.totals.productionRelease,'NO_GO');
+          assert.ok(x.results.every(r=>r.execution==='SIMULATED_PASS'&&r.simulationScope==='LOCAL_MOCKS_ONLY'&&r.liveProviderMutationCount===0&&r.providerStagingCalled===false&&r.providerProductionCalled===false));
+          const csv=fs.readFileSync('phase11-mock-report/scenarios.csv','utf8');
+          assert.doesNotMatch(csv,/fixture-partner-token|Bearer |0800000000/);
+          fs.writeFileSync('phase11-mock-report/VERDICT.md','# JogjaTrip isolated mock checkout\n\n24 internal origin-context scenarios: SIMULATED_PASS. All real provider tests: DEFERRED, 3 independence: PENDING.\n\nExecuted via injected in-memory provider mocks and local Miniflare D1 only. No original provider apps were contacted. No public Cloudflare deployment, no real money or stock.\n\nProduction release: NO-GO.\n');
+          console.log('PASS: 24/24 synthetic cases, no real provider traffic, I6 NO-GO');
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase11-isolated-mock-checkout-evidence
+          path: cloudflare/phase11-mock-report/
+          retention-days: 14
