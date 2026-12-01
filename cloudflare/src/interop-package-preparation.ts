@@ -28,7 +28,7 @@ export function validatePackageApproval(q:any,input:any,strictPricing=false,mult
  if(multi)require(validLineLimits(q.items.map(r=>r.item))&&(optionB||new Set(q.items.map(r=>r.item.type)).size>=2),'INVALID_LINE_LIMITS');
  else require(new Set(q.items.map(r=>r.item.type)).size===q.items.length,'DUPLICATE_PROVIDER');
  const items:ServiceItem[]=q.items.map(r=>r.item),gross=q.items.reduce((n,r)=>n+r.amount,0),discount=q.pricing?.bundleDiscount,payable=q.pricing?.total;
- require(Number.isSafeInteger(gross)&&Number.isSafeInteger(discount)&&discount>=0&&discount<=gross&&payable===gross-discount,'PACKAGE_PRICE_MISMATCH');
+ require(Number.isSafeInteger(gross)&&discount===0&&payable===gross,'PACKAGE_PRICE_MISMATCH');
  require(Array.isArray(input.approvedItems)&&JSON.stringify(input.approvedItems.map(material))===JSON.stringify(items.map(material)),'PACKAGE_APPROVAL_CHANGED');
  if(strictPricing){
   require(discount===0&&input.approvedDiscount===0&&validApprovedPrices(input.approvedPrices,items.length)&&input.approvedPrices.reduce((s:number,p:number)=>s+p,0)===input.approvedTotal,'INVALID_LINE_PRICE_APPROVAL',400);

@@ -8,14 +8,14 @@
  const themes=visits=>Object.entries(themeRules).filter(([,re])=>visits.some(d=>re.test([d.name,d.category,d.description].join(' ')))).map(([label])=>label);
  const audiences=cap=>[['Solo',1],['Pasangan',2],['Keluarga',3],['Rombongan (5+)',5]].filter(([,min])=>Number(cap)>=min).map(([label])=>label);
  const regionTags=regions=>[...new Set([...regions,...(regions.length>1?['Lintas wilayah']:[])])];
- const match=(entry,filters,except)=>Object.keys(dims).every(k=>k===except||!filters[k]||entry[k].includes(filters[k]))&&(!filters.max||entry.estimate!==null&&entry.estimate<=Number(filters.max))&&(!filters.discount||entry.discount===true);
+ const match=(entry,filters,except)=>Object.keys(dims).every(k=>k===except||!filters[k]||entry[k].includes(filters[k]))&&(!filters.max||entry.estimate!==null&&entry.estimate<=Number(filters.max));
  function facetOptions(entries,filters,dimension){
   const counts=new Map();for(const e of entries.filter(e=>match(e,filters,dimension)))for(const val of new Set(e[dimension]))counts.set(val,(counts.get(val)||0)+1);
   return [...counts.entries()].sort(([a],[b])=>String(a).localeCompare(String(b),'id'));
  }
  function dynamicEntry(p,card){
   const cap=p.hotel?.roomInfo?.room?.capacity;
-  return {card,region:regionTags(p.regions),theme:themes(p.visits),audience:audiences(cap),duration:[p.nights+1+' hari'],tier:['Hemat'],vehicle:['Tanpa kendaraan'],estimate:price(p.estimate),discount:false};
+  return {card,region:regionTags(p.regions),theme:themes(p.visits),audience:audiences(cap),duration:[p.nights+1+' hari'],tier:['Hemat'],vehicle:['Tanpa kendaraan'],estimate:price(p.estimate)};
  }
  function curatedEntry(p,card){
   const regions=[p.region].filter(Boolean),visits=[];let estimate=0,complete=true,capacity=Infinity;
@@ -28,17 +28,16 @@
    else complete=false;
   }
   const tier=({hemat:'Hemat',standar:'Standar',premium:'Premium'})[p.tier]||(p.id==='jogja-premium'?'Premium':p.id==='jogja-klasik'?'Standar':'');
-  const discounts=price(p.bundleDiscount?.value)>0;
-  return {card,region:regionTags(regions),theme:themes(visits),audience:complete&&Number.isFinite(capacity)?audiences(capacity):[],duration:[p.nights+1+' hari'],tier:tier?[tier]:[],vehicle:p.components.some(x=>x.kind==='transport')?[]:['Tanpa kendaraan'],estimate:complete&&Number.isSafeInteger(estimate)?estimate:null,discount:discounts};
+  return {card,region:regionTags(regions),theme:themes(visits),audience:complete&&Number.isFinite(capacity)?audiences(capacity):[],duration:[p.nights+1+' hari'],tier:tier?[tier]:[],vehicle:p.components.some(x=>x.kind==='transport')?[]:['Tanpa kendaraan'],estimate:complete&&Number.isSafeInteger(estimate)?estimate:null};
  }
  const page=document.getElementById('packages'),dynamic=document.getElementById('allSmartPackages'),curated=document.getElementById('packageCards');
  if(!page||!dynamic||!curated)return;
  // One shared facet controller; obsolete duplicate controls are removed.
  const panel=document.getElementById('jtPackageFacetPanel');if(!panel)return;
  for(const k of Object.keys(dims)){const select=document.getElementById('jtFacet-'+k);controls[k]=select;select.onchange=()=>{chosen[k]=select.value;refresh()}}
- const max=panel.querySelector('#jtFacetMax'),discount=panel.querySelector('#jtFacetDiscount');
- max.onchange=()=>{chosen.max=Number(max.value)>0?max.value:'';refresh()};discount.onchange=()=>{chosen.discount=discount.checked;refresh()};
- panel.querySelector('#jtFacetReset').onclick=()=>{for(const k of Object.keys(chosen))delete chosen[k];max.value='';discount.checked=false;refresh()};
+ const max=panel.querySelector('#jtFacetMax');
+ max.onchange=()=>{chosen.max=Number(max.value)>0?max.value:'';refresh()};
+ panel.querySelector('#jtFacetReset').onclick=()=>{for(const k of Object.keys(chosen))delete chosen[k];max.value='';refresh()};
  function refresh(){
   const entries=[];
   for(const b of dynamic.querySelectorAll('[data-v4-package]')){const p=v4PackageCandidates[Number(b.dataset.v4Package)];if(p)entries.push(dynamicEntry(p,b.closest('article')))}

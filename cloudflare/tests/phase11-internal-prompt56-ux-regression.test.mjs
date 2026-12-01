@@ -33,15 +33,16 @@ test('user-facing CTAs avoid jargon and correctly describe read-only review stag
   assert.doesNotMatch(html,/source of truth/);
 });
 test('strict Contract 0.3 UI has only one payment total, no inherited fee and no invented hold',()=>{
-  assert.match(packages,/const strict=window\.JTContract03PricingEnabled===true/);
-  assert.match(packages,/const legacyDiscount=!strict/);
+  assert.doesNotMatch(html,/jtFacetDiscount|diskon khusus|aturan diskon/i);
+  assert.doesNotMatch(packages,/legacyDiscount|diskon paket|Diskon pada perhitungan lama/i);
   assert.match(packages,/function readableQuoteName\(item\)/);
   assert.match(packages,/escapeHTML\(readableQuoteName\(x.item\)\)/);
   assert.doesNotMatch(packages,/<strong>\$\{escapeHTML\(x\.componentId\)\}<\/strong>/);
   assert.match(packages,/Total pembayaran \(simulasi\)/);
   assert.match(packages,/Harga baru diperiksa dan berlaku untuk peninjauan maksimal 5 menit/);
   assert.match(packages,/Stok belum ditahan/);
-  assert.match(checkout,/root\.JTContract03PricingEnabled===true\?'':'<div class="price-row"><span>Biaya layanan/);
+  assert.doesNotMatch(checkout,/Diskon bundling|Biaya layanan/i);
+  assert.doesNotMatch(builder,/Diskon bundling/i);
   assert.match(checkout,/holdProof=data\?\.verifiedBy==='D1_JOURNAL'/);
   assert.match(checkout,/Pilihanmu ditahan/);
   assert.match(checkout,/total[^]*?\(simulasi\)/i);

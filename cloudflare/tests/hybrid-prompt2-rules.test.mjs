@@ -5,17 +5,17 @@ import {runInNewContext} from 'node:vm';
 import '../web/checkout-rules.js';
 const rules=globalThis.JTHybridPrompt2;
 
-test('custom example matches PDF and Prompt 2 with one service fee',()=>{
+test('new custom example follows Contract 0.3 with zero service fee',()=>{
  const total=rules.priceSummary({selected:{hotel:true,transport:true,wisata:true},prices:{hotel:850000,transport:270000,wisata:180000}});
- assert.equal(total.total,1340000);assert.equal(total.feeAdded,40000);
+ assert.equal(total.total,1300000);assert.equal(total.feeAdded,0);
 });
-test('partial scope removes price and keeps one fee; empty scope has no fee',()=>{
+test('partial scope removes price without service fee',()=>{
  const only=rules.priceSummary({selected:{hotel:false,transport:true,wisata:false},prices:{hotel:850000,transport:270000,wisata:180000}});
- assert.equal(only.total,310000);assert.equal(only.lines.hotel,null);assert.equal(only.lines.wisata,null);
+ assert.equal(only.total,270000);assert.equal(only.lines.hotel,null);assert.equal(only.lines.wisata,null);
  const empty=rules.priceSummary({selected:{hotel:false,transport:false,wisata:false}});
  assert.equal(empty.total,0);assert.equal(empty.feeAdded,0);
 });
-test('package displayed price already includes service fee',()=>{
+test('package displayed price receives no extra fee',()=>{
  const pack=rules.priceSummary({mode:'package',packagePrice:2890000});
  assert.equal(pack.total,2890000);assert.equal(pack.feeAdded,0);
 });

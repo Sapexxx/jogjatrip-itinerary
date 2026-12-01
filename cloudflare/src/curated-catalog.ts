@@ -31,7 +31,6 @@ const safe=(v:string)=>/^[A-Za-z0-9_-]{1,60}$/.test(v);
 const price=(v:any)=>v!==null&&v!==undefined&&v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;
 function area(x:any){try{return regionFromFields(x.city,x.region,x.area)}catch{return ''}}
 function tags(d:any){return Object.entries(themeRules).filter(([,r])=>r.test([d.name,d.category,d.description].join(' '))).map(([k])=>k)}
-function pct(env:WorkerEnv){if(env.INTEROP_CONTRACT03_PRICING_ENABLED==='true')return 0;const v=env.CUSTOM_BUNDLE_DISCOUNT_PERCENT_2;return typeof v==='string'&&/^\d{1,2}$/.test(v)&&Number(v)<=50?Number(v):0}
 export async function materializeCurated(env:WorkerEnv,hotels:any[],rooms:any[],destinations:any[],guests=2){
  if(![hotels,rooms,destinations].every(Array.isArray)||!Number.isSafeInteger(guests)||guests<1||guests>20)fail(400,'Katalog atau jumlah tamu tidak valid');
  const hId=(h:any)=>id(h.hotelId??h.id),rId=(r:any)=>id(r.roomId??r.id),rHotel=(r:any)=>id(r.hotelId??r.hotel_id);
@@ -50,7 +49,7 @@ export async function materializeCurated(env:WorkerEnv,hotels:any[],rooms:any[],
   if(!rs.length||!ds.length)continue;
   const r=rs[tier==='premium'?rs.length-1:tier==='standar'?Math.floor((rs.length-1)/2):0],d=ds[0];
   const components=[{id:'stay',kind:'hotel',required:true,dayOffset:0,hotelId:rHotel(r),roomId:rId(r),nights,slot:'swap'},{id:'visit',kind:'wisata',required:true,dayOffset:Math.min(1,nights-1),destinationId:Number(d.id),tier:'base',qty:0,slot:'fixed'}];
-  const bundleDiscount={type:'percent',value:pct(env)};
+  const bundleDiscount={type:'percent',value:0};
   const hash=(await sha256(JSON.stringify({components,bundleDiscount}))).slice(0,16);
   out.push({id:'curated-'+slug+'-'+hash,name,description:'Resep terkurasi berdasarkan wilayah dan tema; pilihan dari katalog penyedia.',region,regions:[regionConcept(region)],themes:[theme],tier,nights,components,addOns:[],bundleDiscount,active:true,catalogVerified:true});
  }

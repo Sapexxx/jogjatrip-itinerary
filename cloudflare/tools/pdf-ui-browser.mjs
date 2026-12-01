@@ -46,14 +46,14 @@ try{
   const nav=await call('Page.navigate',{url:base+'/pdf-demo.html?auditViewport='+width+'#/susun'});if(nav.errorText)throw Error('Navigation failed: '+nav.errorText);
   await until('document.readyState==="complete"&&!!document.querySelector("#demoMain h1")');await capture(width,1,'Susun liburan Jogja');
   await click('go','rencana');await capture(width,2,'Rencana perjalanan');
-  await check(width,'default total','document.body.innerText.includes("Rp1.340.000")');
-  await click('scope','hotel');await check(width,'partial scope','document.body.innerText.includes("Rp490.000")');await click('scope','hotel');
+  await check(width,'default total','document.body.innerText.includes("Rp1.300.000")');
+  await click('scope','hotel');await check(width,'partial scope','document.body.innerText.includes("Rp450.000")');await click('scope','hotel');
   await click('checkout-custom');await capture(width,3,'Tinjau dan bayar');
   await check(width,'no hold before consent','document.body.innerText.includes("Belum ditahan")&&document.querySelector("[data-action=pay-start]").disabled');
   await change('consent',true);await click('pay-start');await check(width,'hold after explicit action','document.querySelector("#holdStatus").textContent.includes("Hold simulasi")');await click('pay-confirm');
   await capture(width,4,'Perlu tindakan');await click('replace-hotel','1');await click('go','voucher');await capture(width,5,'Bukti pesanan');await check(width,'confirmed replacement','document.body.innerText.includes("Hotel Sekar")');
   await click('go','perubahan');await capture(width,6,'Ada perubahan');await click('change','accepted');await check(width,'large change approved','document.body.innerText.includes("Disetujui")');await click('change','pending');
-  await route('paket/heritage');await capture(width,7,'Heritage & Merapi');await check(width,'fresh package default total','document.body.innerText.includes("Rp2.890.000")');await click('pkg-date','19');await check(width,'replacement requires approval','document.querySelector("[data-action=checkout-package]").disabled');await click('pkg-approve');await click('checkout-package','heritage');await capture(width,8,'Tinjau dan bayar');
+  await route('paket/heritage');await capture(width,7,'Heritage & Merapi');await check(width,'fresh package default total','document.body.innerText.includes("Rp2.840.000")');await click('pkg-date','19');await check(width,'replacement requires approval','document.querySelector("[data-action=checkout-package]").disabled');await click('pkg-approve');await click('checkout-package','heritage');await capture(width,8,'Tinjau dan bayar');
   await route('hotel');await capture(width,9,'Pesan hotel saja');await check(width,'fresh hotel selection','document.body.innerText.includes("Pilih satu hotel")');await click('hotel-pick','0');await click('checkout-single','hotel');await capture(width,10,'Tinjau dan bayar');await check(width,'hotel only','!document.body.innerText.includes("Sistem Transportasi")');
   await route('kendaraan');await capture(width,11,'Pesan kendaraan saja');await check(width,'fresh vehicle selection','document.body.innerText.includes("Pilih satu kendaraan")');await click('car-pick','1');await click('checkout-single','transport');await capture(width,12,'Tinjau dan bayar');await check(width,'vehicle only','!document.body.innerText.includes("Sistem Hotel")');
   await route('hotel-system');await capture(width,13,'Selesaikan reservasi kamar');await check(width,'addons default off','document.querySelectorAll("[data-addon]:checked").length===0');
