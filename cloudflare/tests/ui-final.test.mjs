@@ -36,7 +36,7 @@ test('I5: safe browser-only draft and stable checkout key',async()=>{
 });
 test('I5: script mounted safely, production booking flag remains off',()=>{
  const h=read('index.html'),source=read('interop-checkout.js');
- assert.match(h,/<script src="\/interop-checkout\.js" defer><\/script>/);
+ assert.match(h,/<script src="\/interop-checkout\.js\?v=p56-scope-20261201" defer><\/script>/);
  assert.match(read('app.js'),/JTInteropI5Cart/);
  assert.match(read('itinerary.js'),/JTInteropI5Plan/);
  assert.match(source,/root\.fetch\('\/api\/interop\/checkouts\//);
