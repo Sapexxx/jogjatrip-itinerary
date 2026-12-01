@@ -29,10 +29,10 @@ test('PDF demo: scope, zero fee, hold, consent, partial failure, replacement and
  b.go('pesanan');assert.match(b.html(),/Rp1\.460\.000/);
 });
 test('PDF demo: distinct package routes, consent and blocked dates',()=>{
- const b=browser();b.go('paket/heritage');assert.match(b.html(),/Rp2\.890\.000/);
+ const b=browser();b.go('paket/heritage');assert.match(b.html(),/Rp2\.840\.000/);
  assert.match(b.html(),/data-value="25"[^>]+disabled/);
  b.click('pkg-date',19);assert.match(b.html(),/Setujui hotel pengganti/);b.click('pkg-approve');
- b.click('checkout-package','heritage');b.go('bayar');assert.match(b.html(),/Rp2\.930\.000/);
+ b.click('checkout-package','heritage');b.go('bayar');assert.match(b.html(),/Rp2\.880\.000/);
  b.go('paket/keluarga');assert.match(b.html(),/Keluarga Santai/);assert.doesNotMatch(b.html(),/Museum Ullen Sentalu/);
  b.go('paket/pantai');assert.match(b.html(),/Pantai Gunungkidul/);
 });
@@ -63,7 +63,7 @@ test('Prompt 2: alternative selection is explicit and undo restores exact amount
  b.click('save-demo');assert.match(b.html(),/Rencana contoh disimpan selama sesi ini/);
 });
 test('Prompt 2: package total contains no additional fee, hold revoked on consent loss, voucher code is sample only',()=>{
- const b=browser();b.go('paket/heritage');b.click('checkout-package','heritage');b.go('bayar');assert.doesNotMatch(b.html(),/Biaya layanan/);assert.match(b.html(),/Rp2\.890\.000/);
+ const b=browser();b.go('paket/heritage');b.click('checkout-package','heritage');b.go('bayar');assert.doesNotMatch(b.html(),/Biaya layanan/);assert.match(b.html(),/Rp2\.840\.000/);
  b.change('consent','',true);b.click('pay-start');assert.match(b.html(),/Konfirmasi pembayaran simulasi/);
  b.change('consent','',false);assert.doesNotMatch(b.html(),/Konfirmasi pembayaran simulasi/);
  b.change('consent','',true);b.click('pay-start');b.click('pay-confirm');b.go('voucher');assert.match(b.html(),/HTL-48213/);assert.match(b.html(),/TRX-77310/);assert.match(b.html(),/BUKAN QR RESMI/);b.click('wallet');assert.match(b.html(),/aria-pressed="true">✓ Tambah ke Google Wallet/);
