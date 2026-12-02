@@ -1,6 +1,15 @@
 name: Phase 3 provider read-only acceptance
 on:
   workflow_dispatch:
+    inputs:
+      start_date:
+        description: 'Optional agreed staging fixture start date (YYYY-MM-DD)'
+        required: false
+        type: string
+      end_date:
+        description: 'Optional agreed hotel/rental end date (YYYY-MM-DD)'
+        required: false
+        type: string
   pull_request:
     branches: [main]
     paths:
@@ -24,13 +33,15 @@ jobs:
       - name: Probe staging and verify authenticated capabilities and offers
         working-directory: cloudflare
         env:
+          READONLY_START_DATE: ${{ inputs.start_date }}
+          READONLY_END_DATE: ${{ inputs.end_date }}
           INTEROP_STAGING_HOTEL_TOKEN: ${{ secrets.INTEROP_STAGING_HOTEL_TOKEN }}
           INTEROP_STAGING_WISATA_TOKEN: ${{ secrets.INTEROP_STAGING_WISATA_TOKEN }}
           INTEROP_STAGING_TRANSPORT_TOKEN: ${{ secrets.INTEROP_STAGING_TRANSPORT_TOKEN }}
         run: |
           node --input-type=module <<'JS'
           const names=['INTEROP_STAGING_HOTEL_TOKEN','INTEROP_STAGING_TRANSPORT_TOKEN','INTEROP_STAGING_WISATA_TOKEN'];
-          const missing=names.filter(k=>!/^[!-~]{32,256}$/.test(process.env[k]||''));
+          const missing=names.filter(k=>!/^jtr_ro_[A-Za-z0-9_-]{48}$/.test(process.env[k]||''));
           if(missing.length){console.error('Missing or invalid staging secret names: '+missing.join(', '));process.exit(1)}
           if(new Set(names.map(k=>process.env[k])).size!==3){console.error('Staging tokens must be distinct');process.exit(1)}
           JS

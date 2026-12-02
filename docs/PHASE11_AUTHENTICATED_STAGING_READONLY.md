@@ -1,20 +1,18 @@
-# Fase 11 — authenticated staging read-only preflight
+# Phase 11 — authenticated staging GET-only (2 Dec 2026)
 
-Baseline: staging JogjaTrip `42150095-b4a0-4f78-9f6c-374165e56c96` (PR71 verified), all 18 flags OFF, separate D1. Cloudflare lists no staging Worker secrets at the 1 Dec inspection. Source: [provider handoff](https://github.com/FaridAzis/jogjatrans-service/blob/ops/stage-contract-02-final/ops/PM030-JOGJATRIP-HANDOFF.md). No acceptance claim.
+Source: [PM030-JOGJATRIP-READONLY-PREPARATION](https://github.com/FaridAzis/jogjatrans-service/blob/ops/stage-contract-02-final/ops/PM030-JOGJATRIP-READONLY-PREPARATION.md).
+Stay/Trans/Wisata new GET-only candidates f0d4589/a2fd970/a8b9569 require exact CI, protected deployment and digest/expiry setup. E1 Trans actual proof 46808089945 restored; not full shared acceptance. No transaction or production credential for this phase.
 
-## Credential mapping (names only)
+| Provider | Staging origin | Worker secret | Actions secret | Digest variable (provider side) |
+|---|---|---|---|---|
+| Stay | https://jogjastay-interop-02.jogjawisata.workers.dev | HOTEL_PARTNER_TOKEN | INTEROP_STAGING_HOTEL_TOKEN | TRIP_STAY_SHA256 |
+| Trans | https://jogjatrans-interop-02.jogjawisata.workers.dev | TRANSPORT_PARTNER_TOKEN | INTEROP_STAGING_TRANSPORT_TOKEN | TRIP_TRANS_SHA256 |
+| Wisata | https://jogjawisata-interop-staging.vercel.app | WISATA_PARTNER_TOKEN | INTEROP_STAGING_WISATA_TOKEN | TRIP_WISATA_SHA256 |
 
-| Provider | Pinned staging origin | Worker secret (staging only) | GitHub Actions secret for GET checker |
-|---|---|---|---|
-| Stay | https://jogjastay-interop-02.jogjawisata.workers.dev | HOTEL_PARTNER_TOKEN | INTEROP_STAGING_HOTEL_TOKEN |
-| Trans | https://jogjatrans-interop-02.jogjawisata.workers.dev | TRANSPORT_PARTNER_TOKEN | INTEROP_STAGING_TRANSPORT_TOKEN |
-| Wisata | https://jogjawisata-interop-staging.vercel.app | WISATA_PARTNER_TOKEN | INTEROP_STAGING_WISATA_TOKEN |
+## Owner provisioning (after review/merge)
+Use local authenticated GitHub CLI (gh) and Wrangler, reviewed main only. Confirm staging remains closed and separate. From cloudflare/, run npm ci then:
+`node tools/install-phase11-readonly-secrets.mjs --install`
+The script generates 36 cryptographically random bytes per provider, jtr_ro_ + 48 base64url characters, hashes the full token, submits the same raw value via stdin directly to the two intended secret stores, suppresses raw CLI output, refuses preexisting target secrets, checks names, prints fingerprints only. No automatic overwrite/delete or production configuration. A partial install requires manual owner review/explicit rotation of affected pairs before rerun; retain already printed fingerprints, never reuse a missing raw token or fabricate a digest. Alternatively use approved local password manager and install identical raw value in both stores, compute full SHA-256 locally. Do not put raw values in source, chat or artifacts. Wrangler secret updates may create a new staging version: verify all 18 flags OFF and isolated DB afterward, before sending fingerprints. Provider operators set TRIP_STAGING_READONLY_SHA256 and TRIP_STAGING_READONLY_EXPIRES_AT in isolated staging with agreed window within 24h of use. No token works until exact candidate + digest + expiry verified.
 
-Provider owners issue distinct, scoped staging tokens for JogjaTrip; deliver via approved secret store/secure one-time sharing, never GitHub comments, source, logs, or chat. A GET-only token is sufficient for this preflight; later transactional authorization requires separate provider approval and credentials with the appropriate scope. Do not reuse production or operator credentials. Request synthetic available resource IDs and permitted date range; existing checker queries 14–16 days in the future (single date for Wisata), quantity 1. If no fixture is available on those dates, report the blocker and agree on fixture dates, do not fabricate results.
-
-## Procedure
-1. Owner adds the three Actions secrets in Settings > Secrets and variables > Actions. Install intended staging runtime partner credentials only on Worker jogjatrip-phase3-staging via Settings > Variables and Secrets, type Secret; do not modify production Worker.
-2. After this workflow is merged to main, the repository owner manually runs Actions > Phase 3 provider read-only acceptance > Run workflow > main. No automatic run from arbitrary PR head. Historic PR40 condition remains unchanged.
-3. The workflow checks presence/distinctness without printing values, runs the existing GET-only checker against pinned staging URLs, and uploads the report when generated. No POST/HOLD/CONFIRM/RELEASE/CANCEL, no redirects, no flag changes. Capabilities and offers are parsed by the existing Contract client. A successful authenticated capabilities response with closed transaction capabilities may be authenticated but NOT transaction-ready. Empty offers are not an authorization failure. Report actual reasons; do not activate gates to make this check green.
-4. Check each provider result separately: authenticated, advertised contract, durableStorage, holdTtlMinutes, payment support/mode, offersCount. This is a CI-origin authenticated check, not proof of Worker-origin authenticated access or actual transactions; verify runtime bindings and later Worker-origin read-only flow separately under authorized configuration. Recheck all 18 flags OFF and isolated D1 after secret installation.
-5. Only after the shared owners approve exact staging window, inventory, scope, cleanup, and appropriate partner/operator credentials, proceed with actual E1–E6. Real 24+3, 24h observation, and I6 remain separate NO-GO gates.
+## Testing
+After provider approval and deployment, repository owner runs Actions > Phase 3 provider read-only acceptance > Run workflow > main. Optional agreed fixture dates; default +14/+16 days (Wisata single day). Historical 2027-04-16–18 is suggested only after current availability is confirmed. Scope exact pinned origins, capabilities/offers GET, no redirect or body. Authenticated HTTP and parsed response success is independent from offers availability and advertised payment flags. Empty offers: read-only PASS but fixture not ready. Closed payment false/none is expected; never turn on flags for this test. Always transactionReadiness NOT_TESTED, no live mutation, I6 NO_GO. Report counts, status and capabilities only; do not export signed offer IDs or bearer. CI-origin proof is not Worker-origin proof. Separate event/transaction tokens, coordinated staging window, real 24+3, 24h observation and approvals remain mandatory. No live mutation probe using GET-only token; local provider scope regressions instead.
