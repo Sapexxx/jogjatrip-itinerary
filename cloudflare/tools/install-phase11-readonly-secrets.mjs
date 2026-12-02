@@ -44,8 +44,8 @@ function main(){
   assert.match(token,/^jtr_ro_[A-Za-z0-9_-]{48}$/);
   const digest=createHash('sha256').update(token,'utf8').digest('hex');
   // stdin only. Never --body, command-line arguments, raw child logs or files.
-  gh(['secret','set',actions,'--repo',repo],'Install '+actions,token+'\n');
-  try{wr(['secret','put',worker],'Install '+worker,token+'\n')}catch(e){token='';throw Error('PARTIAL_SETUP: '+actions+' may already exist; '+worker+' not verified. Stop; owner must review both stores and explicitly rotate/remove only this new pair before retry. '+e.message)}
+  gh(['secret','set',actions,'--repo',repo],'Install '+actions,token);
+  try{wr(['secret','put',worker],'Install '+worker,token)}catch(e){token='';throw Error('PARTIAL_SETUP: '+actions+' may already exist; '+worker+' not verified. Stop; owner must review both stores and explicitly rotate/remove only this new pair before retry. '+e.message)}
   token='';
   fingerprints[provider]=digest;
   // Shareable fingerprint only, immediately after both stores acknowledge success.
