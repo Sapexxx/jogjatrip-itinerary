@@ -1,0 +1,63 @@
+name: Phase 11 canonical event reader GET-only
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/tools/phase11-event-reader-check.mjs'
+      - '.github/workflows/phase11-event-reader-get.yml'
+  workflow_dispatch:
+    inputs:
+      owner_approval:
+        description: 'Enter APPROVED_EVENT_GET after all provider owners explicitly authorize the canonical window and negative GET checks'
+        required: true
+        type: string
+      window_start_utc:
+        description: 'Approved window start, ISO UTC'
+        required: true
+        type: string
+      window_end_utc:
+        description: 'Approved window end, ISO UTC (maximum 24h)'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check cloudflare/tools/phase11-event-reader-check.mjs
+      - run: node cloudflare/tools/phase11-event-reader-check.mjs --self-test
+  canonical-get:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && inputs.owner_approval == 'APPROVED_EVENT_GET'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify canonical feed GET only
+        working-directory: cloudflare
+        env:
+          PM030_EVENT_GET_APPROVED: 'true'
+          EVENT_WINDOW_START_UTC: ${{ inputs.window_start_utc }}
+          EVENT_WINDOW_END_UTC: ${{ inputs.window_end_utc }}
+          BOOKING_EVENT_HOTEL_TOKEN: ${{ secrets.BOOKING_EVENT_HOTEL_TOKEN }}
+          BOOKING_EVENT_TRANSPORT_TOKEN: ${{ secrets.BOOKING_EVENT_TRANSPORT_TOKEN }}
+          BOOKING_EVENT_WISATA_TOKEN: ${{ secrets.BOOKING_EVENT_WISATA_TOKEN }}
+        run: node tools/phase11-event-reader-check.mjs --live
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase11-event-reader-report
+          path: cloudflare/phase11-event-reader-report.json
+          if-no-files-found: warn
