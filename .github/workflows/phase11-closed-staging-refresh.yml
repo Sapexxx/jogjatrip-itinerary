@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   guard:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-closed-staging-refresh-20261201'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-worker-sync-closed-staging'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -28,6 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: node --check tools/phase11-worker-sync-closed-evidence.mjs
       - run: node tools/phase11-closed-staging-refresh.mjs source
       - run: node --test tests/phase11-closed-staging-refresh.test.mjs
       - run: npm ci --no-audit --no-fund
@@ -36,7 +37,7 @@ jobs:
       - run: npx --no-install wrangler deploy --config wrangler.phase3-staging.jsonc --dry-run
   deploy-closed:
     needs: guard
-    if: github.event.action == 'labeled' && github.event.label.name == 'staging-smoke-approved' && github.event.sender.login == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-closed-staging-refresh-20261201'
+    if: github.event.action == 'labeled' && github.event.label.name == 'staging-smoke-approved' && github.event.sender.login == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/phase11-worker-sync-closed-staging'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -58,6 +59,7 @@ jobs:
         run: |
           mkdir -p closed-staging-report
           node tools/phase11-closed-staging-refresh.mjs runtime > closed-staging-report/before.json
+          node tools/phase11-worker-sync-closed-evidence.mjs before > closed-staging-report/sync-before.json
       - name: Deploy only staging Worker with flags OFF, no migration
         env:
           CLOUDFLARE_ACCOUNT_ID: 50c5789f4e6e123745c2fbf3004e1c44
@@ -69,10 +71,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
         run: |
           node tools/phase11-closed-staging-refresh.mjs runtime > closed-staging-report/after.json
+          node tools/phase11-worker-sync-closed-evidence.mjs after > closed-staging-report/sync-after.json
           node --input-type=module <<'JS'
           import fs from 'node:fs';import assert from 'node:assert/strict';
           const a=JSON.parse(fs.readFileSync('closed-staging-report/before.json')),b=JSON.parse(fs.readFileSync('closed-staging-report/after.json'));
           assert.notEqual(a.version,b.version,'No new staging version verified');assert.deepEqual(a.counts,b.counts);
+          const x=JSON.parse(fs.readFileSync('closed-staging-report/sync-before.json')),y=JSON.parse(fs.readFileSync('closed-staging-report/sync-after.json'));
+          assert.equal(y.pollMode,'manual');assert.deepEqual(x.counts,y.counts);assert.deepEqual(x.secrets,y.secrets);assert.deepEqual(x.crons,y.crons);
           JS
       - name: Staging own health and exact asset hashes (GET only)
         run: |
