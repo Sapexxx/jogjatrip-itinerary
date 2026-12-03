@@ -22,7 +22,7 @@ export function verifySource(staging,prod,evidence,migrations){
  assert.equal(staging.preview_urls,false);assert.equal(staging.workers_dev,true);assert.ok(!staging.route&&!staging.routes&&!staging.env);
  assert.equal(staging.vars.INTEROP_STAGING_WORKER_ORIGIN,ORIGIN);assert.equal(staging.vars.PAYMENT_MODE,'simulated');assert.equal(staging.vars.BOOKING_EVENT_SCOPE,'staging');
  for(const [key,value] of Object.entries(PEERS))assert.equal(staging.vars[key],value,key);
- for(const vars of [staging.vars,prod.vars,prod.previews.vars])closedFlags(vars);
+ for(const vars of [staging.vars,prod.vars,prod.previews.vars]){closedFlags(vars);assert.equal(vars.BOOKING_EVENT_POLL_MODE,'manual');}
  assert.deepEqual(staging.triggers,{crons:['*/2 * * * *']});
  assert.equal(evidence.status,'BLOCKED');assert.equal(evidence.developmentDecision,'ACCEPTANCE_DEFERRED_NOT_PASS');
  assert.equal(evidence.e2e.length,24);assert.ok(evidence.e2e.every(x=>x.status==='DEFERRED'));
@@ -32,7 +32,7 @@ export function verifySource(staging,prod,evidence,migrations){
 }
 export function verifyRuntime(bindings,deployment,dbRows,migrations){
  const vars=Object.fromEntries(bindings.filter(x=>x.type==='plain_text').map(x=>[x.name,x.text]));
- closedFlags(vars);assert.equal(vars.BOOKING_EVENT_SCOPE,'staging');assert.equal(vars.INTEROP_STAGING_WORKER_ORIGIN,ORIGIN);assert.equal(vars.PAYMENT_MODE,'simulated');
+ closedFlags(vars);assert.ok(vars.BOOKING_EVENT_POLL_MODE===undefined||vars.BOOKING_EVENT_POLL_MODE==='manual','Closed runtime must not opt in to scheduled event polling');assert.equal(vars.BOOKING_EVENT_SCOPE,'staging');assert.equal(vars.INTEROP_STAGING_WORKER_ORIGIN,ORIGIN);assert.equal(vars.PAYMENT_MODE,'simulated');
  for(const [key,value] of Object.entries(PEERS))assert.equal(vars[key],value,key);
  const db=bindings.filter(x=>x.type==='d1');assert.equal(db.length,1);assert.equal(db[0].name,'DB');assert.equal(db[0].id,DB);
  assert.deepEqual(dbRows[0].map(x=>x.name),migrations);assert.deepEqual(dbRows[1],[{checkouts:0,orders:0,active_locks:0,simulated_payments:0,uncertain_ops:0}]);
