@@ -1,0 +1,64 @@
+name: Phase 11 independent readiness kit (OFFLINE NO DEPLOY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/phase11-independent-readiness.yml'
+      - 'cloudflare/tools/phase11-worker-evidence.mjs'
+      - 'cloudflare/tools/phase11-observation-review.mjs'
+      - 'cloudflare/tests/phase11-independent-kit.test.mjs'
+      - 'docs/PHASE11_INDEPENDENT_READINESS_KIT.md'
+permissions:
+  contents: read
+jobs:
+  offline-toolkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - name: Fixture-only runner and existing D1/monitor regression
+        run: node --experimental-strip-types --test tests/phase11-independent-kit.test.mjs tests/booking-event-feed.test.mjs tests/contract03-monitor.test.mjs tests/phase9-monitor-evidence.test.mjs
+      - name: Generate 27 blank evidence rows, never release approval
+        run: node tools/phase11-acceptance-collection.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase11-independent-blank-acceptance-kit
+          path: cloudflare/phase11-acceptance-collection/
+          retention-days: 14
+  offline-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Contrast and tokens
+        run: |
+          python3 scripts/check-contrast.py
+          node cloudflare/tools/check-tokens.mjs
+      - name: Prompt 5/6 and UI regression fixtures
+        run: node --experimental-strip-types --test cloudflare/tests/phase11-internal-prompt56-ux-regression.test.mjs cloudflare/tests/prompt6-ux.test.mjs cloudflare/tests/prompt6-checkout-e2e.test.mjs
+      - name: Desktop and mobile synthetic evidence
+        run: node --experimental-strip-types cloudflare/tools/ui-evidence.mjs
+      - name: Three synthetic browser journeys
+        run: node cloudflare/tools/ui-interaction-audit.mjs cloudflare/web ui-interaction-report/phase11-independent.json phase11-independent
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase11-independent-SYNTHETIC-ui-evidence
+          path: |
+            ui-report/
+            ui-interaction-report/
+          retention-days: 14
