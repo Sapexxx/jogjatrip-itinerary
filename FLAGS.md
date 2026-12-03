@@ -1,5 +1,5 @@
 # FLAGS.md — JogjaTrip Contract 0.3
-Status: **NO-GO produksi**. Acceptance 7.4/7.5 ditunda atas keputusan pengguna untuk melanjutkan pengembangan; tidak dihitung sebagai PASS. Semua 18 flag eksplisit false pada produksi, preview dan staging kandidat. PR disusun bertumpuk 46–54; tidak ada merge/deployment dalam tahap 7.6–7.9. Versi Worker aktif tetap kandidat 7.4/7.5 sampai deployment terpisah disetujui.
+Status: **NO-GO produksi**. Acceptance 7.4/7.5 ditunda atas keputusan pengguna untuk melanjutkan pengembangan; tidak dihitung sebagai PASS. Semua 18 flag eksplisit false pada produksi, preview dan staging kandidat. Riwayat PR 46–54 adalah pengembangan internal. PR #77 (manual polling guard) dan #78 (closed staging refresh) telah merged; deployment staging #47115740577 PASS. Production tetap NO-GO.
 
 | Flag | Default | Syarat aktivasi | Pemilik | Rollback / verifikasi |
 |---|---|---|---|---|
@@ -13,6 +13,7 @@ Status: **NO-GO produksi**. Acceptance 7.4/7.5 ditunda atas keputusan pengguna u
 | INTEROP_SIMULATION_CUSTOMER_ENABLED | false | Execution, scoped approval HMAC | Operator | false; jangan mengulang checkout |
 | PHASE4_DEMO_ENABLED | false | Demo terisolasi tanpa transaksi nyata | Owner | false |
 | BOOKING_EVENT_ENABLED | false | Feed scope disetujui, event token terpisah, cursor/backoff diuji | Owner | false; simpan cursor |
+| BOOKING_EVENT_POLL_MODE (mode, bukan boolean flag) | manual | `scheduled` hanya setelah manual Worker-origin PASS dan approval window terpisah; nilai kosong/tidak dikenal tidak menjalankan polling | Owner/operator | manual; Cron 2 menit untuk tugas lain tetap ada |
 | INTEROP_CONTRACT03_PRICING_ENABLED | false | Harga aktual, consent setiap perubahan, fee/discount 0 | Owner | false setelah drain; jangan membuka legacy bypass |
 | INTEROP_CONTRACT03_CHECKOUT_ENABLED | false | Pricing, multi-line dan seluruh skenario staging | Owner | false setelah drain; pertahankan immutable intents |
 | INTEROP_CONTRACT03_CANCEL_ENABLED | false | Checkout + approved staging + policy/provider cancel proof | Owner/operator | false setelah pending cancellation ditangani |
@@ -28,7 +29,7 @@ Staging Worker `jogjatrip-phase3-staging`, D1 `80b97a6c-12d6-4906-940f-09af6b9aa
 - Staging approval: INTEROP_SIMULATION_OPERATOR_TOKEN. PAYMENT_MODE=simulated. Jangan salin token operator ke browser.
 - Event: BOOKING_EVENT_HOTEL_TOKEN, BOOKING_EVENT_TRANSPORT_TOKEN, BOOKING_EVENT_WISATA_TOKEN, BOOKING_EVENT_OPERATOR_TOKEN.
 - Log: INTEROP_LOG_READ_TOKEN (staf lokal), INTEROP_LOG_HOTEL_TOKEN, INTEROP_LOG_TRANSPORT_TOKEN, INTEROP_LOG_WISATA_TOKEN (backend-only). Semua token berbeda, tidak dicantumkan nilainya.
-- Migration 0012 interop_log hanya kandidat; belum diterapkan. Review dan backup sebelum deployment yang disetujui. Jangan memakai workflow PR #50 untuk versi 7.7+ tanpa review allowlist migrasi baru.
+- Migration 0012 interop_log sudah terverifikasi pada D1 staging (13 migrasi) melalui #47115740577. Status migrasi production tidak disimpulkan dari staging; review dan backup sebelum deployment yang disetujui.
 - Current execution and cancellation are deliberately pinned to approved staging; setting BOOKING_ENABLED does not implement production executor. Legacy booking paths remain blocked under strict 0.3 pricing. Production remains NO-GO until a reviewed production-safe executor is implemented and tested.
 
 ## Rollout (separate approval required)
@@ -45,5 +46,8 @@ Freeze new checkout first (BOOKING_ENABLED=false, preparation and new session ga
 Acceptance record is in cloudflare/docs/contract03-release-evidence.json. Deferred development is not production approval.
 
 ## 7.9 internal hardening
-- The production checkout executor is absent; runtime release is explicitly denied even with approval and all configuration fields. All production partner, event and monitor credentials must be nonempty and pairwise distinct; staging execution flags must remain off. Legacy booking and new production plan preparation are blocked; read-only recovery remains available behind its existing authorization.
+- Historical 7.9 checkpoint: production checkout executor was absent. Subsequent candidate implementation is documented in docs/PHASE11_PRODUCTION_EXECUTOR_CANDIDATE.md; formal evidence remains PENDING and production release NO-GO. All production partner, event and monitor credentials must be nonempty and pairwise distinct; staging execution flags must remain off. Legacy booking and new production plan preparation are blocked; read-only recovery remains available behind its existing authorization.
 - Release evidence checker additionally requires canonical UTC dates and origin-specific correlation IDs. It validates shape only; reviewers must independently inspect actual evidence. CI verifies isolated Worker and D1 configuration plus dry-runs of both candidate Workers, and requires the deferred manifest to remain NO-GO. No activation, deployment, migration or provider calls in this PR.
+
+## Runtime checkpoint — 3 December 2026 (read-only)
+Staging version `9942e2d1-383a-4db3-9ab1-8a7c6083bf2a` 100%, 18 boolean flags OFF, scope staging, poll mode manual, Cron */2 unchanged. Five of eight event/log secret names verified: three event readers, operator, local staff; three peer log readers pending encrypted handoff. Values and runtime authorization not verified by binding presence. Provider closure #47123794788 PASS; E1/E6 and subsequent windows still gated. No runtime change by this documentation update.

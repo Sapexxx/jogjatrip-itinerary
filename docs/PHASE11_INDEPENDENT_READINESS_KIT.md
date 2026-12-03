@@ -1,0 +1,28 @@
+# Phase 11 independent readiness kit — NO-GO
+Scope: preparation only, no actual acceptance. Six work packages from the joint runbook.
+1. Documentation: PR75 merged, FLAGS.md updated against closed runtime checkpoint; production evidence remains blocked. Canonical closure #47123794788 PASS, 190 preserved; provider E1/E6 and catalog six directions still outstanding. No claim that token binding presence means authentication.
+2. Worker-origin collector: tools/phase11-worker-evidence.mjs, bounded 20 rounds, pinned Trip staging, operator POST only on local Worker, provider GET-only in existing handler, initial monitor auth denial, health gates, exact source count/cursor and replay zero. Fixture tests inject fetch only. No deployment/flag change. Run live only after provider internal gates, new owner+PM approved window and exact active version/binding/flag/DB verification by operator. Keep scheduled polling OFF; log/monitor OFF during manual sync; no concurrent event writes during frozen snapshot comparison. Runner checks operator-declared version/mode; cannot independently read Cloudflare settings or verify approval links. Recheck those externally; never use old 190 blindly. Compare independently captured D1 counts/cursors and unchanged transaction rows before/after. On failure stop, retain actual evidence and reconcile; do not blindly retry or reset inbox.
+3. Monitor collector: same file, separate approved window with booking event OFF, log/monitor ON only by operator; four peers, pinned staging, protected GET, per-system pagination, actual correlation ID, strictly parsed pages; aggregates only, never logs credentials or raw rows. Require 4/4 matching rows; partial/no logs is not PASS. Existing UI staff workflow exports sanitized CSV and captures screenshot with token cleared. Actual correlation trace continuity and business evidence require independent review; fixture is not actual log evidence.
+4. Observation: tools/phase11-observation-review.mjs consumes redacted input scope/startUtc/endUtc/samples/heartbeats. Samples {provider,sequence,occurredAt,receivedAt}; heartbeat {provider,at,status,failureCount,hasMore}. Collect only real new events within window (exclude historical backlog); source count/cursor and receipt provenance must be independently verified. Report p95 for each peer, conservative max of two Worker p95s, Wisata max lag, missing samples, poll gap, failures/backlog. Minimum 24h, <=5 min heartbeat gap and Workers p95 <=5 min; do not claim PASS from shape or selective sample. A single event is not representative; reviewers require planned marked events, complete receipt/heartbeat coverage and source evidence, plus six provider directions separately. No monitoring started or automated release.
+5. UI: rerun existing contrast/token checks, synthetic desktop/mobile screenshots at 375/390/768/1024/1440, three browser journeys, Prompt5/6 regression, PDF/checkout fixture tests. Synthetic UI must be labelled as such, not live staging screenshot. Human keyboard/screen-reader and actual checkout/monitor screenshots remain pending.
+6. Acceptance: generate 27 NOT_RUN collection rows (24 + 3); keep official manifest untouched. Review release blockers, do not promote fixture to PASS. Evidence checklist: exact deployments, approvals, source inventory and stock before/after, unique origin code, screenshots, simulated payment/refund/voucher, per-provider log and two consumer receipts, replay, cleanup. Independence isolate only staging Trip after 24 real cases. 30 concurrent last-unit proof and 24h observation are separate gates.
+
+## Local commands (Node 24, from repository root)
+```powershell
+Set-Location cloudflare
+npm ci --no-audit --no-fund
+node --experimental-strip-types --test tests/phase11-independent-kit.test.mjs tests/booking-event-feed.test.mjs tests/contract03-monitor.test.mjs tests/phase9-monitor-evidence.test.mjs
+node tools/phase11-acceptance-collection.mjs
+npm test
+npm run typecheck
+```
+From root: python3 scripts/check-contrast.py; node cloudflare/tools/check-tokens.mjs; node --experimental-strip-types cloudflare/tools/ui-evidence.mjs; node cloudflare/tools/ui-interaction-audit.mjs cloudflare/web ui-interaction-report/phase11-independent.json phase11-independent. Use locally installed Chromium; no provider mutations in these fixtures.
+
+## Future authorized operator invocation (not executed by CI)
+Create local approval JSON outside repo with exact keys: scope="staging", purpose="sync" or "monitor", startUtc/endUtc (canonical ISO UTC with milliseconds, max 24 hours), approvalUrl (actual review), workerVersion (verified active UUID), pollMode="manual", snapshot (sync only: hotel/transport/wisata each {count,cursor} from approved frozen canonical source snapshot; monitor null), correlationId (sync null, monitor actual unique order). No token values in JSON. Securely inject operator/staff token into local process environment (no shell history or shared log). From cloudflare:
+```
+node --experimental-strip-types tools/phase11-worker-evidence.mjs --live-sync /secure/approval-sync.json
+node --experimental-strip-types tools/phase11-worker-evidence.mjs --live-monitor /secure/approval-monitor.json
+node tools/phase11-observation-review.mjs /secure/redacted-observation.json
+```
+These commands do not enable flags, install secrets, deploy, or access production. Do not run them before approval. Results are review-required aggregates; external version, approval, D1 and business evidence remain mandatory. Restore closed baseline at end of each window by authorized operator. Never put output or credentials in a public repo; use protected evidence store. Current formal acceptance 0/24, independence 0/3, observation PENDING, I6 NO-GO.
