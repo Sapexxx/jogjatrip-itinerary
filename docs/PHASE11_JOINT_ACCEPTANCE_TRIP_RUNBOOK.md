@@ -62,3 +62,17 @@ Minta satu paket closure, E1–E6 API staging, enam arah outbox/inbox, exact ver
 - [PR #77](https://github.com/Sapexxx/jogjatrip-itinerary/pull/77) 461/461 Worker tests PASS, merged ed1905e3b502538aa758f20c3ea6650a55003155. [PR #78](https://github.com/Sapexxx/jogjatrip-itinerary/pull/78) exact head 32dd600ef4495ec1cb4b659284af75375b9c124d, owner-approved [47115740577](https://github.com/Sapexxx/jogjatrip-itinerary/actions/runs/47115740577) guard and deploy-closed SUCCESS. [Artifact 15724921708](https://github.com/Sapexxx/jogjatrip-itinerary/actions/runs/47115740577/artifacts/15724921708) inspected: before version bf69722e-9f98-4592-ac69-1029d1f2c2e3; after cdfeeb4c-5233-4a4c-96a2-85a8ca049f0d, 18 flags OFF, 13 migrations, all checkout/order/lock/payment/uncertain counts zero, event/sync/log counts zero before and after, partner secret names preserved, cron */2 unchanged, manual poll mode, health and 4 assets PASS. Runtime Cloudflare API independently confirmed active version 100%, mode manual, staging scope, 18 flags OFF, existing three partner secret names only. PR78 merged b03eda33a1f7bbf5998124aa6299a80a895ea9fd.
 - Next gate is staged credential preparation. Operator and staff can each generate independent 256-bit values locally in a secure password manager; do not send raw values in chat or commit. Worker booking reader values must match the provider-approved current raw credentials; existing GitHub Actions secrets are write-only and not runtime bindings. Three peer log reader credentials require provider authorization. No credential rotation or repeated GET without material reason.
 - Before any Worker secret provisioning, obtain authorization for staging configuration change, verify exact Worker name, active closed version, provider closure and next approved scope. Install only approved secret names through secure operator UI/CLI, preserve existing partner tokens and flags, record version change and audit secret names (not values). Keep BOOKING_EVENT_ENABLED, INTEROP_LOG_ENABLED, INTEROP_MONITOR_ENABLED false until separate runtime test approval. Canonical closure and E1 staging still pending at last check. I6 remains NO-GO; no provisioning/activation performed at this checkpoint.
+
+## Operator and staff bindings installed — 3 December 2026, 20:44 WIB
+Cloudflare runtime audit confirms Worker staging version 2970db2a-2a9b-4546-af1d-8c9b5cbfb7c5 (100%), same isolated D1 binding, scope staging, poll mode manual, 18 flags false, existing two-minute Cron. Secret names BOOKING_EVENT_OPERATOR_TOKEN and INTEROP_LOG_READ_TOKEN now present alongside three previous partner tokens. No value retrieval or independent credential-authentication claim. SELECT-only aggregate audit: [
+  {
+    "event_count": 0,
+    "sync_count": 0,
+    "log_count": 0,
+    "checkouts": 0,
+    "orders": 0,
+    "payments": 0,
+    "active_locks": 0,
+    "uncertain_ops": 0
+  }
+]. Six remaining bindings: three BOOKING_EVENT_* reader tokens and three INTEROP_LOG_* peer tokens. Reuse exact previously validated reader values only with provider confirmation; log tokens need separate authorized scope. Provider closure 47094956393 still IN_PROGRESS, internal E1 47108023012 PENDING. Do not activate any flag or issue live sync. Staging configuration/reader access approval and fresh window required before provisioning and testing remaining bindings. No production or I6 change.
