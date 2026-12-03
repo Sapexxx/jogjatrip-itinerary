@@ -40,14 +40,15 @@ function configuredOrigin(env:WorkerEnv,scope:Scope,k:ProviderKind){
  return undefined;
 }
 const tokenFor=(e:WorkerEnv,k:ProviderKind)=>k==='hotel'?e.BOOKING_EVENT_HOTEL_TOKEN:k==='transport'?e.BOOKING_EVENT_TRANSPORT_TOKEN:e.BOOKING_EVENT_WISATA_TOKEN;
+const logTokens=(env:WorkerEnv)=>[env.INTEROP_LOG_READ_TOKEN,env.INTEROP_LOG_HOTEL_TOKEN,env.INTEROP_LOG_TRANSPORT_TOKEN,env.INTEROP_LOG_WISATA_TOKEN];
 function configuredToken(env:WorkerEnv,k:ProviderKind){
  const t=tokenFor(env,k);if(!tokenOk(t))return undefined;
- if([env.HOTEL_PARTNER_TOKEN,env.TRANSPORT_PARTNER_TOKEN,env.WISATA_PARTNER_TOKEN,env.WISATA_NEW_PARTNER_TOKEN,env.BOOKING_EVENT_OPERATOR_TOKEN,...kinds.filter(x=>x!==k).map(x=>tokenFor(env,x))].includes(t))return undefined;
+ if([env.HOTEL_PARTNER_TOKEN,env.TRANSPORT_PARTNER_TOKEN,env.WISATA_PARTNER_TOKEN,env.WISATA_NEW_PARTNER_TOKEN,env.BOOKING_EVENT_OPERATOR_TOKEN,...logTokens(env),...kinds.filter(x=>x!==k).map(x=>tokenFor(env,x))].includes(t))return undefined;
  return t;
 }
 export async function eventOperatorAuthorized(env:WorkerEnv,request:Request){
  const expected=env.BOOKING_EVENT_OPERATOR_TOKEN,actual=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
- if(!tokenOk(expected)||!tokenOk(actual)||[env.HOTEL_PARTNER_TOKEN,env.TRANSPORT_PARTNER_TOKEN,env.WISATA_PARTNER_TOKEN,env.WISATA_NEW_PARTNER_TOKEN,...kinds.map(k=>tokenFor(env,k))].includes(expected))return false;
+ if(!tokenOk(expected)||!tokenOk(actual)||[env.HOTEL_PARTNER_TOKEN,env.TRANSPORT_PARTNER_TOKEN,env.WISATA_PARTNER_TOKEN,env.WISATA_NEW_PARTNER_TOKEN,...logTokens(env),...kinds.map(k=>tokenFor(env,k))].includes(expected))return false;
  const [a,b]=await Promise.all([sha256(expected),sha256(actual)]);let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;
 }
 async function readPage(url:string,token:string,fetcher:Fetcher,traceparent?:string){
@@ -89,6 +90,11 @@ export async function syncProviderEvents(env:WorkerEnv,provider:ProviderKind,fet
  }catch{const retryAt=await mark(env,scope,provider,'unavailable',stamp,false,prior?.failure_count??0);await bestEffortLog(env,{trace_id:trace.traceId,source:'itinerary',target:provider,direction:'outbound',operation:'BOOKING_EVENTS',contract_version:'0.3.0',business_status:'unavailable',latency_ms:Math.max(0,now()-started),retry_count:prior?.failure_count??0,error_code:'INVALID_EVENT_PAGE',receiver_action:'retry_scheduled'});return {status:'unavailable' as const,retryAt};}
 }
 export async function syncBookingEvents(env:WorkerEnv,fetcher:Fetcher=fetch){const peers=await Promise.all(kinds.map(async k=>{try{return [k,await syncProviderEvents(env,k,fetcher)] as const;}catch{return [k,{status:'unavailable'}] as const;}}));return {peers:Object.fromEntries(peers)};}
+/** Keep unrelated Cron tasks intact; booking polling requires explicit scheduled mode. */
+export async function syncScheduledBookingEvents(env:WorkerEnv,fetcher:Fetcher=fetch){
+ if(!eventScope(env)||env.BOOKING_EVENT_POLL_MODE!=='scheduled')return null;
+ return syncBookingEvents(env,fetcher);
+}
 export async function eventMonitor(env:WorkerEnv){
  const scope=eventScope(env);if(!scope)return {enabled:false,scope:null,peers:{}};
  const peers=await Promise.all(kinds.map(async k=>{const c=await cursor(env,scope,k),row=await env.DB.prepare('SELECT last_attempt_at,last_success_at,status,has_more,failure_count,next_attempt_at FROM jt_booking_event_sync WHERE scope=? AND provider=?').bind(scope,k).first<{last_attempt_at:string;last_success_at:string|null;status:string;has_more:number;failure_count:number;next_attempt_at:string|null}>();return [k,{configured:!!configuredToken(env,k)&&!!configuredOrigin(env,scope,k),cursor:c.cursor,receivedTotal:c.count,status:row?.status??'not_checked',lastAttempt:row?.last_attempt_at??null,lastSuccess:row?.last_success_at??null,hasMore:row?.has_more===1,failureCount:row?.failure_count??0,retryAt:row?.next_attempt_at??null}] as const;}));

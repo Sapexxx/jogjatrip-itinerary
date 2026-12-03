@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {Miniflare,convertV4MiniflareOptions} from 'miniflare';import worker from '../src/index.ts';import {cleanEventPage,syncProviderEvents,syncBookingEvents,eventMonitor,planEventFingerprint,planEventHint} from '../src/booking-event-feed.ts';import {createPlan,reviewSavedPlan} from '../src/plans.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {Miniflare,convertV4MiniflareOptions} from 'miniflare';import worker from '../src/index.ts';import {cleanEventPage,syncProviderEvents,syncBookingEvents,syncScheduledBookingEvents,eventMonitor,planEventFingerprint,planEventHint} from '../src/booking-event-feed.ts';import {createPlan,reviewSavedPlan} from '../src/plans.ts';
 const key=k=>'fixture-event-'+k+'-123456789012345678901234567890';
 const event=(k,seq,over={})=>({schemaVersion:'1',eventId:k+':'+seq,sequence:seq,provider:k,type:'booking.created',resourceId:k==='wisata'?'101':'ROOM-01',quantity:1,visitDate:'2026-12-12',status:'reserved',occurredAt:'2026-11-29T08:00:00.000Z',...over});
 const page=(events,after=0,hasMore=false)=>({events,nextCursor:events.at(-1)?.sequence??after,hasMore});
@@ -135,4 +135,30 @@ test('saved package review requires owner, refuses locked plan, never writes quo
  await assert.rejects(reviewSavedPlan(env,id,req(a.accessToken),price));assert.equal(calls,1);
  assert.equal((await worker.fetch(req(a.accessToken),{...env,BOOKING_EVENT_ENABLED:'false'})).status,404);
  assert.equal((await worker.fetch(req('wrong'),env)).status,403);
+});
+
+test('scheduled booking polling is opt-in; manual sync remains usable without cron changes',async t=>{
+ const {env,DB}=await fixture(t);let calls=0;
+ const fetcher=async(u,i)=>{calls++;assert.equal(i.method,'GET');const k=u.includes('jogjastay')?'hotel':u.includes('jogjatrans')?'transport':'wisata';return response(page([event(k,1)]));};
+ for(const mode of [undefined,'manual','invalid','SCHEDULED']){
+  assert.equal(await syncScheduledBookingEvents({...env,BOOKING_EVENT_POLL_MODE:mode},fetcher),null);
+ }
+ assert.equal(await syncScheduledBookingEvents({...env,BOOKING_EVENT_ENABLED:'false',BOOKING_EVENT_POLL_MODE:'scheduled'},fetcher),null);
+ assert.equal(calls,0);
+ assert.equal((await DB.prepare('SELECT COUNT(*) n FROM jt_booking_event_sync').first()).n,0);
+ const manual=await syncBookingEvents({...env,BOOKING_EVENT_POLL_MODE:'manual'},fetcher);
+ assert.ok(Object.values(manual.peers).every(p=>p.status==='ok'));assert.equal(calls,3);
+ const scheduled=await syncScheduledBookingEvents({...env,BOOKING_EVENT_POLL_MODE:'scheduled'},async(u,i)=>{calls++;assert.equal(i.method,'GET');return response(page([],1));});
+ assert.ok(Object.values(scheduled.peers).every(p=>p.status==='ok'));assert.equal(calls,6);
+ assert.equal((await DB.prepare('SELECT COUNT(*) n FROM jt_booking_event_feed').first()).n,3);
+ const source=readFileSync(new URL('../src/index.ts',import.meta.url),'utf8');assert.match(source,/scheduled\([^\n]+syncScheduledBookingEvents\(env\)/);
+});
+test('event reader and operator cannot reuse staff or peer log credentials',async t=>{
+ const {env}=await fixture(t);let calls=0;
+ for(const name of ['INTEROP_LOG_READ_TOKEN','INTEROP_LOG_HOTEL_TOKEN','INTEROP_LOG_TRANSPORT_TOKEN','INTEROP_LOG_WISATA_TOKEN']){
+  assert.equal((await syncProviderEvents({...env,[name]:key('hotel')},'hotel',async()=>{calls++;return response(page([]));})).status,'disabled');
+  const r=await worker.fetch(new Request('https://fixture.invalid/api/interop/events/monitor',{headers:{Authorization:'Bearer '+key('operator')}}),{...env,[name]:key('operator')});
+  assert.equal(r.status,403);
+ }
+ assert.equal(calls,0);
 });
