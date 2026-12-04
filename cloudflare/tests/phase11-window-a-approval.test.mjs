@@ -7,7 +7,7 @@ const approvals={
  tripApproval:'https://github.com/Sapexxx/jogjatrip-itinerary/issues/65#issuecomment-123456790',
  pmApproval:'https://github.com/Sapexxx/jogjatrip-itinerary/issues/65#issuecomment-123456791',
 };
-const base={actor:'Sapexxx',owner:'Sapexxx',ack:'APPROVED_WINDOW_A_GET_ONLY',scope:'booking',start:'2026-12-05T07:00:00Z',end:'2026-12-05T08:00:00Z',readReview:'BOOKING_READER_ONLY',...approvals};
+const base={actor:'Sapexxx',owner:'Sapexxx',ref:'refs/heads/main',ack:'APPROVED_WINDOW_A_GET_ONLY',scope:'booking',start:'2026-12-05T07:00:00Z',end:'2026-12-05T08:00:00Z',readReview:'BOOKING_READER_ONLY',...approvals};
 test('owner-only bounded booking reader preflight is no-mutation and excludes catalog',()=>{
  const r=verifyWindowA(base,now);
  assert.equal(r.scope,'booking');
@@ -24,7 +24,7 @@ test('partner GET scope requires explicit offers write-on-read review',()=>{
  assert.throws(()=>verifyWindowA({...partner,fixtureStart:''},now));
 });
 test('reject any missing owner, forged ack or unapproved mode',()=>{
- for(const changes of [{actor:'someone-else'},{owner:''},{actor:'',owner:''},{ack:'APPROVED_EVENT_GET'},{scope:'catalog'},{scope:'log'},{readReview:'PROVIDER_OFFERS_GET_NO_WRITE_REVIEWED'}]){
+ for(const changes of [{actor:'someone-else'},{ref:'refs/heads/other'},{owner:''},{actor:'',owner:''},{ack:'APPROVED_EVENT_GET'},{scope:'catalog'},{scope:'log'},{readReview:'PROVIDER_OFFERS_GET_NO_WRITE_REVIEWED'}]){
   assert.throws(()=>verifyWindowA({...base,...changes},now),JSON.stringify(changes));
  }
 });
