@@ -49,11 +49,13 @@ test('D financial summary must be authoritative and balance exactly',()=>{
 test('D read model reconciles paid ledger with completed line amounts; no writes',async()=>{
  const db=row=>({prepare(sql){assert.match(sql,/^SELECT /);return {bind(){return {first:async()=>row}}}}});
  const paid={amount:210000,state:'paid',expires_ms:Date.now()+10000,refunded:189000};
- const items=[{cancellationState:'done',refundAmount:189000}];
+ const items=[{cancellationState:'done',amount:210000,refundAmount:189000}];
  assert.deepEqual(await readFinancialSummary(db(paid),'fixture',210000,items),{verified:true,state:'partially_refunded',paid:210000,refunded:189000,netPaid:21000});
  assert.equal((await readFinancialSummary(db(paid),'fixture',210000,[])).verified,false);
  assert.equal((await readFinancialSummary(db(null),'fixture',210000,items)).verified,false);
  assert.equal((await readFinancialSummary(db(null),'fixture',210000,[])).paid,0);
+ assert.equal((await readFinancialSummary(db(null),'fixture',210000,[{paymentVerified:true}])).verified,false);
+ assert.equal((await readFinancialSummary(db(paid),'fixture',210000,[{cancellationState:'done',amount:180000,refundAmount:189000}])).verified,false);
  assert.equal((await readFinancialSummary(db({...paid,state:'unpaid',refunded:0}),'fixture',210000,[])).paid,0);
 });
 test('A–D mounted on common checkout and authenticated detail',()=>{

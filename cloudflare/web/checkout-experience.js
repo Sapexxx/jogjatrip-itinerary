@@ -31,7 +31,7 @@ function refundLine(x){
  if(x.cancellationState==='requested'||x.refundState==='pending')return {...result,state:'pending'};
  if(x.cancellationState==='rejected')return {...result,state:'rejected'};
  const cancel=x.cancellationState==='done'&&x.state==='CANCELLED'&&x.reservationState==='cancelled';
- const failure=x.refundState==='done'&&x.state==='REJECTED'&&['cancelled','expired'].includes(x.reservationState)&&['unpaid','expired','not_applicable'].includes(x.providerPaymentState);
+ const failure=(x.refundState==='done'||x.refundState==='none'&&x.refundAmount===0)&&x.state==='REJECTED'&&['cancelled','expired'].includes(x.reservationState)&&['unpaid','expired','not_applicable'].includes(x.providerPaymentState);
  if(!cancel&&!failure)return result;
  if(!safe(x.amount)||!safe(x.refundAmount)||x.refundAmount>x.amount)return {...result,state:'unverified'};
  if(cancel&&x.paymentState!==(x.refundAmount===0?'paid':x.refundAmount===x.amount?'refunded':'partially_refunded'))return {...result,state:'unverified'};
@@ -41,6 +41,8 @@ function refundLine(x){
 function financial(data){
  const f=data?.financial;
  if(data?.verifiedBy!=='D1_JOURNAL'||data.paymentMode!=='simulated'||f?.verified!==true||!safe(f.paid)||!safe(f.refunded)||!safe(f.netPaid)||f.refunded>f.paid||f.netPaid!==f.paid-f.refunded)return null;
+ const allowed=['not_created','unpaid','expired','paid','partially_refunded','refunded'];
+ if(!allowed.includes(f.state)||(['not_created','unpaid','expired'].includes(f.state)&&(f.paid!==0||f.refunded!==0))||(f.state==='paid'&&f.refunded!==0)||(f.state==='partially_refunded'&&(f.refunded===0||f.refunded===f.paid))||(f.state==='refunded'&&(f.refunded===0||f.netPaid!==0)))return null;
  return {paid:f.paid,refunded:f.refunded,netPaid:f.netPaid,state:f.state};
 }
 function progress(doc,node,state){

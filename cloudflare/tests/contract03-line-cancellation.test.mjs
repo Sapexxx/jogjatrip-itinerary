@@ -176,3 +176,17 @@ test('production observation never selects staging records and staging never sel
  assert.equal((await observePendingConfirms(p.db,{transport:peer(p)},p.clock,'production')).terminalEvidence,1);
  assert.equal(calls,1);assert.equal(await p.refundSum(),0);assert.equal(p.posts(),0);
 });
+
+// Phase 11 A-D: real disposable D1 read model and authenticated detail route.
+test('owner detail reconciles paid, partial and full-line refund ledger without changing journals',async t=>{
+ const f=await fixture(t),id=f.c.orderId,read=secret=>worker.fetch(new Request('https://fixture.invalid/api/interop/checkouts/'+id+'/details',{headers:{'X-Interop-Token':secret}}),{DB:f.db,INTEROP_HOLDS:'true'});
+ assert.equal((await read('b'.repeat(64))).status,404);
+ let d=await (await read(token)).json();assert.deepEqual(d.financial,{verified:true,state:'paid',paid:200000,refunded:0,netPaid:200000});
+ await f.service().cancel(id,token,0);
+ d=await (await read(token)).json();assert.deepEqual(d.financial,{verified:true,state:'partially_refunded',paid:200000,refunded:40000,netPaid:160000});assert.equal(d.items[0].voucher,undefined);assert.equal(d.items[1].voucher.code,'VOUCHER1');
+ await f.service().cancel(id,token,1);
+ d=await (await read(token)).json();assert.equal(d.financial.refunded,140000);assert.equal(d.financial.netPaid,60000);assert.equal(f.posts(),2);
+ // Deliberate synthetic mismatch must be reported as unverified, not a false final balance.
+ await f.db.prepare("INSERT INTO jt_simulated_refunds(payment_id,refund_key,amount,reason,created_at) VALUES(?,?,?,?,?)").bind('PAY-'+id,'fixture-mismatch',1,'fixture-only',stamp).run();
+ d=await (await read(token)).json();assert.deepEqual(d.financial,{verified:false,state:'unverified'});assert.equal(f.posts(),2);
+});

@@ -40,13 +40,19 @@
   if(data){const prior=scope.mode==='plan'&&scope.id?root.JTInteropI5Mounted?.manager.get('plan:'+scope.id):null;
    if(data.source?data.source.kind!==scope.mode||data.source.id!==scope.id:!prior||prior.orderId!==data.orderId)return;
   }
-  progressSnapshot=data?.verifiedBy==='D1_JOURNAL'?data:null;holdStatusUnknown=true;holdProof=data?.verifiedBy==='D1_JOURNAL'&&data.status==='AWAITING_CONFIRMATION'&&Number.isFinite(Date.parse(data.holdExpiresAt))?{orderId:data.orderId,expiresAt:data.holdExpiresAt,ledgerState:data.ledgerState}:null;tick();updateProgress()
+  progressSnapshot=data?.verifiedBy==='D1_JOURNAL'?data:null;
+  // Display only the approved amount returned for this checkout, never an old quote after selection changes.
+  const total=get('jtCheckoutTotal');
+  if(total){if(progressSnapshot&&Number.isSafeInteger(data.pricing?.payable)&&data.pricing.payable>=0){
+   total.innerHTML='<div class="price-row total"><span>Total pesanan tercatat (simulasi)</span><strong>'+money(data.pricing.payable)+'</strong></div>';
+  }else total.textContent='Total terbaru belum terverifikasi. Periksa status pesanan sebelum melanjutkan.';}
+  holdStatusUnknown=true;holdProof=data?.verifiedBy==='D1_JOURNAL'&&data.status==='AWAITING_CONFIRMATION'&&Number.isFinite(Date.parse(data.holdExpiresAt))?{orderId:data.orderId,expiresAt:data.holdExpiresAt,ledgerState:data.ledgerState}:null;tick();updateProgress()
  }
  function tick(){const node=get('jtCheckoutCountdown'),notice=get('jtCheckoutTimerNotice');let msg='';
  if(holdProof){const seconds=Math.max(0,Math.ceil((Date.parse(holdProof.expiresAt)-Date.now())/1000));node.textContent=seconds?'Pilihanmu ditahan '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0'):'Masa penahanan berakhir';msg=seconds>120?'Pilihan ditahan. Selesaikan pembayaran simulasi sebelum batas aman.':seconds?'Waktu tersisa dua menit atau kurang. Periksa status sebelum melanjutkan.':'Waktu habis. Periksa status dan pelepasan stok sebelum memilih ulang; jangan bayar atau pesan ulang.'}
- else {node.textContent=context?.recovery||holdStatusUnknown?'Status penahanan perlu diperiksa.':'Belum ditahan';msg=node.textContent}
+ else {node.textContent=progressSnapshot?.status==='CONFIRMED'?'Penahanan selesai; lihat bukti pesanan.':progressSnapshot?.status==='COMPENSATED'?'Penahanan selesai; periksa hasil pesanan.':progressSnapshot?.status==='NOT_STARTED'?'Belum ditahan':context?.recovery||holdStatusUnknown?'Status penahanan perlu diperiksa.':'Belum ditahan';msg=node.textContent}
  if(msg!==timerNotice){timerNotice=msg;if(notice)notice.textContent=msg;updateProgress()}
- if(jtActiveRoute.name==='checkout'&&context&&!context.recovery&&!holdProof&&!valid(jtActiveRoute)){get('jtCheckoutBlock').textContent='Harga atau pilihan kedaluwarsa. Kembali untuk memeriksa ulang, atau periksa status pesanan bila belum pasti.';root.JTInteropI5Mounted?.refresh('plan')}}
+ if(jtActiveRoute.name==='checkout'&&context&&!context.recovery&&!holdProof&&!holdStatusUnknown&&!valid(jtActiveRoute)){get('jtCheckoutBlock').textContent='Harga atau pilihan kedaluwarsa. Kembali untuk memeriksa ulang, atau periksa status pesanan bila belum pasti.';root.JTInteropI5Mounted?.refresh('plan')}}
  function servicePeriod(item){if(!item)return '';const start=item.type==='hotel'?item.checkIn:item.type==='transport'?item.startDate:item.visitDate,end=item.type==='hotel'?item.checkOut:item.type==='transport'?item.endDate:start;if(!/^\d{4}-\d{2}-\d{2}$/.test(start||'')||!/^\d{4}-\d{2}-\d{2}$/.test(end||''))return '';return start===end?jtFormatDate(start):jtFormatRange(start,end)}
  function render(route){
   if(!valid(route))return;

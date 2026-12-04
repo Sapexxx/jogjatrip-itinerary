@@ -84,15 +84,16 @@ export async function projectStoredCheckout(db:D1Binding,view:SelectionView){
  return projectCheckout(view,checkout.intent.contractVersion==='0.3.0'?await readLineCancellations(db,checkout.orderId,checkout.offers.length):[],checkout.intent.contractVersion==='0.3.0'?await readFailureRefunds(db,checkout.orderId,checkout.offers.length):[]);
 }
 /** Owner-authenticated read only. Never infer paid from a quote. */
-export async function readFinancialSummary(db:D1Binding,orderId:string,payable:number,items:PublicItemStatus[]){
+export async function readFinancialSummary(db:D1Binding,orderId:string,payable:number,items:(PublicItemStatus&{amount:number})[]){
  const row=await db.prepare("SELECT amount,state,expires_ms,COALESCE((SELECT SUM(r.amount) FROM jt_simulated_refunds r WHERE r.payment_id=p.payment_id),0) AS refunded FROM jt_simulated_payments p WHERE p.order_id=?").bind(orderId).first<{amount:number;state:string;expires_ms:number;refunded:number}>();
  const safe=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
  const lineRefunds=items.filter(x=>!x.excludedFromPayment&&(x.cancellationState==='done'||x.refundState==='done'||x.refundAmount!==undefined));
  const unverified={verified:false as const,state:'unverified' as const};
- if(!row)return lineRefunds.length?unverified:{verified:true as const,state:'not_created',paid:0,refunded:0,netPaid:0};
+ const paidEvidence=items.some(x=>!x.excludedFromPayment&&(x.paymentVerified===true||['paid','refunded','partially_refunded'].includes(x.paymentState)));
+ if(!row)return lineRefunds.length||paidEvidence?unverified:{verified:true as const,state:'not_created',paid:0,refunded:0,netPaid:0};
  if(!safe(row.amount)||row.amount!==payable||!safe(row.refunded)||row.refunded>row.amount||!['unpaid','paid'].includes(row.state)||!safe(row.expires_ms))return unverified;
- if(row.state!=='paid')return row.refunded||lineRefunds.length?unverified:{verified:true as const,state:row.expires_ms<=Date.now()?'expired':'unpaid',paid:0,refunded:0,netPaid:0};
- if(lineRefunds.some(x=>!safe(x.refundAmount)))return unverified;
+ if(row.state!=='paid')return row.refunded||lineRefunds.length||paidEvidence?unverified:{verified:true as const,state:row.expires_ms<=Date.now()?'expired':'unpaid',paid:0,refunded:0,netPaid:0};
+ if(lineRefunds.some(x=>!safe(x.amount)||!safe(x.refundAmount)||x.refundAmount>x.amount))return unverified;
  const total=lineRefunds.reduce((sum,x)=>sum+x.refundAmount!,0);
  if(!safe(total)||total!==row.refunded)return unverified;
  return {verified:true as const,state:total===0?'paid':total===row.amount?'refunded':'partially_refunded',paid:row.amount,refunded:total,netPaid:row.amount-total};
@@ -105,8 +106,9 @@ export function createInteropReadGateway(db:D1Binding){
    const view=await journal.readJournal(orderId,token),intent=view.checkout.intent;
    const snapshot=projectCheckout(view,intent.contractVersion==='0.3.0'?await readLineCancellations(db,orderId,view.checkout.offers.length):[],view.checkout.intent.contractVersion==='0.3.0'?await readFailureRefunds(db,orderId,view.checkout.offers.length):[]);
    const gross=view.checkout.offers.reduce((n,o)=>n+o.totalPrice,0),pricing=view.selection?.accepted?{gross:approvedGross(view),discount:0,payable:approvedGross(view)}:intent.packagePricing??{gross,discount:0,payable:gross+(intent.serviceFee??0)};
-   const financial=intent.contractVersion==='0.3.0'&&intent.paymentMode==='simulated'?await readFinancialSummary(db,orderId,pricing.payable,snapshot.items):undefined;
-   return {...snapshot,pricing,...(financial?{financial}:{}),createdAt:view.checkout.createdAt,items:snapshot.items.map((x,i)=>({...x,amount:view.checkout.offers[i].totalPrice,...(x.excludedFromPayment?{payableAmount:0}:{}),period:view.checkout.offers[i].period})),log:view.operations.map(o=>({index:o.itemIndex,provider:o.provider,operation:o.operation,state:o.state,at:o.updatedAt}))};
+   const items=snapshot.items.map((x,i)=>({...x,amount:view.checkout.offers[i].totalPrice,...(x.excludedFromPayment?{payableAmount:0}:{}),period:view.checkout.offers[i].period}));
+   const financial=intent.contractVersion==='0.3.0'&&intent.paymentMode==='simulated'?await readFinancialSummary(db,orderId,pricing.payable,items):undefined;
+   return {...snapshot,pricing,...(financial?{financial}:{}),createdAt:view.checkout.createdAt,items,log:view.operations.map(o=>({index:o.itemIndex,provider:o.provider,operation:o.operation,state:o.state,at:o.updatedAt}))};
   },
   async lookup(orderId:string,token:string){
    if(!/^JT-[a-f0-9]{32}$/.test(orderId)||!/^([a-f0-9]{64})$/.test(token))

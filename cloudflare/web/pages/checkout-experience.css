@@ -10,3 +10,11 @@
 .jt-refund-line{border-top:1px solid currentColor;padding-top:10px;margin-top:12px}
 .jt-financial-summary .price-row{gap:10px;flex-wrap:wrap}
 @media(max-width:650px){.jt-checkout-progress ol{grid-template-columns:1fr 1fr}.jt-checkout-progress li{min-height:44px}.jt-checkout-progress li:last-child{grid-column:1/-1}}
+
+.jt-checkout-access{border:1px solid currentColor;border-radius:8px;padding:12px;margin:12px 0}
+.jt-checkout-access summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+.jt-print-summary{min-height:44px}
+@media print{
+ body:has(#orders.active .jt-print-summary) .navbar,body:has(#orders.active .jt-print-summary) footer,body:has(#orders.active .jt-print-summary) .skip-link,body:has(#orders.active .jt-print-summary) #toast,body:has(#orders.active .jt-print-summary) #orders .page-title,body:has(#orders.active .jt-print-summary) #jtPhase4Detail>.order-actions,body:has(#orders.active .jt-print-summary) #jtPhase4Detail>a,body:has(#orders.active .jt-print-summary) #jtPhase4Detail button{display:none!important}
+ body:has(#orders.active .jt-print-summary) .jt-financial-summary{break-inside:avoid}
+}
