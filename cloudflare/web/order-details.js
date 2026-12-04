@@ -17,7 +17,7 @@
  const nav=(id,part='detail')=>page('orders',part,id);
  const banner='<p class="banner" role="status">Contoh simulasi akademik. Tidak ada uang nyata, stok provider, atau voucher resmi yang dibuat.</p>';
  const requestDemo=async(path,token,body)=>{
-  const res=await fetch(path,{method:body?'POST':'GET',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json','X-Interop-Token':token},...(body?{body:JSON.stringify(body)}:{})});
+  const res=await fetch(path,{method:body?'POST':'GET',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json','X-Interop-Token':token},...(body?{body:JSON.stringify(body)}:{signal:AbortSignal.timeout(10000)})});
   if(!res.ok)throw Error('Status tidak dapat diverifikasi (HTTP '+res.status+')');return res.json();
  };
  function history(){

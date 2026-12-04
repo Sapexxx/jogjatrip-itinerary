@@ -55,7 +55,7 @@ const providerNames={hotel:'JogjaStay',transport:'JogjaTrans',wisata:'JogjaWisat
 const journalStates=new Set(['NOT_STARTED','IN_FLIGHT','UNKNOWN','AWAITING_CONFIRMATION','CONFIRMED','COMPENSATED','PARTIAL','BLOCKED']);
 const itemStates=new Set(['NOT_STARTED','IN_FLIGHT','UNKNOWN','HELD','CONFIRMED','RELEASED','REJECTED','CANCELLED']);
 function journalSnapshot(d,id){
- if(!d||d.demo===true||d.verifiedBy!=='D1_JOURNAL'||d.orderId!==id||!journalStates.has(d.status)||!['simulated','reservation_only'].includes(d.paymentMode)||!Array.isArray(d.items)||d.items.length===0||d.items.length>9)return false;
+ if(typeof id!=='string'||!/^JT-[a-f0-9]{32}$/.test(id)||!d||d.demo===true||d.verifiedBy!=='D1_JOURNAL'||d.orderId!==id||!journalStates.has(d.status)||!['simulated','reservation_only'].includes(d.paymentMode)||!Array.isArray(d.items)||d.items.length===0||d.items.length>9)return false;
  const seen=new Set();
  for(const x of d.items){if(!x||!Number.isSafeInteger(x.index)||x.index<0||x.index>8||seen.has(x.index)||!Object.hasOwn(providerNames,x.provider)||!itemStates.has(x.state))return false;seen.add(x.index)}
  return true;
@@ -68,7 +68,7 @@ function changes(before,after){
   const old=prev.get(x.index),prefix=providerNames[x.provider]+' · Layanan '+(x.index+1)+': ';
   if(x.excludedFromPayment&&!old.excludedFromPayment){out.push(prefix+'tidak disertakan dan tidak ditagih.');continue}
   if(x.excludedFromPayment)continue;
-  if(voucherEligible(x)&&!voucherEligible(old))out.push(prefix+'reservasi dan pembayaran simulasi terverifikasi; voucher tersedia.');
+  if(after.paymentMode==='simulated'&&voucherEligible(x)&&!voucherEligible(old))out.push(prefix+'reservasi dan pembayaran simulasi terverifikasi; voucher tersedia.');
   else if(x.state!==old.state){
    const messages={UNKNOWN:'hasil belum pasti; jangan pesan atau bayar ulang.',IN_FLIGHT:'sedang diproses; jangan kirim ulang.',HELD:'penahanan tercatat.',RELEASED:'pelepasan penahanan tercatat.',CANCELLED:'pembatalan tercatat; lihat rincian refund.',REJECTED:'layanan memerlukan pemeriksaan.',CONFIRMED:'reservasi tercatat; periksa bukti pembayaran.',NOT_STARTED:'belum diproses.'};
    out.push(prefix+messages[x.state]);

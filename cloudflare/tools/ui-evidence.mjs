@@ -16,17 +16,18 @@ let mutationRequests=0;
 const phase4Records=new Map();let demoRequests=0;
 const adId='JT-'+'a'.repeat(32),adToken='b'.repeat(64);
 const adDetail={orderId:adId,correlationId:'TRP-'+adId.slice(3),status:'PARTIAL',orderStatus:'partially_fulfilled',paymentMode:'simulated',verifiedBy:'D1_JOURNAL',pricing:{payable:1810000},financial:{verified:true,state:'partially_refunded',paid:1810000,refunded:289000,netPaid:1521000},items:[
- {provider:'hotel',lineId:'FIXTURE-L1',amount:1500000,state:'CONFIRMED',paymentVerified:true,paymentState:'paid',reservationState:'reserved',voucher:{code:'FIXTURE-HOTEL-VOUCHER'}},
- {provider:'transport',lineId:'FIXTURE-L2',amount:210000,state:'CANCELLED',paymentVerified:false,paymentState:'partially_refunded',reservationState:'cancelled',cancellationState:'done',refundState:'done',refundAmount:189000,voucher:{code:'STALE-TEST-VOUCHER'}},
- {provider:'wisata',lineId:'FIXTURE-L3',amount:100000,state:'REJECTED',paymentVerified:false,paymentState:'refunded',reservationState:'expired',providerPaymentState:'expired',refundState:'done',refundAmount:100000}
+ {index:0,provider:'hotel',lineId:'FIXTURE-L1',amount:1500000,state:'CONFIRMED',paymentVerified:true,paymentState:'paid',reservationState:'reserved',voucher:{code:'FIXTURE-HOTEL-VOUCHER'}},
+ {index:1,provider:'transport',lineId:'FIXTURE-L2',amount:210000,state:'CANCELLED',paymentVerified:false,paymentState:'partially_refunded',reservationState:'cancelled',cancellationState:'done',refundState:'done',refundAmount:189000,voucher:{code:'STALE-TEST-VOUCHER'}},
+ {index:2,provider:'wisata',lineId:'FIXTURE-L3',amount:100000,state:'REJECTED',paymentVerified:false,paymentState:'refunded',reservationState:'expired',providerPaymentState:'expired',refundState:'done',refundAmount:100000}
 ],log:[]};
+let efResponse=adDetail,efReads=0,efUnavailable=false;
 const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
  if(url.pathname==='/api/interop/checkouts/'+adId+'/details'){
   res.setHeader('Content-Type','application/json');
   if(req.method!=='GET'){mutationRequests++;res.statusCode=403;res.end('{}');return}
   if(req.headers['x-interop-token']!==adToken){res.statusCode=404;res.end('{}');return}
-  res.end(JSON.stringify(adDetail));return;
+  efReads++;if(efUnavailable){res.statusCode=503;res.end('{}');return}res.end(JSON.stringify(efResponse));return;
  }
  if(url.pathname.startsWith('/api/phase4/demo-orders')){
   const id=url.pathname.split('/')[4],token=req.headers['x-interop-token'];res.setHeader('Content-Type','application/json');
@@ -287,6 +288,7 @@ try{
    JTPhase3Checkout.showVerifiedHold({...proof,status:'UNKNOWN'});const unknown=phase()==='3';
    JTPhase3Checkout.showVerifiedHold({...proof,status:'CONFIRMED',ledgerState:'paid',paymentVerified:true,items:[{state:'CONFIRMED',paymentVerified:true,paymentState:'paid',reservationState:'reserved'}]});return held&&unknown&&phase()==='4'&&document.querySelector('#ibBook').disabled})()`);
   checks.push({viewport:width,check:'Phase11 A-D evidence stages and server amount, mutations still disabled',passed:adProgress});
+  efResponse=adDetail;efUnavailable=false;
   await evaluate("JTPhase4Orders.openJournal("+JSON.stringify(adId)+","+JSON.stringify(adToken)+")");
   const loaded=await until("!!document.querySelector('.jt-financial-summary')");
   const finance=loaded&&await evaluate(`(()=>{const p=document.querySelector('.jt-financial-summary'),s=p.textContent.replace(/\\s/g,''),client=document.documentElement.clientWidth,scroll=document.documentElement.scrollWidth;return {amounts:s.includes('Rp289.000')&&s.includes('Rp1.521.000')&&s.includes('Rp21.000'),client,scroll,overflow:[...document.querySelectorAll('#jtPhase4Detail *')].filter(x=>x.getBoundingClientRect().right>client+1).slice(0,5).map(x=>x.tagName+'.'+x.className)}})()`);
@@ -297,9 +299,38 @@ try{
   await evaluate("page('orders','bukti',"+JSON.stringify(adId)+")");
   const voucherReady=await until("!!document.querySelector('#jtP4Ticket')");
   checks.push({viewport:width,check:'Phase11 A-D invoice print and provider voucher only (no stale canceled voucher)',passed:voucherReady&&await evaluate("document.querySelector('#jtP4Ticket').options.length===1&&document.querySelector('#jtP4Voucher').textContent.includes('FIXTURE-HOTEL-VOUCHER')&&!document.querySelector('#jtP4Voucher').textContent.includes('STALE-TEST-VOUCHER')&&!!document.querySelector('.jt-print-summary')&&document.querySelectorAll('.jt-receipt-item').length===3&&!document.querySelector('.jt-receipt-items').textContent.includes('STALE-TEST-VOUCHER')")});
+  // E-F: same owner-authenticated local GET changes, no live provider feed.
+  const baselineNotice=voucherReady&&await evaluate("document.querySelector('#jtJournalChanges').textContent.includes('Belum ada perubahan baru')");
+  efResponse={...adDetail,status:'COMPENSATED',orderStatus:'cancelled',financial:{verified:true,state:'partially_refunded',paid:1810000,refunded:1789000,netPaid:21000},items:[{...adDetail.items[0],state:'CANCELLED',reservationState:'cancelled',paymentState:'refunded',paymentVerified:false,cancellationState:'done',refundState:'done',refundAmount:1500000},...adDetail.items.slice(1)]};
+  const beforeReads=efReads;
+  await evaluate("document.querySelector('#jtJournalRefresh').click()");
+  const changedNotice=await until("document.querySelector('#jtJournalChanges')?.textContent.includes('Rp1.500.000')&&!document.querySelector('#jtP4Ticket')");
+  checks.push({viewport:width,check:'Phase11 E-F new verified refund notice and stale voucher removed',passed:baselineNotice&&changedNotice&&efReads===beforeReads+1});
+  const efImage=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+  await fs.writeFile(path.join(out,width+'-phase11-ef-notification-fixture.png'),Buffer.from(efImage.data,'base64'));
+  await evaluate("document.querySelector('#jtJournalDismiss').click()");
+  const cleared=await evaluate("document.querySelector('#jtJournalChanges').textContent.includes('Belum ada perubahan baru')");
+  const beforeRepeat=efReads;
+  await evaluate("document.querySelector('#jtJournalRefresh').click()");
+  for(let i=0;i<40&&efReads===beforeRepeat;i++)await wait(50);
+  await wait(100);
+  checks.push({viewport:width,check:'Phase11 E-F mark read and unchanged response do not duplicate notices',passed:cleared&&efReads===beforeRepeat+1&&await evaluate("document.querySelector('#jtJournalChanges').textContent.includes('Belum ada perubahan baru')")});
+  const beforePoll=efReads;
+  await evaluate("window.__efClock=Date.now;Date.now=()=>window.__efClock()+121000");
+  for(let i=0;i<40&&efReads===beforePoll;i++)await wait(50);
+  await evaluate("Date.now=window.__efClock;delete window.__efClock");
+  await wait(100);
+  checks.push({viewport:width,check:'Phase11 E-F visible detail polls same GET after 120 seconds',passed:efReads===beforePoll+1});
+  efUnavailable=true;
+  await evaluate("document.querySelector('#jtJournalRefresh').click()");
+  const failedRead=await until("!!document.querySelector('#jtP4Retry')&&!document.querySelector('.jt-financial-summary,#jtP4Voucher,.jt-print-summary,#jtJournalNotice')");
+  checks.push({viewport:width,check:'Phase11 E-F failed read removes stale proofs and requires token again',passed:failedRead});
   await evaluate("page('orders')");
-
-
+  const stopped=efReads;
+  await evaluate("window.__efClock=Date.now;Date.now=()=>window.__efClock()+121000");await wait(1100);
+  await evaluate("Date.now=window.__efClock;delete window.__efClock");
+  checks.push({viewport:width,check:'Phase11 E-F no detail polling after leaving order',passed:efReads===stopped});
+  efUnavailable=false;efResponse=adDetail;
 
  }
  await fs.writeFile(path.join(out,'report.json'),JSON.stringify({fixture:true,report,checks,errors,mutationRequests,demoRequests},null,2));
