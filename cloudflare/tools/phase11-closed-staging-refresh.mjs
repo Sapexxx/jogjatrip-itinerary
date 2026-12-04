@@ -52,7 +52,13 @@ async function runtime(migrations){
   const j=await r.json();assert.equal(j.success,true,'Cloudflare staging request failed');return j.result;
  }
  const [s,d,q]=await Promise.all([request('/workers/scripts/'+STAGING+'/settings'),request('/workers/scripts/'+STAGING+'/deployments?per_page=1'),request('/d1/database/'+DB+'/query',{batch:[{sql:'SELECT name FROM d1_migrations ORDER BY name'},{sql:"SELECT (SELECT COUNT(*) FROM jt_checkout_requests) AS checkouts,(SELECT COUNT(*) FROM jt_orders) AS orders,(SELECT COUNT(*) FROM jt_order_locks WHERE owner_hash IS NOT NULL) AS active_locks,(SELECT COUNT(*) FROM jt_simulated_payments) AS simulated_payments,(SELECT COUNT(*) FROM jt_interop_operations WHERE state IN ('UNKNOWN','IN_FLIGHT')) AS uncertain_ops"}]})]);
- assert.ok(q.length===2&&q.every(x=>x.success===true));return verifyRuntime(s.bindings,d.deployments[0],q.map(x=>x.results),migrations);
+ assert.ok(q.length===2&&q.every(x=>x.success===true));
+ const deployment=d.deployments[0];
+ const settingsReport=verifyRuntime(s.bindings,deployment,q.map(x=>x.results),migrations);
+ const active=await request('/workers/scripts/'+STAGING+'/versions/'+settingsReport.version);
+ const activeReport=verifyRuntime(active.resources.bindings,deployment,q.map(x=>x.results),migrations);
+ assert.equal(activeReport.version,settingsReport.version);
+ return activeReport;
 }
 export function verifyHealth(h){
  assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
@@ -61,7 +67,7 @@ export function verifyHealth(h){
 async function smoke(){
  const get=async suffix=>{const r=await fetch(ORIGIN+suffix,{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});assert.equal(r.status,200,suffix);return r};
  verifyHealth(await(await get('/api/health')).json());
- const assets=['checkout-simulation.js','interop-checkout.js','cloudflare-status.js','pages/footer.css'];
+ const assets=['index.html','checkout.js','checkout-experience.js','checkout-simulation.js','interop-checkout.js','order-details.js','order-status.js','cloudflare-status.js','style.css','pages/checkout-experience.css','pages/footer.css'];
  const hash=x=>createHash('sha256').update(x).digest('hex');
  for(const file of assets){const actual=Buffer.from(await(await get('/'+file+'?closedRefresh='+encodeURIComponent(process.env.GITHUB_SHA||'manual'))).arrayBuffer());const expected=await fs.readFile(path.join(root,'web',file));assert.equal(hash(actual),hash(expected),file+' deployment content mismatch')}
  return {kind:'STAGING_OWN_HEALTH_ASSET_GET_ONLY',assetCount:assets.length,providerRequests:0,release:'NO_GO'};
