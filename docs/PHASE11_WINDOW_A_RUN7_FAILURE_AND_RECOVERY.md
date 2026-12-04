@@ -21,6 +21,10 @@ The three provider source baselines require a **dedicated itinerary reader** tok
 
 Accordingly, the updated JogjaTrip checker performs a **local, non-printing regex preflight** on the three Actions secret values before any outbound GET. If those secrets are base64url, stale, non-hex, or colliding, **stop as BLOCKED** and seek authorized vault reconciliation. A 64-hex formatting PASS still cannot demonstrate that the secret value **matches the provider**, is unexpired or has a live authorized role; only an owner-approved positive GET 200 can do that. The cited source is *code*, not independent confirmation of active deployment bindings.
 
+## Owner-only non-network secret format check
+
+After this PR is merged, the JogjaTrip owner may open **Actions → Phase 11 reader secret shape audit (OFFLINE only) → Run workflow (main)**. It has **no inputs**, calls no provider or Cloudflare endpoint, and prints only per-provider `FORMAT_OK/BLOCKED_FORMAT` plus whether the three Actions secrets are distinct. No token values, lengths or fingerprints are printed. If it fails, do not attempt live GET; operator reconciles secrets through an approved private vault. **A PASS does not verify token equality against provider runtime, role/window validity or canonical eligibility**, so the provider owner must still validate these separately.
+
 ## Required provider/operator action before fresh Window A
 
 - Owner/provider operator of **Stay first**, then Trans/Wisata, privately confirms `BOOKING_EVENT_FEED_KEYS` itinerary reader mapping, active closed deployment, `BOOKING_EVENT_SCOPE=staging`, canonical availability/enabled policy, `START_AT/EXPIRES_AT`, and matching Trip GitHub Actions `BOOKING_EVENT_HOTEL_TOKEN` etc. Capture only **redacted** status/cause, never raw tokens or token fingerprints in public comments.
