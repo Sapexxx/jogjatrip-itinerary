@@ -6,6 +6,7 @@ on:
       - '.github/workflows/phase11-window-a-positive-auth.yml'
       - 'cloudflare/tools/phase11-window-a-approval.mjs'
       - 'cloudflare/tests/phase11-window-a-approval.test.mjs'
+      - 'cloudflare/tests/phase11-window-a-auth-first.test.mjs'
       - 'docs/PHASE11_WINDOW_A_OWNER_HANDOFF.md'
   workflow_dispatch:
     inputs:
@@ -73,7 +74,7 @@ jobs:
       - name: Fail-closed window and credential-scope tests (NO NETWORK)
         run: |
           node --check cloudflare/tools/phase11-window-a-approval.mjs
-          node --test cloudflare/tests/phase11-window-a-approval.test.mjs
+          node --test cloudflare/tests/phase11-window-a-approval.test.mjs cloudflare/tests/phase11-window-a-auth-first.test.mjs
           node cloudflare/tools/phase11-event-reader-check.mjs --self-test
   live-get:
     if: github.event_name == 'workflow_dispatch'
