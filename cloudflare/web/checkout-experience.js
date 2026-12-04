@@ -50,5 +50,40 @@ function progress(doc,node,state){
  node.querySelectorAll('[data-checkout-step]').forEach((n,i)=>{if(i===state.step)n.setAttribute('aria-current','step');else n.removeAttribute('aria-current')});
  const status=doc.getElementById('jtCheckoutProgressStatus');if(status&&status.textContent!==state.message)status.textContent=state.message;
 }
-root.JTCheckoutExperience=Object.freeze({customer,readCustomer,phase,voucherEligible,refundLine,financial,progress});
+// Only compare two owner-authorized journal reads of the same order. No raw event payloads.
+const providerNames={hotel:'JogjaStay',transport:'JogjaTrans',wisata:'JogjaWisata'};
+const journalStates=new Set(['NOT_STARTED','IN_FLIGHT','UNKNOWN','AWAITING_CONFIRMATION','CONFIRMED','COMPENSATED','PARTIAL','BLOCKED']);
+const itemStates=new Set(['NOT_STARTED','IN_FLIGHT','UNKNOWN','HELD','CONFIRMED','RELEASED','REJECTED','CANCELLED']);
+function journalSnapshot(d,id){
+ if(!d||d.demo===true||d.verifiedBy!=='D1_JOURNAL'||d.orderId!==id||!journalStates.has(d.status)||!['simulated','reservation_only'].includes(d.paymentMode)||!Array.isArray(d.items)||d.items.length===0||d.items.length>9)return false;
+ const seen=new Set();
+ for(const x of d.items){if(!x||!Number.isSafeInteger(x.index)||x.index<0||x.index>8||seen.has(x.index)||!Object.hasOwn(providerNames,x.provider)||!itemStates.has(x.state))return false;seen.add(x.index)}
+ return true;
+}
+function changes(before,after){
+ if(!journalSnapshot(after,after?.orderId)||!journalSnapshot(before,after.orderId)||before.paymentMode!==after.paymentMode)return [];
+ const prev=new Map(before.items.map(x=>[x.index,x])),out=[];
+ if(before.items.length!==after.items.length||after.items.some(x=>prev.get(x.index)?.provider!==x.provider||prev.get(x.index)?.lineId!==x.lineId))return [];
+ for(const x of after.items){
+  const old=prev.get(x.index),prefix=providerNames[x.provider]+' · Layanan '+(x.index+1)+': ';
+  if(x.excludedFromPayment&&!old.excludedFromPayment){out.push(prefix+'tidak disertakan dan tidak ditagih.');continue}
+  if(x.excludedFromPayment)continue;
+  if(voucherEligible(x)&&!voucherEligible(old))out.push(prefix+'reservasi dan pembayaran simulasi terverifikasi; voucher tersedia.');
+  else if(x.state!==old.state){
+   const messages={UNKNOWN:'hasil belum pasti; jangan pesan atau bayar ulang.',IN_FLIGHT:'sedang diproses; jangan kirim ulang.',HELD:'penahanan tercatat.',RELEASED:'pelepasan penahanan tercatat.',CANCELLED:'pembatalan tercatat; lihat rincian refund.',REJECTED:'layanan memerlukan pemeriksaan.',CONFIRMED:'reservasi tercatat; periksa bukti pembayaran.',NOT_STARTED:'belum diproses.'};
+   out.push(prefix+messages[x.state]);
+  }
+  if(x.cancellationState==='rejected'&&old.cancellationState!=='rejected')out.push(prefix+'pembatalan ditolak.');
+  if((x.refundState==='pending'||x.cancellationState==='requested')&&old.refundState!=='pending'&&old.cancellationState!=='requested')out.push(prefix+'pengembalian belum terverifikasi.');
+  const r=refundLine(x),prior=refundLine(old);
+  if(r.state==='done'&&financial(after)&&(prior.state!=='done'||prior.refund!==r.refund||!financial(before)))out.push(prefix+'refund simulasi terverifikasi: Rp'+r.refund.toLocaleString('id-ID')+'.');
+ }
+ const a=financial(after),p=financial(before);
+ if(a&&p&&a.refunded!==p.refunded&&a.refunded<p.refunded)out.push('Nilai refund tercatat berubah. Periksa rincian jurnal terbaru.');
+ if(!a&&p)out.push('Ringkasan finansial belum terverifikasi. Periksa status; jangan mengulang pembayaran.');
+ if(after.status!==before.status&&['UNKNOWN','IN_FLIGHT','PARTIAL','BLOCKED'].includes(after.status))out.push('Status pesanan memerlukan perhatian. Jangan membuat transaksi ulang.');
+ return out;
+}
+function shouldRefresh({visible,active,hasToken,reading,busy,elapsed}){return visible===true&&active===true&&hasToken===true&&!reading&&!busy&&elapsed>=120000}
+root.JTCheckoutExperience=Object.freeze({customer,readCustomer,phase,voucherEligible,refundLine,financial,progress,journalSnapshot,changes,shouldRefresh});
 })(typeof window==='undefined'?globalThis:window);

@@ -6,7 +6,7 @@
  const names={hotel:'JogjaStay · Hotel',transport:'JogjaTrans · Kendaraan',wisata:'JogjaWisata · Tiket'};
  const labels={CONFIRMED:'Terkonfirmasi',REPLACED:'Diganti',REFUNDED:'Refund simulasi',REJECTED:'Perlu tindakan',CANCELLED:'Dibatalkan',RELEASED:'Dilepas',UNKNOWN:'Belum pasti',HELD:'Ditahan',EXPIRED:'Kedaluwarsa',PARTIAL:'Sebagian berhasil',PARTIAL_RESOLVED:'Sebagian berhasil · diselesaikan',COMPENSATED:'Dikompensasi',BLOCKED:'Diblokir',NOT_STARTED:'Belum diproses',IN_FLIGHT:'Sedang diproses',AWAITING_CONFIRMATION:'Menunggu konfirmasi'};
  const paymentLabels={paid:'Dibayar (simulasi)',unpaid:'Belum dibayar',expired:'Kedaluwarsa',refunded:'Dikembalikan (simulasi)',partially_refunded:'Dikembalikan sebagian (simulasi)',not_created:'Belum ada pembayaran',not_applicable:'Tidak ada pembayaran',failed:'Gagal',UNKNOWN:'Belum terverifikasi'};
- let enabled=false,active=null,generation=0,busy=false,view=null,selectedTicket=0;
+ let enabled=false,active=null,generation=0,busy=false,view=null,selectedTicket=0,reading=false,lastRead=0,notices=[];
  const secrets=new Map(),known=new Map();
  const key='jt_phase4_demo_ids',journalKey='jt_phase4_journal_ids';
  const journalIds=()=>{try{return JSON.parse(sessionStorage.getItem(journalKey)||'[]').filter(validId).slice(-20)}catch{return []}};
@@ -43,23 +43,47 @@
   };
  }
  function checkout(){mountDemo();const node=el('jtP4DemoPanel');node.hidden=!enabled||jtActiveRoute.name!=='checkout';if(!node.hidden){el('jtP4DemoScope').textContent=jtActiveRoute.day==='transport'?'Kegagalan pada jalur kendaraan diterapkan pada kendaraan; tidak ada kamar yang dipesan.':'Contoh hanya mencakup layanan sesuai jalur. Nominal contoh bukan harga quote aktual.'}}
- function leave(){generation++;active=null;view=null;detail.hidden=true;list.hidden=false}
+ function leave(){generation++;active=null;view=null;reading=false;lastRead=0;notices=[];detail.hidden=true;list.hidden=false}
  function route(r){
   const id=r.packageId;
   if(!validId(id)){leave();history();return}
-  const at=++generation;active={id,part:r.day||'detail'};view=null;selectedTicket=0;list.hidden=true;detail.hidden=false;
+  const previousId=active?.id;const at=++generation;active={id,part:r.day||'detail'};view=null;reading=false;lastRead=0;if(previousId!==id)notices=[];selectedTicket=0;list.hidden=true;detail.hidden=false;
   const token=secrets.get(id);
-  if(!token){detail.innerHTML='<a href="#/pesanan">Kembali ke Pesanan saya</a><h2>Periksa pesanan '+id+'</h2><label>Token akses<input id="jtP4Token" type="password" autocomplete="off"></label><button type="button" id="jtP4Read" class="primary">Periksa status</button><p id="jtP4Message" role="status"></p>';el('jtP4Read').onclick=()=>{const t=el('jtP4Token').value.trim();if(!validToken(t)){el('jtP4Message').textContent='Token akses tidak valid.';return}secrets.set(id,t);route(r)};return}
+  if(!token){detail.innerHTML='<a href="#/pesanan">Kembali ke Pesanan saya</a><h2>Periksa pesanan '+id+'</h2><label>Token akses<input id="jtP4Token" type="password" autocomplete="off"></label><button type="button" id="jtP4Read" class="primary">Periksa status</button><p id="jtP4Message" role="status"></p>';el('jtP4Read').onclick=()=>{const t=el('jtP4Token').value.trim();if(!validToken(t)){el('jtP4Message').textContent='Token akses tidak valid.';return}if(secrets.get(id)!==t){known.delete(id);notices=[]}secrets.set(id,t);route(r)};return}
   detail.innerHTML='<p role="status">Memeriksa status tersimpan…</p>';
-  (async()=>{try{
+  void readCurrent(r,at,token);
+ }
+ async function readCurrent(r,at,token,background=false){
+  const id=r.packageId;reading=true;try{
    const isDemo=readIds().includes(id)||known.get(id)?.demo===true;
    let d;
    if(enabled&&(isDemo||!known.has(id))){try{d=await requestDemo('/api/phase4/demo-orders/'+id,token)}catch(e){if(isDemo||!String(e.message).includes('HTTP 404'))throw e}}
    if(!d)d=await requestDemo('/api/interop/checkouts/'+id+'/details',token);
-   if(at!==generation||active?.id!==id)return;
-   if((d.demo===true?d.id:d.orderId)!==id)throw Error('Referensi tidak sesuai');
-   known.set(id,d);view=d;render();
-  }catch(e){if(at!==generation)return;secrets.delete(id);detail.innerHTML='<a href="#/pesanan">Kembali ke Pesanan saya</a><p class="jd-warning">'+esc(e.message)+'; jangan mengulang pembayaran atau pemesanan.</p><button type="button" id="jtP4Retry" class="btn-secondary">Masukkan ulang token</button>';el('jtP4Retry').onclick=()=>route(r)}})()
+   if(at!==generation||active?.id!==id||secrets.get(id)!==token)return;
+   if((d.demo===true?d.id:d.orderId)!==id||d.demo!==true&&!root.JTCheckoutExperience?.journalSnapshot(d,id))throw Error('Referensi atau bukti jurnal tidak sesuai');
+   const prior=known.get(id),next=d.demo===true?[]:root.JTCheckoutExperience.changes(prior,d);
+   if(next.length)notices=next;
+   const changed=!view||JSON.stringify(view)!==JSON.stringify(d);
+   lastRead=Date.now();known.set(id,d);view=d;
+   if(!background||changed){render()}else updateNotice();
+  }catch(e){if(at!==generation)return;view=null;known.delete(id);notices=[];lastRead=0;secrets.delete(id);detail.innerHTML='<a href="#/pesanan">Kembali ke Pesanan saya</a><p class="jd-warning">'+esc(e.message)+'; jangan mengulang pembayaran atau pemesanan.</p><button type="button" id="jtP4Retry" class="btn-secondary">Masukkan ulang token</button>';el('jtP4Retry').onclick=()=>route(r)}finally{if(at===generation)reading=false}
+ }
+ function refreshJournal(){
+  if(!active||!view||view.demo===true||reading||busy||!secrets.has(active.id))return;
+  const r={name:'orders',packageId:active.id,day:active.part};void readCurrent(r,generation,secrets.get(active.id),true);
+ }
+ root.setInterval(()=>{if(root.JTCheckoutExperience?.shouldRefresh({visible:doc.visibilityState==='visible',active:jtActiveRoute.name==='orders'&&!!active&&!!view&&view.demo!==true,hasToken:!!active&&secrets.has(active.id),reading,busy,elapsed:Date.now()-lastRead}))refreshJournal()},1000);
+ function updateNotice(){
+  if(!view||view.demo===true||!active)return;
+  const node=el('jtJournalNotice');if(!node)return;
+  const stamp=el('jtJournalReadAt');if(stamp)stamp.textContent='Jurnal dibaca pada '+new Date(lastRead).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB. Pemeriksaan baca-saja setiap 2 menit saat halaman aktif.';
+  const msg=el('jtJournalChanges');if(msg){const content=notices.length?notices.join(' '):'Belum ada perubahan baru yang teramati dalam sesi ini.';if(msg.textContent!==content)msg.textContent=content;}
+ }
+ function mountNotice(){
+  if(!view||view.demo===true)return;
+  const section=doc.createElement('section');section.id='jtJournalNotice';section.className='panel jt-journal-notice';section.setAttribute('aria-label','Pembaruan status pesanan');
+  section.innerHTML='<h3>Pembaruan status pesanan</h3><p id="jtJournalReadAt" class="help-text"></p><p id="jtJournalChanges" role="status" aria-live="polite"></p><p class="help-text">Berdasarkan jurnal JogjaTrip, bukan jaminan pembaruan langsung dari provider. Tidak ada pesan eksternal atau transaksi baru.</p><div class="order-actions"><button type="button" id="jtJournalRefresh" class="btn-secondary">Periksa jurnal sekarang</button><button type="button" id="jtJournalDismiss" class="btn-secondary">Tandai sudah dibaca</button></div>';
+  detail.prepend(section);el('jtJournalRefresh').onclick=refreshJournal;el('jtJournalDismiss').onclick=()=>{notices=[];updateNotice()};updateNotice();
  }
  const stateLabel=x=>labels[x]||'Belum diketahui';
  const reservationLabel=x=>x.excludedFromPayment?'Tidak disertakan':x.reservationState?root.JTUXStatus.reservation(x.reservationState):stateLabel(x.state);
@@ -83,8 +107,8 @@
   const d=view,id=active.id,components=d.demo?d.components:d.items,confirmed=components.filter(x=>d.demo?['CONFIRMED','REPLACED'].includes(x.state)&&x.voucher:root.JTCheckoutExperience?.voucherEligible(x)===true);
   const head='<a href="#/pesanan">Kembali ke Pesanan saya</a><p class="section-tag">'+esc(d.correlationId||id)+'</p>';
   const tabs='<div class="order-actions"><a class="btn-secondary" href="'+link(id)+'">Status pesanan</a><a class="btn-secondary" href="'+link(id,'bukti')+'">Voucher</a><a class="btn-secondary" href="'+link(id,'perubahan')+'">Perubahan jadwal</a></div>';
-  if(active.part==='bukti'){renderVoucher(d,confirmed,head,tabs);return}
-  if(active.part==='perubahan'){renderSchedule(d,head,tabs);return}
+  if(active.part==='bukti'){renderVoucher(d,confirmed,head,tabs);mountNotice();return}
+  if(active.part==='perubahan'){renderSchedule(d,head,tabs);mountNotice();return}
   let extra='';
   if(d.demo&&d.resolution){const r=d.resolution;extra='<section class="panel"><h3>Pilih pemulihan komponen '+esc(names[r.kind])+'</h3><p>Komponen lain tetap. Pilihan ini hanya contoh, bukan HOLD provider.</p><p>Alternatif contoh (bukan HOLD) berlaku sampai '+esc(new Date(r.expiresAt).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}))+' WIB.</p><fieldset><legend>Pilih pengganti</legend>'+r.alternatives.map(a=>'<label><input type="radio" name="p4Alt" value="'+esc(a.id)+'"> '+esc(a.name)+' · '+money(a.amount)+' · Selisih '+money(a.delta)+'</label>').join('')+'</fieldset><p>Refund setelah diskon dihitung ulang: '+money(r.refund)+'. Diskon setelah refund: '+money(r.discountAfterRefund)+'.</p><div class="order-actions"><button class="btn-secondary" type="button" id="jtP4Replace" disabled>Pakai pengganti (simulasi)</button><button class="btn-secondary" type="button" id="jtP4Refund" '+(r.refundExtra?'disabled':'')+'>Batalkan komponen, refund '+money(r.refund)+' (simulasi)</button></div></section>'}
   detail.innerHTML=head+'<h2>'+esc(d.orderStatus==='pending_confirmation'?'Sedang dipastikan':d.orderStatus==='partially_fulfilled'?'Sebagian terkonfirmasi':stateLabel(d.status))+'</h2>'+ (d.demo?banner:'<p class="banner">Status dari jurnal D1. Tidak ada tindakan finansial atau perubahan provider yang dilakukan dari layar ini.</p>')+tabs+
@@ -94,7 +118,7 @@
    (!d.demo?financialPanel(d):'')+(d.correlationId?[...components].sort((a,b)=>String(a.period?.startDate||'').localeCompare(String(b.period?.startDate||''))).map(card):components.map(card)).join('')+extra+
    (d.demo?'<section class="panel"><h3>Log kejadian contoh</h3>'+d.log.map(l=>'<p>'+esc(new Date(l.at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}))+' WIB · '+esc(l.message)+'</p>').join('')+'<button type="button" id="jtP4CopyToken" class="btn-secondary">Salin token akses contoh</button></section>':Array.isArray(d.log)?'<section class="panel"><h3>Log jurnal D1</h3>'+d.log.map(l=>'<p>'+esc(l.at)+' · '+esc(names[l.provider])+' · '+esc(l.operation)+' · '+esc(l.state)+'</p>').join('')+'</section>':'')+
    '<button type="button" class="btn-secondary" id="jtP4Refresh">Periksa status terbaru</button><p id="jtP4ActionStatus" role="status"></p>';
-  el('jtP4Refresh').onclick=()=>route({name:'orders',packageId:id,day:active.part});
+  el('jtP4Refresh').onclick=()=>d.demo?route({name:'orders',packageId:id,day:active.part}):refreshJournal();mountNotice();
   if(el('jtP4CopyToken'))el('jtP4CopyToken').onclick=async()=>{try{await navigator.clipboard.writeText(secrets.get(id));el('jtP4ActionStatus').textContent='Token disalin. Simpan secara aman; jangan bagikan.'}catch{el('jtP4ActionStatus').textContent='Clipboard tidak tersedia.'}};
   if(el('jtP4Replace')){detail.querySelectorAll('[name=p4Alt]').forEach(x=>x.onchange=()=>{el('jtP4Replace').disabled=!d.resolution.replacementAvailable||busy});el('jtP4Replace').onclick=()=>{const x=detail.querySelector('[name=p4Alt]:checked');if(x)mutate('replace',x.value)};el('jtP4Refund').onclick=()=>mutate('refund')}
  }
@@ -129,7 +153,7 @@
   catch(e){if(at===generation){el('jtP4ActionStatus').textContent=e.message+'; periksa status sebelum mencoba lagi.';const b=doc.createElement('button');b.className='btn-secondary';b.textContent='Periksa status';b.onclick=()=>route({packageId:id,day:active.part});detail.append(b)}}
   finally{busy=false}
  }
- root.JTPhase4Orders=Object.freeze({setEnabled(v){enabled=v===true;history();checkout();if(jtActiveRoute.name==='orders'&&jtActiveRoute.packageId)route(jtActiveRoute)},route,leave,checkout,openJournal(id,token){if(validId(id)&&validToken(token)){secrets.set(id,token);known.set(id,{demo:false});try{sessionStorage.setItem(journalKey,JSON.stringify([...new Set([...journalIds(),id])].slice(-20)))}catch{}nav(id)}}});
- for(const bid of ['lookupBtn','syncBtn'])el(bid)?.addEventListener('click',e=>{const id=el('lookupId').value.trim(),token=el('lookupToken').value.trim();if(validId(id)&&validToken(token)){e.preventDefault();e.stopImmediatePropagation();el('lookupToken').value='';secrets.set(id,token);nav(id)}},true);
+ root.JTPhase4Orders=Object.freeze({setEnabled(v){enabled=v===true;history();checkout();if(jtActiveRoute.name==='orders'&&jtActiveRoute.packageId)route(jtActiveRoute)},route,leave,checkout,openJournal(id,token){if(validId(id)&&validToken(token)){if(secrets.get(id)!==token){known.delete(id);notices=[]}secrets.set(id,token);if(!known.has(id))known.set(id,{demo:false});try{sessionStorage.setItem(journalKey,JSON.stringify([...new Set([...journalIds(),id])].slice(-20)))}catch{}nav(id)}}});
+ for(const bid of ['lookupBtn','syncBtn'])el(bid)?.addEventListener('click',e=>{const id=el('lookupId').value.trim(),token=el('lookupToken').value.trim();if(validId(id)&&validToken(token)){e.preventDefault();e.stopImmediatePropagation();el('lookupToken').value='';if(secrets.get(id)!==token){known.delete(id);notices=[]}secrets.set(id,token);nav(id)}},true);
  mountDemo();if(jtActiveRoute.name==='orders')route(jtActiveRoute);else checkout();
 })(window);
