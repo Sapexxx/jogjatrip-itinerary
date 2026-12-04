@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {execFileSync} from 'node:child_process';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 const read=p=>readFileSync(new URL('../web/'+p,import.meta.url),'utf8');
 test('phase 1 tokens follow primitive semantic component references and provider badges are explicit',()=>{
  const t=read('tokens.css'),h=read('index.html'),c=read('components.css'),a=read('accessibility.css');
@@ -8,5 +8,5 @@ test('phase 1 tokens follow primitive semantic component references and provider
  assert.match(c,/\.status,\.status-chip\{[^}]*border-radius:var\(--r-sm\)/);
  assert.match(c,/\.btn-primary,\.primary,\.dark,\.nav-cta/);assert.match(a,/body\{font-size:var\(--fs-body\)\}/);assert.match(a,/prefers-reduced-motion:reduce/);
  assert.match(read('controls.js'),/stepper\('jtPrefPeople',\{min:1,max:20\}\)/);
- assert.match(execFileSync(process.execPath,[new URL('../tools/check-tokens.mjs',import.meta.url).pathname],{encoding:'utf8'}),/0 legacy tokens, 0 raw hex\/RGB declarations, 0 tiny px text/);
+ assert.match(execFileSync(process.execPath,[fileURLToPath(new URL('../tools/check-tokens.mjs',import.meta.url))],{encoding:'utf8'}),/0 legacy tokens, 0 raw hex\/RGB declarations, 0 tiny px text/);
 });
