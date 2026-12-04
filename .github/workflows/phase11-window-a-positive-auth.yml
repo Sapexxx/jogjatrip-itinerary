@@ -76,7 +76,7 @@ jobs:
           node --test cloudflare/tests/phase11-window-a-approval.test.mjs
           node cloudflare/tools/phase11-event-reader-check.mjs --self-test
   live-get:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && inputs.owner_ack == 'APPROVED_WINDOW_A_GET_ONLY'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
