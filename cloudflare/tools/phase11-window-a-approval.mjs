@@ -23,6 +23,7 @@ function evidenceLink(url,label){
  return u.href;
 }
 export function verifyWindowA(input,now=Date.now()){
+ assert.match(input?.owner||'',/^[A-Za-z0-9-]{1,39}$/,'Repository owner identity required');
  assert.equal(input?.actor,input?.owner,'Only repository owner can authorize Window A');
  assert.equal(input?.ack,'APPROVED_WINDOW_A_GET_ONLY','Explicit read-only authorization required');
  assert.ok(['partner','booking'].includes(input.scope),'Unsupported Window A probe');
