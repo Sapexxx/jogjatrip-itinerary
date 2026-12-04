@@ -1,0 +1,185 @@
+name: Phase 11 Window A owner-scoped positive-auth GET (NO-GO)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/phase11-window-a-positive-auth.yml'
+      - 'cloudflare/tools/phase11-window-a-approval.mjs'
+      - 'cloudflare/tests/phase11-window-a-approval.test.mjs'
+      - 'docs/PHASE11_WINDOW_A_OWNER_HANDOFF.md'
+  workflow_dispatch:
+    inputs:
+      owner_ack:
+        description: 'Exactly APPROVED_WINDOW_A_GET_ONLY after all four owners/operators and PM approve this bounded window'
+        required: true
+        type: string
+      scope:
+        description: 'Run one independently approved credential scope'
+        required: true
+        type: choice
+        options:
+          - booking
+          - partner
+      window_start_utc:
+        description: 'Approved window start, e.g. 2026-12-05T07:00:00Z'
+        required: true
+        type: string
+      window_end_utc:
+        description: 'Approved window end (at most 60 minutes)'
+        required: true
+        type: string
+      provider_approval_url:
+        description: 'Direct GitHub comment with provider owner(s) approval and scope'
+        required: true
+        type: string
+      trip_approval_url:
+        description: 'Direct GitHub comment with JogjaTrip owner approval and scope'
+        required: true
+        type: string
+      pm_approval_url:
+        description: 'Direct GitHub comment with PM approval and scope'
+        required: true
+        type: string
+      read_review:
+        description: 'BOOKING_READER_ONLY or PROVIDER_OFFERS_GET_NO_WRITE_REVIEWED'
+        required: true
+        type: string
+      fixture_start_date:
+        description: 'Partner mode: authorized future fixture YYYY-MM-DD'
+        required: false
+        type: string
+      fixture_end_date:
+        description: 'Partner mode: authorized checkout end YYYY-MM-DD'
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: phase11-window-a-positive-auth
+  cancel-in-progress: false
+jobs:
+  offline:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fail-closed window and credential-scope tests (NO NETWORK)
+        run: |
+          node --check cloudflare/tools/phase11-window-a-approval.mjs
+          node --test cloudflare/tests/phase11-window-a-approval.test.mjs
+          node cloudflare/tools/phase11-event-reader-check.mjs --self-test
+  live-get:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate owner confirmation, UTC bounds, source scope and approval links
+        working-directory: cloudflare
+        env:
+          WINDOW_A_OWNER_ACK: ${{ inputs.owner_ack }}
+          WINDOW_A_SCOPE: ${{ inputs.scope }}
+          WINDOW_A_START_UTC: ${{ inputs.window_start_utc }}
+          WINDOW_A_END_UTC: ${{ inputs.window_end_utc }}
+          WINDOW_A_PROVIDER_APPROVAL_URL: ${{ inputs.provider_approval_url }}
+          WINDOW_A_TRIP_APPROVAL_URL: ${{ inputs.trip_approval_url }}
+          WINDOW_A_PM_APPROVAL_URL: ${{ inputs.pm_approval_url }}
+          WINDOW_A_READ_REVIEW: ${{ inputs.read_review }}
+          READONLY_START_DATE: ${{ inputs.fixture_start_date }}
+          READONLY_END_DATE: ${{ inputs.fixture_end_date }}
+        run: node tools/phase11-window-a-approval.mjs
+      - name: Audit closed JogjaTrip Worker and all-table D1 baseline before partner GET
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_ACCOUNT_ID: '50c5789f4e6e123745c2fbf3004e1c44'
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
+        run: node tools/phase11-worker-sync-closed-evidence.mjs before > window-a-before.json
+      - name: Verify JogjaTrip staging canonical health and release gates remain closed
+        working-directory: cloudflare
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const origin='https://jogjatrip-phase3-staging.azzahraghania110.workers.dev';
+          const r=await fetch(origin+'/api/health',{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(15000)});
+          assert.equal(r.status,200,'JogjaTrip canonical health returned HTTP '+r.status);
+          const h=await r.json();
+          assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
+          const keys=['bookingEnabled','productionReleaseReady','productionCheckoutEnabled','simulationCustomerEnabled','bookingEventFeedEnabled','interopMonitorEnabled','contract03PricingEnabled','contract03CheckoutEnabled','contract03CancelEnabled'];
+          for(const key of keys)assert.equal(h[key],false,key+' must be OFF');
+          fs.writeFileSync('window-a-trip-health.json',JSON.stringify({path:'/api/health',httpStatus:200,closed:true,checkedFields:keys,release:'NO_GO'},null,2)+'\n');
+          console.log('PASS_TRIP_CANONICAL_HEALTH_CLOSED: 200, transaction/release gates OFF');
+          JS
+      - name: Authenticated capabilities and offers, partner scope ONLY
+        if: inputs.scope == 'partner'
+        working-directory: cloudflare
+        env:
+          READONLY_START_DATE: ${{ inputs.fixture_start_date }}
+          READONLY_END_DATE: ${{ inputs.fixture_end_date }}
+          INTEROP_STAGING_HOTEL_TOKEN: ${{ secrets.INTEROP_STAGING_HOTEL_TOKEN }}
+          INTEROP_STAGING_TRANSPORT_TOKEN: ${{ secrets.INTEROP_STAGING_TRANSPORT_TOKEN }}
+          INTEROP_STAGING_WISATA_TOKEN: ${{ secrets.INTEROP_STAGING_WISATA_TOKEN }}
+        run: node --experimental-strip-types tools/check-phase3-provider-readonly.mjs
+      - name: Authenticated booking-events canonical feed, dedicated itinerary scope ONLY
+        if: inputs.scope == 'booking'
+        working-directory: cloudflare
+        env:
+          PM030_EVENT_GET_APPROVED: 'true'
+          EVENT_WINDOW_START_UTC: ${{ inputs.window_start_utc }}
+          EVENT_WINDOW_END_UTC: ${{ inputs.window_end_utc }}
+          BOOKING_EVENT_HOTEL_TOKEN: ${{ secrets.BOOKING_EVENT_HOTEL_TOKEN }}
+          BOOKING_EVENT_TRANSPORT_TOKEN: ${{ secrets.BOOKING_EVENT_TRANSPORT_TOKEN }}
+          BOOKING_EVENT_WISATA_TOKEN: ${{ secrets.BOOKING_EVENT_WISATA_TOKEN }}
+        run: node tools/phase11-event-reader-check.mjs --live
+      - name: Recheck closed Worker, database, cron, credentials after all authorized GETs
+        if: success()
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_ACCOUNT_ID: '50c5789f4e6e123745c2fbf3004e1c44'
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
+        run: |
+          node tools/phase11-worker-sync-closed-evidence.mjs after > window-a-after.json
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const b=JSON.parse(fs.readFileSync('window-a-before.json','utf8'));
+          const a=JSON.parse(fs.readFileSync('window-a-after.json','utf8'));
+          assert.equal(b.release,'NO_GO');assert.equal(a.release,'NO_GO');
+          for(const k of ['version','pollMode'])assert.equal(a[k],b[k],k);
+          for(const k of ['counts','allTableCounts','crons','secrets'])assert.deepEqual(a[k],b[k],k);
+          const approval=JSON.parse(fs.readFileSync('window-a-approval-metadata.json','utf8'));
+          assert.equal(approval.transactionAuthorized,false);
+          assert.equal(approval.catalogEvents,'EXCLUDED_UNTIL_EXPLICIT_CREDENTIAL_SCOPE_APPROVAL');
+          const report=approval.scope==='partner'
+            ? JSON.parse(fs.readFileSync('phase3-provider-readonly-report.json','utf8'))
+            : JSON.parse(fs.readFileSync('phase11-event-reader-report.json','utf8'));
+          if(approval.scope==='partner')assert.equal(report.passed,true);
+          else assert.equal(report.result,'PASS_EVENT_AUTH_CANONICAL_GET');
+          console.log('PASS_WINDOW_A_SCOPED_GET: no Trip DB/deployment/config changes, no catalog or transactions');
+          JS
+      - name: Archive redacted Window A evidence (never tokens or response bodies)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase11-window-a-scoped-get-only-evidence
+          path: |
+            cloudflare/window-a-approval-metadata.json
+            cloudflare/window-a-before.json
+            cloudflare/window-a-after.json
+            cloudflare/window-a-trip-health.json
+            cloudflare/phase3-provider-readonly-report.json
+            cloudflare/phase11-event-reader-report.json
+          if-no-files-found: warn
+          retention-days: 14
