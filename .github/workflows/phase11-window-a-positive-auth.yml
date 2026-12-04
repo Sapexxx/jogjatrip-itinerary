@@ -101,6 +101,7 @@ jobs:
           READONLY_END_DATE: ${{ inputs.fixture_end_date }}
         run: node tools/phase11-window-a-approval.mjs
       - name: Audit closed JogjaTrip Worker and all-table D1 baseline before partner GET
+        id: baseline
         working-directory: cloudflare
         env:
           CLOUDFLARE_ACCOUNT_ID: '50c5789f4e6e123745c2fbf3004e1c44'
@@ -143,8 +144,8 @@ jobs:
           BOOKING_EVENT_TRANSPORT_TOKEN: ${{ secrets.BOOKING_EVENT_TRANSPORT_TOKEN }}
           BOOKING_EVENT_WISATA_TOKEN: ${{ secrets.BOOKING_EVENT_WISATA_TOKEN }}
         run: node tools/phase11-event-reader-check.mjs --live
-      - name: Recheck closed Worker, database, cron, credentials after all authorized GETs
-        if: success()
+      - name: Recheck closed Worker, database, cron, credentials EVEN IF credential probe fails
+        if: always() && steps.baseline.outcome == 'success'
         working-directory: cloudflare
         env:
           CLOUDFLARE_ACCOUNT_ID: '50c5789f4e6e123745c2fbf3004e1c44'
@@ -162,12 +163,22 @@ jobs:
           const approval=JSON.parse(fs.readFileSync('window-a-approval-metadata.json','utf8'));
           assert.equal(approval.transactionAuthorized,false);
           assert.equal(approval.catalogEvents,'EXCLUDED_UNTIL_EXPLICIT_CREDENTIAL_SCOPE_APPROVAL');
+          console.log('PASS_WINDOW_A_BASELINE_INVARIANTS: Worker/D1 unchanged even if auth GET failed');
+          JS
+      - name: Verify successful scoped positive-auth before Window A PASS
+        if: success()
+        working-directory: cloudflare
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const approval=JSON.parse(fs.readFileSync('window-a-approval-metadata.json','utf8'));
           const report=approval.scope==='partner'
             ? JSON.parse(fs.readFileSync('phase3-provider-readonly-report.json','utf8'))
             : JSON.parse(fs.readFileSync('phase11-event-reader-report.json','utf8'));
           if(approval.scope==='partner')assert.equal(report.passed,true);
           else assert.equal(report.result,'PASS_EVENT_AUTH_CANONICAL_GET');
-          console.log('PASS_WINDOW_A_SCOPED_GET: no Trip DB/deployment/config changes, no catalog or transactions');
+          console.log('PASS_WINDOW_A_SCOPED_GET: live positive-auth and baseline guards succeeded');
           JS
       - name: Archive redacted Window A evidence (never tokens or response bodies)
         if: always()
