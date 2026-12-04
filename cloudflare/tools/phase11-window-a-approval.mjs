@@ -25,6 +25,7 @@ function evidenceLink(url,label){
 export function verifyWindowA(input,now=Date.now()){
  assert.match(input?.owner||'',/^[A-Za-z0-9-]{1,39}$/,'Repository owner identity required');
  assert.equal(input?.actor,input?.owner,'Only repository owner can authorize Window A');
+ assert.equal(input?.ref,'refs/heads/main','Window A can only run from main');
  assert.equal(input?.ack,'APPROVED_WINDOW_A_GET_ONLY','Explicit read-only authorization required');
  assert.ok(['partner','booking'].includes(input.scope),'Unsupported Window A probe');
  const start=checkedDate(input.start,'start'),end=checkedDate(input.end,'end');
@@ -46,7 +47,7 @@ export function verifyWindowA(input,now=Date.now()){
  return Object.freeze({status:'WINDOW_A_OPERATOR_INPUTS_VALIDATED_NOT_OWNER_EVIDENCE_VERIFIED',scope:input.scope,startUtc:input.start,endUtc:input.end,approvalLinks:links,catalogEvents:'EXCLUDED_UNTIL_EXPLICIT_CREDENTIAL_SCOPE_APPROVAL',interopLog:'PENDING_SEPARATE_SCOPE',providerMutationsAuthorized:false,workerEventSyncAuthorized:false,transactionAuthorized:false,productionRelease:'NO_GO'});
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const input={actor:process.env.GITHUB_ACTOR,owner:process.env.GITHUB_REPOSITORY_OWNER,ack:process.env.WINDOW_A_OWNER_ACK,scope:process.env.WINDOW_A_SCOPE,start:process.env.WINDOW_A_START_UTC,end:process.env.WINDOW_A_END_UTC,providerApproval:process.env.WINDOW_A_PROVIDER_APPROVAL_URL,tripApproval:process.env.WINDOW_A_TRIP_APPROVAL_URL,pmApproval:process.env.WINDOW_A_PM_APPROVAL_URL,readReview:process.env.WINDOW_A_READ_REVIEW,fixtureStart:process.env.READONLY_START_DATE,fixtureEnd:process.env.READONLY_END_DATE};
+ const input={actor:process.env.GITHUB_ACTOR,owner:process.env.GITHUB_REPOSITORY_OWNER,ref:process.env.GITHUB_REF,ack:process.env.WINDOW_A_OWNER_ACK,scope:process.env.WINDOW_A_SCOPE,start:process.env.WINDOW_A_START_UTC,end:process.env.WINDOW_A_END_UTC,providerApproval:process.env.WINDOW_A_PROVIDER_APPROVAL_URL,tripApproval:process.env.WINDOW_A_TRIP_APPROVAL_URL,pmApproval:process.env.WINDOW_A_PM_APPROVAL_URL,readReview:process.env.WINDOW_A_READ_REVIEW,fixtureStart:process.env.READONLY_START_DATE,fixtureEnd:process.env.READONLY_END_DATE};
  const report=verifyWindowA(input);
  writeFileSync('window-a-approval-metadata.json',JSON.stringify(report,null,2)+'\n');
  console.log(JSON.stringify({status:report.status,scope:report.scope,startUtc:report.startUtc,endUtc:report.endUtc,catalogEvents:report.catalogEvents,transactionAuthorized:false,productionRelease:'NO_GO'}));
