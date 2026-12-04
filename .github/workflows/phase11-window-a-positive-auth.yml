@@ -106,6 +106,22 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: '50c5789f4e6e123745c2fbf3004e1c44'
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
         run: node tools/phase11-worker-sync-closed-evidence.mjs before > window-a-before.json
+      - name: Verify JogjaTrip staging canonical health and release gates remain closed
+        working-directory: cloudflare
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const origin='https://jogjatrip-phase3-staging.azzahraghania110.workers.dev';
+          const r=await fetch(origin+'/api/health',{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(15000)});
+          assert.equal(r.status,200,'JogjaTrip canonical health returned HTTP '+r.status);
+          const h=await r.json();
+          assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
+          const keys=['bookingEnabled','productionReleaseReady','productionCheckoutEnabled','simulationCustomerEnabled','bookingEventFeedEnabled','interopMonitorEnabled','contract03PricingEnabled','contract03CheckoutEnabled','contract03CancelEnabled'];
+          for(const key of keys)assert.equal(h[key],false,key+' must be OFF');
+          fs.writeFileSync('window-a-trip-health.json',JSON.stringify({path:'/api/health',httpStatus:200,closed:true,checkedFields:keys,release:'NO_GO'},null,2)+'\\n');
+          console.log('PASS_TRIP_CANONICAL_HEALTH_CLOSED: 200, transaction/release gates OFF');
+          JS
       - name: Authenticated capabilities and offers, partner scope ONLY
         if: inputs.scope == 'partner'
         working-directory: cloudflare
@@ -162,6 +178,7 @@ jobs:
             cloudflare/window-a-approval-metadata.json
             cloudflare/window-a-before.json
             cloudflare/window-a-after.json
+            cloudflare/window-a-trip-health.json
             cloudflare/phase3-provider-readonly-report.json
             cloudflare/phase11-event-reader-report.json
           if-no-files-found: warn
