@@ -67,7 +67,10 @@ else{
    assert.ok(Number.isFinite(start)&&Number.isFinite(end)&&start<=Date.now()&&Date.now()<end&&end-start<=86400000,'Approved UTC window required (maximum 24h)');
    assert.ok(end-Date.now()>=120000,'Insufficient approved window for bounded GET checks');
    tokens=targets.map(t=>process.env[t.secret]??'');
-   assert.ok(tokens.every(v=>/^[\x21-\x7e]{32,256}$/.test(v))&&new Set(tokens).size===3,'Three distinct approved event credentials required');
+   // All three providers require an isolated 256-bit itinerary token as 64 lowercase hex
+   // (not base64url, partner, staff, or booking mutation keys). Never print values.
+   stage='dedicated-reader-secret-shape';
+   assert.ok(tokens.every(v=>/^[a-f0-9]{64}$/.test(v))&&new Set(tokens).size===3,'Three distinct provider-approved 64-hex itinerary reader credentials required');
   }
   const bogus='jtr_event_probe_'+randomBytes(32).toString('hex');
   for(const [i,t] of targets.entries()){
