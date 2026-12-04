@@ -41,9 +41,9 @@ test('Prompt 6 never calls zero stock on unknown provider and disables explicit 
  assert.match(builder,/Stok belum diperiksa/);
  assert.match(builder,/pool\.slice\(0,expanded\.has\(kind\)\?pool\.length:6\)/);
 });
-test('Prompt 6 390px visual gate and accessible live status are required',()=>{
+test('Prompt 6 six viewport visual gate and accessible live status are required',()=>{
  const evidence=readFileSync(new URL('../tools/ui-evidence.mjs',import.meta.url),'utf8');
- assert.match(evidence,/\[375,390,768,1024,1440\]/);
+ assert.match(evidence,/for\(const width of \[360,375,390,768,1024,1440\]\)/);
  assert.match(web('index.html'),/jtBuildSummary" aria-live="polite"/);
  assert.match(web('index.html'),/jtCheckoutTimerNotice" role="status" aria-live="polite"/);
  assert.match(web('pages/trip-flow.css'),/@media\(max-width:390px\)/);
