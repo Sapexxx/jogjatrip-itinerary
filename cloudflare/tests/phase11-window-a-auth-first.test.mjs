@@ -14,6 +14,11 @@ test('Window A proves positive booking reader access before malformed cursor',()
  assert.match(checker,/invalid-cursor',feed\+'\?after=-1&limit=2',tokens\[i\],400/);
  assert.match(checker,/booking-reader-not-authorized/);
 });
+test('Provider-specific itinerary reader must be a unique lowercase hex-64 secret before outbound GET',()=>{
+ assert.match(checker,/dedicated-reader-secret-shape/);
+ assert.match(checker,/\^\[a-f0-9\]\{64\}\$/);
+ assert.match(checker,/new Set\(tokens\)\.size===3/);
+});
 test('Window A failure is never silently accepted as success',()=>{
  assert.match(checker,/result='FAIL_EVENT_CHECK'/);
  assert.match(checker,/process\.exitCode=1/);
