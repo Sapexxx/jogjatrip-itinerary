@@ -85,10 +85,13 @@ export async function projectStoredCheckout(db:D1Binding,view:SelectionView){
 }
 /** Owner-authenticated read only. Never infer paid from a quote. */
 export async function readFinancialSummary(db:D1Binding,orderId:string,payable:number,items:(PublicItemStatus&{amount:number})[]){
- const row=await db.prepare("SELECT amount,state,expires_ms,COALESCE((SELECT SUM(r.amount) FROM jt_simulated_refunds r WHERE r.payment_id=p.payment_id),0) AS refunded FROM jt_simulated_payments p WHERE p.order_id=?").bind(orderId).first<{amount:number;state:string;expires_ms:number;refunded:number}>();
+ const unverified={verified:false as const,state:'unverified' as const};
+ let row:{amount:number;state:string;expires_ms:number;refunded:number}|null;
+ try{
+  row=await db.prepare("SELECT amount,state,expires_ms,COALESCE((SELECT SUM(r.amount) FROM jt_simulated_refunds r WHERE r.payment_id=p.payment_id),0) AS refunded FROM jt_simulated_payments p WHERE p.order_id=?").bind(orderId).first<{amount:number;state:string;expires_ms:number;refunded:number}>();
+ }catch{return unverified} // Legacy fixtures/missing migration or storage failure: preserve order detail, never infer zero.
  const safe=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
  const lineRefunds=items.filter(x=>!x.excludedFromPayment&&(x.cancellationState==='done'||x.refundState==='done'||x.refundAmount!==undefined));
- const unverified={verified:false as const,state:'unverified' as const};
  const paidEvidence=items.some(x=>!x.excludedFromPayment&&(x.paymentVerified===true||['paid','refunded','partially_refunded'].includes(x.paymentState)));
  if(!row)return lineRefunds.length||paidEvidence?unverified:{verified:true as const,state:'not_created',paid:0,refunded:0,netPaid:0};
  if(!safe(row.amount)||row.amount!==payable||!safe(row.refunded)||row.refunded>row.amount||!['unpaid','paid'].includes(row.state)||!safe(row.expires_ms))return unverified;

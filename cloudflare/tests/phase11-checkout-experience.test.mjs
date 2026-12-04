@@ -55,6 +55,7 @@ test('D read model reconciles paid ledger with completed line amounts; no writes
  assert.equal((await readFinancialSummary(db(null),'fixture',210000,items)).verified,false);
  assert.equal((await readFinancialSummary(db(null),'fixture',210000,[])).paid,0);
  assert.equal((await readFinancialSummary(db(null),'fixture',210000,[{paymentVerified:true}])).verified,false);
+ assert.deepEqual(await readFinancialSummary({prepare(){throw Error('legacy or unavailable ledger')}},'fixture',210000,[]),{verified:false,state:'unverified'});
  assert.equal((await readFinancialSummary(db(paid),'fixture',210000,[{cancellationState:'done',amount:180000,refundAmount:189000}])).verified,false);
  assert.equal((await readFinancialSummary(db({...paid,state:'unpaid',refunded:0}),'fixture',210000,[])).paid,0);
 });

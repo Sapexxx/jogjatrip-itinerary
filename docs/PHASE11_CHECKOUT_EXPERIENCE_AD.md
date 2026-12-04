@@ -7,3 +7,5 @@ D: show posted refund and retained cancellation amount per verified canceled lin
 Existing scoped cancellation action remains in checkout; detail screen is read-only. No new cancellation quote, actual transfer, formal acceptance, or live provider proof. Use fixtures and browser regression before merge. Production/I6 remain NO-GO.
 
 Follow-up: current approved server amount replaces the prior quote after an accepted change; unresolved status suppresses the amount rather than presenting stale payment instructions. Staging operator details grouped in an accessible disclosure. Receipt print/PDF uses browser print, only on verified owner-authorized ledger detail. Added real disposable D1 reconciliation test and local browser fixture A–D across the five existing viewport sizes; fixture screenshots are not live staging evidence.
+
+Compatibility: absent/unavailable payment/refund ledger returns unverified, preserving existing read-only detail. Responsive breakpoint follows existing 600/800/1100 system. New stylesheet is included in the exact module audit; no change to contrast/color restrictions.
