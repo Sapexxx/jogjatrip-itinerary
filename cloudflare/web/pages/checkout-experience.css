@@ -29,3 +29,7 @@
 .jt-receipt-item p{margin:var(--s-1) 0}
 @media(max-width:600px){#jtPhase4Detail .jt-financial-summary .price-row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-1)}}
 @media print{.jt-receipt-item{break-inside:avoid}}
+
+.jt-journal-notice{min-width:0;overflow-wrap:anywhere;border-left:4px solid var(--accent)}
+.jt-journal-notice .order-actions button{min-height:44px;white-space:normal}
+@media print{.jt-journal-notice{display:none!important}}
