@@ -1,0 +1,7 @@
+# Phase 11 — checkout experience A–D (internal candidate)
+Scope: existing shared checkout for Paket, Susun Sendiri and Satu Layanan. No new payment route, no cross-site handoff, no change to Contract 0.3 cancellation rates, flags, secrets, provider or deployment. The five-step indicator describes evidence; it is not a five-button mutation wizard.
+A: required customer fields, inline validation and existing consent checks. Both plan and package preparation are gated on the same existing format.
+B: server-evidence progress, existing HOLD/payment/CONFIRM controls remain separately gated. Credential edits invalidate stale visible results; explicit approval and status verification unchanged. No real QRIS or money.
+C: order/voucher page includes simulation receipt summary from the authenticated D1 read model. Voucher only for matching confirmed paid provider proof; no voucher on canceled, pending or excluded lines.
+D: show posted refund and retained cancellation amount per verified canceled line. Terminal unfulfilled refund must match the full line. No guessed percentage, no additional fee. Local payment ledger and completed journal refund total must agree; otherwise financial summary is unverified. Rp0 refund and pending/rejected states distinct.
+Existing scoped cancellation action remains in checkout; detail screen is read-only. No new cancellation quote, actual transfer, formal acceptance, or live provider proof. Use fixtures and browser regression before merge. Production/I6 remain NO-GO.

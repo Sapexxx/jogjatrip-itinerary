@@ -62,7 +62,7 @@
   el('jtStageReference').disabled=busy||packageMode&&!!m&&m.id!==ctx.id||!packageMode&&!p?.orderId;
   el('jtStageReference').textContent=production?(packageMode&&!m?'Siapkan kode pesanan':'Gunakan kode pesanan'):packageMode&&!m?'Siapkan referensi staging':'Buat sidik jari token untuk operator';
   el('jtStageCopy').disabled=!tokenOk(el('jtStageToken').value.trim());
-  el('jtStagePrepare').disabled=busy||locked||!cred||!eligible(c)||!el('jtStageConsent').checked||!el('jtStagePrice').checked||!el('jtStageSaved').checked||!!m;
+  el('jtStagePrepare').disabled=busy||locked||!cred||!eligible(c)||!el('jtStageConsent').checked||!el('jtStagePrice').checked||!el('jtStageSaved').checked||!!m||root.JTCheckoutExperience?.readCustomer(doc).valid===false;
   el('jtStageStatus').disabled=busy||!cred;
   const actions=checkoutActions(snapshot,busy||locked||!cred||!c,Date.now(),!!c?.valid,production);
   el('jtStagePay').textContent=production?'Bayar dan konfirmasi (simulasi)':'3. Bayar dan konfirmasi (simulasi)';
@@ -103,7 +103,7 @@
    if(root.JTContract03CancelEnabled===true&&item.lineId&&(item.state==='CONFIRMED'&&item.paymentVerified===true&&item.cancellationState!=='rejected'||item.cancellationState==='requested')){
     const button=doc.createElement('button');button.type='button';button.className='btn-secondary';button.textContent=item.cancellationState==='requested'?'Periksa pembatalan layanan':'Batalkan layanan ini';
     button.onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||!enabled||scopeLocked()||!current()||snapshot?.orderId!==data.orderId)return;
-     if(item.cancellationState!=='requested'&&!await root.JTUXDialog.confirm('Batalkan '+item.provider+' '+item.lineId+'? '+(item.refundPolicy?.text||'Refund mengikuti kebijakan provider dan belum terverifikasi.')+' Layanan lain tidak dibatalkan.'))return;
+     if(item.cancellationState!=='requested'&&!await root.JTUXDialog.confirm('Batalkan '+item.provider+' '+item.lineId+'? '+(item.refundPolicy?.text||'Refund mengikuti kebijakan provider dan belum terverifikasi.')+' Nominal akhir mengikuti bukti pembatalan dan jurnal provider. Layanan lain tidak dibatalkan.'))return;
      if(at!==generation||busy||!enabled||scopeLocked()||snapshot?.orderId!==data.orderId||credentials()?.key!==cred.key||credentials()?.token!==cred.token||credentials()?.approval!==cred.approval)return;
      busy=true;button.disabled=true;refresh();try{await call('/api/interop/checkouts/'+data.orderId+'/cancel-line',cred,{index:item.index,consent:true});await read(cred,at)}catch(e){if(at===generation)el('jtStageResult').textContent=(e?.message==='CANCEL_UNSUPPORTED'?'Provider tidak mendukung pembatalan melalui API. Hubungi penyedia menggunakan referensi layanan; tidak ada refund otomatis.':'Pembatalan belum terverifikasi. Periksa status; jangan membuat pesanan baru.')}finally{busy=false;button.disabled=false;refresh()}
     };proof.append(button);
@@ -139,12 +139,12 @@
  };
  for(const id of ['ibName','ibEmail','ibPhone'])el(id)?.addEventListener('input',()=>{el('jtStageConsent').checked=false;el('jtStagePrice').checked=false;refresh()});
  el('jtStageCopy').onclick=async()=>{try{await root.navigator.clipboard.writeText(el('jtStageToken').value.trim())}catch{el('jtStageToken').select()}};
- for(const id of ['jtStageToken','jtStageApproval','jtStageConsent','jtStagePrice','jtStageSaved'])el(id).addEventListener('input',()=>{snapshot=null;refresh()});
+ for(const id of ['jtStageToken','jtStageApproval','jtStageConsent','jtStagePrice','jtStageSaved'])el(id).addEventListener('input',()=>{const hadSnapshot=!!snapshot;snapshot=null;if(hadSnapshot){el('jtStageItems').replaceChildren();el('jtStageResult').textContent='Periksa status terbaru sebelum melanjutkan.';root.JTPhase3Checkout?.showVerifiedHold(null)}refresh()});
  el('jtStageStatus').onclick=async()=>{const cred=credentials(),at=generation;if(!cred||busy||!enabled)return;busy=true;refresh();try{await read(cred,at)}catch{if(at===generation){snapshot=null;el('jtStageResult').textContent='Status belum terverifikasi. Jangan mengulang transaksi.';root.JTPhase3Checkout?.showVerifiedHold(null)}}finally{busy=false;refresh()}};
  el('jtStagePrepare').onclick=async()=>{
   const cred=credentials(),c=current(),at=generation;if(!enabled||!cred||busy||!eligible(c)||marker()||el('jtStagePrepare').disabled)return;
   const customer={name:el('ibName').value.trim(),phone:el('ibPhone').value.trim(),email:el('ibEmail').value.trim()};
-  if(customer.name.length<2||customer.name.length>100||!(/^[0-9+ -]{9,20}$/).test(customer.phone)||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/).test(customer.email)||customer.email.length>120){el('jtStageResult').textContent='Lengkapi nama, nomor telepon dan email yang valid.';return}
+  if(customer.name.length<2||customer.name.length>100||!(/^[0-9+ -]{9,20}$/).test(customer.phone)||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/).test(customer.email)||customer.email.length>120){el('jtStageResult').textContent='Lengkapi nama, nomor telepon dan email yang valid.';root.JTPhase3Checkout?.validateFields?.(true);return}
   const q=c.quote,body={key:cred.key,accessToken:cred.token,consent:true,approvedTotal:q.pricing.total,approvedDiscount:q.pricing.bundleDiscount,approvedItems:q.items.map(x=>x.item),...(root.JTContract03PricingEnabled===true?{approvedPrices:q.items.map(x=>x.amount)}:{}),customer,selection:c.selection};
   // Persist only the non-secret reference BEFORE network I/O; unknown means no retry.
   root.localStorage.setItem(pkgSlot,JSON.stringify({id:c.id,key:cred.key,state:'IN_FLIGHT',...(production?{executionScope:'production'}:{})}));busy=true;refresh();

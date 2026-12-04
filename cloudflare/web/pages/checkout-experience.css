@@ -1,0 +1,12 @@
+/* Phase 11 A-D presentation; uses the existing theme. */
+.jt-checkout-progress{margin:0 0 18px;padding:16px;border:1px solid currentColor;border-radius:12px}
+.jt-checkout-progress ol{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;list-style:none;padding:0;margin:0 0 12px}
+.jt-checkout-progress li{padding:10px 8px;border:1px solid transparent;border-radius:8px;overflow-wrap:anywhere;font-size:.875rem}
+.jt-checkout-progress li[aria-current="step"]{border-color:currentColor;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.jt-checkout-progress p{margin:0}
+.jt-field-error:not(:empty){display:block;font-size:.85rem;font-weight:600;margin-top:4px}
+#ibCustomer input[aria-invalid="true"]{outline:2px solid currentColor;outline-offset:2px}
+.jt-financial-summary,.jt-refund-line{min-width:0;overflow-wrap:anywhere}
+.jt-refund-line{border-top:1px solid currentColor;padding-top:10px;margin-top:12px}
+.jt-financial-summary .price-row{gap:10px;flex-wrap:wrap}
+@media(max-width:650px){.jt-checkout-progress ol{grid-template-columns:1fr 1fr}.jt-checkout-progress li{min-height:44px}.jt-checkout-progress li:last-child{grid-column:1/-1}}
