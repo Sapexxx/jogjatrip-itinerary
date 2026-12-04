@@ -67,22 +67,30 @@ else{
    assert.ok(Number.isFinite(start)&&Number.isFinite(end)&&start<=Date.now()&&Date.now()<end&&end-start<=86400000,'Approved UTC window required (maximum 24h)');
    assert.ok(end-Date.now()>=120000,'Insufficient approved window for bounded GET checks');
    tokens=targets.map(t=>process.env[t.secret]??'');
-   assert.ok(tokens.every(v=>/^[\x21-\x7e]{32,256}$/.test(v))&&new Set(tokens).size===3,'Three distinct approved event credentials required');
+   // All three providers require an isolated 256-bit itinerary token as 64 lowercase hex
+   // (not base64url, partner, staff, or booking mutation keys). Never print values.
+   stage='dedicated-reader-secret-shape';
+   assert.ok(tokens.every(v=>/^[a-f0-9]{64}$/.test(v))&&new Set(tokens).size===3,'Three distinct provider-approved 64-hex itinerary reader credentials required');
   }
   const bogus='jtr_event_probe_'+randomBytes(32).toString('hex');
   for(const [i,t] of targets.entries()){
    async function status(label,path,token,expected){
-    stage=t.provider+':'+label;const r=await request(t,path,token);report.checks.push({provider:t.provider,check:label,http:r.status,expected,pass:r.status===expected});assert.equal(r.status,expected);return r.page;
+    stage=t.provider+':'+label;const r=await request(t,path,token);report.checks.push({provider:t.provider,check:label,http:r.status,expected,pass:r.status===expected});
+    if(r.status!==expected){if(label==='canonical-first-page'&&r.status===401)stage=t.provider+':booking-reader-not-authorized';assert.equal(r.status,expected);}
+    return r.page;
    }
    await status('anonymous',feed+'?after=0&limit=2',null,401);
    await status('unrecognized-token',feed+'?after=0&limit=2',bogus,401);
    if(mode==='--public')continue;
    // Do not send a real credential scoped to another provider to this origin. Bogus-token denial tested above.
    await status('reader-not-booking-auth','/api/v1/interop/capabilities',tokens[i],401);
-   await status('invalid-cursor',feed+'?after=-1&limit=2',tokens[i],400);
+   // Prove the dedicated reader is accepted by this provider BEFORE interpreting malformed
+   // cursor responses. Some protected routers return 401 before request validation.
    const first=await status('canonical-first-page',feed+'?after=0&limit=2',tokens[i],200);
    stage=t.provider+':validate-canonical-page';
    const p=validPage(first,t.provider,0,2);assert.ok(p.count>0,'No canonical fixture events; not an acceptance pass');
+   // Only after positive auth is proven should an invalid cursor be required to return 400.
+   await status('invalid-cursor',feed+'?after=-1&limit=2',tokens[i],400);
    const replay=await status('same-cursor-replay',feed+'?after=0&limit=2',tokens[i],200);
    stage=t.provider+':validate-replay';validPage(replay,t.provider,0,2);assert.deepEqual(replay.events.slice(0,first.events.length),first.events);
    const next=await status('next-page',feed+'?after='+p.nextCursor+'&limit=2',tokens[i],200);
