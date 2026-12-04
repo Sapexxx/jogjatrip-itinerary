@@ -119,7 +119,7 @@ jobs:
           assert.equal(h.service,'JogjaTrip');assert.equal(h.status,'ok');
           const keys=['bookingEnabled','productionReleaseReady','productionCheckoutEnabled','simulationCustomerEnabled','bookingEventFeedEnabled','interopMonitorEnabled','contract03PricingEnabled','contract03CheckoutEnabled','contract03CancelEnabled'];
           for(const key of keys)assert.equal(h[key],false,key+' must be OFF');
-          fs.writeFileSync('window-a-trip-health.json',JSON.stringify({path:'/api/health',httpStatus:200,closed:true,checkedFields:keys,release:'NO_GO'},null,2)+'\\n');
+          fs.writeFileSync('window-a-trip-health.json',JSON.stringify({path:'/api/health',httpStatus:200,closed:true,checkedFields:keys,release:'NO_GO'},null,2)+'\n');
           console.log('PASS_TRIP_CANONICAL_HEALTH_CLOSED: 200, transaction/release gates OFF');
           JS
       - name: Authenticated capabilities and offers, partner scope ONLY
