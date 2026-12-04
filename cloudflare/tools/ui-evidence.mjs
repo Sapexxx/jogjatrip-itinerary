@@ -289,14 +289,14 @@ try{
   checks.push({viewport:width,check:'Phase11 A-D evidence stages and server amount, mutations still disabled',passed:adProgress});
   await evaluate("JTPhase4Orders.openJournal("+JSON.stringify(adId)+","+JSON.stringify(adToken)+")");
   const loaded=await until("!!document.querySelector('.jt-financial-summary')");
-  const finance=loaded&&await evaluate(`(()=>{const p=document.querySelector('.jt-financial-summary'),s=p.textContent.replace(/\\s/g,'');return s.includes('Rp289.000')&&s.includes('Rp1.521.000')&&s.includes('Rp21.000')&&document.documentElement.scrollWidth<=document.documentElement.clientWidth})()`);
-  checks.push({viewport:width,check:'Phase11 A-D authenticated synthetic refund detail and retained amount',passed:finance});
+  const finance=loaded&&await evaluate(`(()=>{const p=document.querySelector('.jt-financial-summary'),s=p.textContent.replace(/\\s/g,''),client=document.documentElement.clientWidth,scroll=document.documentElement.scrollWidth;return {amounts:s.includes('Rp289.000')&&s.includes('Rp1.521.000')&&s.includes('Rp21.000'),client,scroll,overflow:[...document.querySelectorAll('#jtPhase4Detail *')].filter(x=>x.getBoundingClientRect().right>client+1).slice(0,5).map(x=>x.tagName+'.'+x.className)}})()`);
+  checks.push({viewport:width,check:'Phase11 A-D authenticated synthetic refund detail and retained amount',passed:!!finance&&finance.amounts&&finance.scroll<=finance.client,details:finance});
   await evaluate("window.scrollTo(0,0)");
   const refundImage=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
   await fs.writeFile(path.join(out,width+'-phase11-ad-refund-fixture.png'),Buffer.from(refundImage.data,'base64'));
   await evaluate("page('orders','bukti',"+JSON.stringify(adId)+")");
   const voucherReady=await until("!!document.querySelector('#jtP4Ticket')");
-  checks.push({viewport:width,check:'Phase11 A-D invoice print and provider voucher only (no stale canceled voucher)',passed:voucherReady&&await evaluate("document.querySelector('#jtP4Ticket').options.length===1&&document.querySelector('#jtP4Voucher').textContent.includes('FIXTURE-HOTEL-VOUCHER')&&!document.querySelector('#jtP4Voucher').textContent.includes('STALE-TEST-VOUCHER')&&!!document.querySelector('.jt-print-summary')")});
+  checks.push({viewport:width,check:'Phase11 A-D invoice print and provider voucher only (no stale canceled voucher)',passed:voucherReady&&await evaluate("document.querySelector('#jtP4Ticket').options.length===1&&document.querySelector('#jtP4Voucher').textContent.includes('FIXTURE-HOTEL-VOUCHER')&&!document.querySelector('#jtP4Voucher').textContent.includes('STALE-TEST-VOUCHER')&&!!document.querySelector('.jt-print-summary')&&document.querySelectorAll('.jt-receipt-item').length===3&&!document.querySelector('.jt-receipt-items').textContent.includes('STALE-TEST-VOUCHER')")});
   await evaluate("page('orders')");
 
 

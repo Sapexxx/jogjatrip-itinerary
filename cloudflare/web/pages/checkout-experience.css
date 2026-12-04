@@ -18,3 +18,14 @@
  body:has(#orders.active .jt-print-summary) .navbar,body:has(#orders.active .jt-print-summary) footer,body:has(#orders.active .jt-print-summary) .skip-link,body:has(#orders.active .jt-print-summary) #toast,body:has(#orders.active .jt-print-summary) #orders .page-title,body:has(#orders.active .jt-print-summary) #jtPhase4Detail>.order-actions,body:has(#orders.active .jt-print-summary) #jtPhase4Detail>a,body:has(#orders.active .jt-print-summary) #jtPhase4Detail button{display:none!important}
  body:has(#orders.active .jt-print-summary) .jt-financial-summary{break-inside:avoid}
 }
+
+/* Long origin references and amounts must wrap instead of growing the grid. */
+#jtPhase4Detail{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+#jtPhase4Detail>*{min-width:0;max-width:100%}
+#jtPhase4Detail .section-tag{white-space:normal;overflow-wrap:anywhere}
+#jtPhase4Detail .order-actions a,#jtPhase4Detail .jt-print-summary{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#jtPhase4Detail .price-row>*{min-width:0;overflow-wrap:anywhere}
+.jt-receipt-item{border-top:1px solid var(--border);padding:var(--s-3) 0}
+.jt-receipt-item p{margin:var(--s-1) 0}
+@media(max-width:600px){#jtPhase4Detail .jt-financial-summary .price-row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-1)}}
+@media print{.jt-receipt-item{break-inside:avoid}}
