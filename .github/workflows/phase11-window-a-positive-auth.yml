@@ -103,7 +103,7 @@ jobs:
       - name: Audit closed JogjaTrip Worker and all-table D1 baseline before partner GET
         working-directory: cloudflare
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: '50c5789f4e6e123745c2fbf3004e1c44'
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
         run: node tools/phase11-worker-sync-closed-evidence.mjs before > window-a-before.json
       - name: Authenticated capabilities and offers, partner scope ONLY
@@ -131,7 +131,7 @@ jobs:
         if: success()
         working-directory: cloudflare
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: '50c5789f4e6e123745c2fbf3004e1c44'
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PHASE3_STAGING_API_TOKEN }}
         run: |
           node tools/phase11-worker-sync-closed-evidence.mjs after > window-a-after.json
