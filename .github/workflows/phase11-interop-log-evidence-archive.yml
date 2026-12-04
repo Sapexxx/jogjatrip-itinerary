@@ -1,0 +1,38 @@
+name: Phase 11 interop log manual evidence archive (NO LIVE REQUESTS)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/evidence/2026-12-04-interop-log-get-only/**'
+      - '.github/workflows/phase11-interop-log-evidence-archive.yml'
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate classification and closed baseline record (not a runtime test)
+        run: |
+          python3 - <<'PY'
+          import json
+          p='docs/evidence/2026-12-04-interop-log-get-only/summary.json'
+          x=json.load(open(p))
+          assert x['kind']=='MANUAL_BROWSER_EVIDENCE_SUMMARY_AND_CLOUDFLARE_METADATA_AUDIT'
+          assert x['runtime']['flagsOffAfter']==18
+          assert x['runtime']['baselineCounts']==x['runtime']['afterCounts']
+          assert x['browser']['correlationId']=='REDACTED_TEST_ORDER'
+          assert x['archive']['rawScreenshotIncluded'] is False
+          assert x['archive']['rawCsvIncluded'] is False
+          assert x['release']['I6']=='NO_GO'
+          print('Evidence record shape verified; no live HTTP or acceptance execution.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase11-interop-log-manual-evidence-redacted
+          path: docs/evidence/2026-12-04-interop-log-get-only/
+          retention-days: 30
+          if-no-files-found: error

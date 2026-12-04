@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "kind": "MANUAL_BROWSER_EVIDENCE_SUMMARY_AND_CLOUDFLARE_METADATA_AUDIT",
+  "scope": "isolated-staging",
+  "window": {
+    "startUtc": "2026-12-04T06:30:00Z",
+    "endUtc": "2026-12-04T07:30:00Z",
+    "approval": "Joint operator confirmations in coordination conversation; no public approval artifact."
+  },
+  "browser": {
+    "source": "Operator-provided actual screenshot, reviewed in conversation; original image and CSV not included in public archive.",
+    "correlationId": "REDACTED_TEST_ORDER",
+    "systemsRead": 4,
+    "providerReadersAccepted": 3,
+    "rows": {
+      "itinerary": 0,
+      "hotel": 0,
+      "transport": 0,
+      "wisata": 4
+    },
+    "errorsInReadRows": 0,
+    "allPagesRead": true,
+    "observedResult": "PASS_AUTHENTICATED_MONITOR_READ",
+    "multiPageTraversal": "NOT_TESTED",
+    "anonymousAndWrongStaffToken": "NOT_TESTED_IN_THIS_WINDOW",
+    "oldPeerTokenDenial": "NOT_TESTED"
+  },
+  "runtime": {
+    "beforeVersion": "3a1362bb-a970-41da-a1dc-de4cf54619ab",
+    "activeDuringObservedRead": "380b81fa-db1f-4cc3-bb6b-750fedb09337",
+    "closedVersion": "624f803d-ca50-4cdc-82c8-b0b99b1e26c3",
+    "closedDeploymentAtUtc": "2026-12-04T06:51:15.920378Z",
+    "trafficPercent": 100,
+    "flagsOnDuringRead": [
+      "INTEROP_LOG_ENABLED",
+      "INTEROP_MONITOR_ENABLED"
+    ],
+    "otherFlagsOffDuringRead": 16,
+    "flagsOffAfter": 18,
+    "latestSettingsAlsoClosed": true,
+    "scope": "staging",
+    "pollMode": "manual",
+    "cron": "*/2 * * * *",
+    "requiredReaderBindingsPresent": 8,
+    "baselineCounts": {
+      "d1_migrations": 13,
+      "interop_log": 0,
+      "jt_booking_event_feed": 0,
+      "jt_booking_event_sync": 0,
+      "jt_checkout_requests": 0,
+      "jt_checkout_selection_consents": 0,
+      "jt_confirm_observations": 0,
+      "jt_interop_operations": 0,
+      "jt_line_cancellations": 0,
+      "jt_line_failure_refunds": 0,
+      "jt_order_locks": 0,
+      "jt_orders": 0,
+      "jt_packages": 0,
+      "jt_phase4_demo_orders": 0,
+      "jt_plans": 1,
+      "jt_provider_event_inbox": 0,
+      "jt_simulated_payments": 0,
+      "jt_simulated_refunds": 0
+    },
+    "afterCounts": {
+      "d1_migrations": 13,
+      "interop_log": 0,
+      "jt_booking_event_feed": 0,
+      "jt_booking_event_sync": 0,
+      "jt_checkout_requests": 0,
+      "jt_checkout_selection_consents": 0,
+      "jt_confirm_observations": 0,
+      "jt_interop_operations": 0,
+      "jt_line_cancellations": 0,
+      "jt_line_failure_refunds": 0,
+      "jt_order_locks": 0,
+      "jt_orders": 0,
+      "jt_packages": 0,
+      "jt_phase4_demo_orders": 0,
+      "jt_plans": 1,
+      "jt_provider_event_inbox": 0,
+      "jt_simulated_payments": 0,
+      "jt_simulated_refunds": 0
+    },
+    "countComparison": "UNCHANGED",
+    "limitations": "Row-count equality is not row-content equality; provider data not queried independently by Trip during this audit."
+  },
+  "providers": {
+    "stayAndTrans": {
+      "source": "https://github.com/FaridAzis/jogjatrans-service/actions/runs/47279898656/artifacts/15817381189",
+      "workflowConclusion": "failure",
+      "verifiedFromWorkflowLogs": {
+        "hotelJournal": 100,
+        "transportJournal": 33,
+        "canonicalAnonymous": 401,
+        "logAnonymous": 401,
+        "health": 200
+      },
+      "wisataAuditBlocker": "Vercel project API HTTP 403"
+    },
+    "wisata": {
+      "source": "Provider coordination statement, local pm030-wisata-rebaseline-evidence.json not attached",
+      "reportedChecksPassed": 10,
+      "reportedJournal": 57,
+      "independentVerification": "PENDING"
+    },
+    "reportedCombinedJournal": 190
+  },
+  "release": {
+    "formalAcceptancePassed": 0,
+    "independencePassed": 0,
+    "observation": "PENDING",
+    "I6": "NO_GO"
+  },
+  "archive": {
+    "purpose": "Package existing redacted manual evidence summary; CI does not repeat live requests or authenticate credentials.",
+    "rawScreenshotIncluded": false,
+    "rawCsvIncluded": false
+  }
+}
