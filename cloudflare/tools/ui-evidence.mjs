@@ -14,8 +14,20 @@ const fixtures={hotels:[{hotelId:'H1',name:'Hotel contoh (fixture)',city:'Sleman
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp'};
 let mutationRequests=0;
 const phase4Records=new Map();let demoRequests=0;
+const adId='JT-'+'a'.repeat(32),adToken='b'.repeat(64);
+const adDetail={orderId:adId,correlationId:'TRP-'+adId.slice(3),status:'PARTIAL',orderStatus:'partially_fulfilled',paymentMode:'simulated',verifiedBy:'D1_JOURNAL',pricing:{payable:1810000},financial:{verified:true,state:'partially_refunded',paid:1810000,refunded:289000,netPaid:1521000},items:[
+ {provider:'hotel',lineId:'FIXTURE-L1',amount:1500000,state:'CONFIRMED',paymentVerified:true,paymentState:'paid',reservationState:'reserved',voucher:{code:'FIXTURE-HOTEL-VOUCHER'}},
+ {provider:'transport',lineId:'FIXTURE-L2',amount:210000,state:'CANCELLED',paymentVerified:false,paymentState:'partially_refunded',reservationState:'cancelled',cancellationState:'done',refundState:'done',refundAmount:189000,voucher:{code:'STALE-TEST-VOUCHER'}},
+ {provider:'wisata',lineId:'FIXTURE-L3',amount:100000,state:'REJECTED',paymentVerified:false,paymentState:'refunded',reservationState:'expired',providerPaymentState:'expired',refundState:'done',refundAmount:100000}
+],log:[]};
 const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
+ if(url.pathname==='/api/interop/checkouts/'+adId+'/details'){
+  res.setHeader('Content-Type','application/json');
+  if(req.method!=='GET'){mutationRequests++;res.statusCode=403;res.end('{}');return}
+  if(req.headers['x-interop-token']!==adToken){res.statusCode=404;res.end('{}');return}
+  res.end(JSON.stringify(adDetail));return;
+ }
  if(url.pathname.startsWith('/api/phase4/demo-orders')){
   const id=url.pathname.split('/')[4],token=req.headers['x-interop-token'];res.setHeader('Content-Type','application/json');
   try{
@@ -258,6 +270,34 @@ try{
   await demoOpen('hotel');const uncertain=await runDemo('unknown');
   checks.push({viewport:width,check:'A4 UNKNOWN has no refund, replace, or pay retry action',passed:uncertain&&await evaluate("!document.querySelector('#jtP4Refund,#jtP4Replace')&&document.querySelector('#jtPhase4Detail').textContent.includes('Jangan membayar atau memesan ulang')")});
   await evaluate("JTPhase4Orders.setEnabled(false);page('orders')");
+  // A-D actual DOM using local fixture only, no provider/transaction routes.
+  await demoOpen('hotel');
+  const adForm=await evaluate(`(()=>{const q=id=>document.getElementById(id),phase=()=>q('jtCheckoutProgress').querySelector('[aria-current="step"]').dataset.checkoutStep;
+   const set=(id,value)=>{q(id).value=value;q(id).dispatchEvent(new Event('input',{bubbles:true}))};
+   set('ibName','A');const invalid=q('ibName').getAttribute('aria-invalid')==='true'&&phase()==='0';
+   set('ibName','Fixture Guest');set('ibEmail','fixture@example.test');set('ibPhone','081234567890');
+   return invalid&&phase()==='1'&&q('ibName').getAttribute('aria-invalid')===null&&q('ibBook').disabled&&document.documentElement.scrollWidth<=document.documentElement.clientWidth})()`);
+  checks.push({viewport:width,check:'Phase11 A-D shared form validation and progress in actual DOM',passed:adForm});
+  await evaluate("window.scrollTo(0,0)");
+  const checkoutImage=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+  await fs.writeFile(path.join(out,width+'-phase11-ad-checkout-fixture.png'),Buffer.from(checkoutImage.data,'base64'));
+  const adProgress=await evaluate(`(()=>{const phase=()=>document.querySelector('#jtCheckoutProgress [aria-current="step"]').dataset.checkoutStep;
+   const proof={source:{kind:'plan',id:'FIXTURE-PLAN'},verifiedBy:'D1_JOURNAL',paymentMode:'simulated',status:'AWAITING_CONFIRMATION',ledgerState:'unpaid',holdExpiresAt:new Date(Date.now()+300000).toISOString(),pricing:{payable:95000},items:[]};
+   JTPhase3Checkout.showVerifiedHold(proof);const held=phase()==='2'&&document.querySelector('#jtCheckoutTotal').textContent.replace(/\\s/g,'').includes('Rp95.000');
+   JTPhase3Checkout.showVerifiedHold({...proof,status:'UNKNOWN'});const unknown=phase()==='3';
+   JTPhase3Checkout.showVerifiedHold({...proof,status:'CONFIRMED',ledgerState:'paid',paymentVerified:true,items:[{state:'CONFIRMED',paymentVerified:true,paymentState:'paid',reservationState:'reserved'}]});return held&&unknown&&phase()==='4'&&document.querySelector('#ibBook').disabled})()`);
+  checks.push({viewport:width,check:'Phase11 A-D evidence stages and server amount, mutations still disabled',passed:adProgress});
+  await evaluate("JTPhase4Orders.openJournal("+JSON.stringify(adId)+","+JSON.stringify(adToken)+")");
+  const loaded=await until("!!document.querySelector('.jt-financial-summary')");
+  const finance=loaded&&await evaluate(`(()=>{const p=document.querySelector('.jt-financial-summary'),s=p.textContent.replace(/\\s/g,''),client=document.documentElement.clientWidth,scroll=document.documentElement.scrollWidth;return {amounts:s.includes('Rp289.000')&&s.includes('Rp1.521.000')&&s.includes('Rp21.000'),client,scroll,overflow:[...document.querySelectorAll('#jtPhase4Detail *')].filter(x=>x.getBoundingClientRect().right>client+1).slice(0,5).map(x=>x.tagName+'.'+x.className)}})()`);
+  checks.push({viewport:width,check:'Phase11 A-D authenticated synthetic refund detail and retained amount',passed:!!finance&&finance.amounts&&finance.scroll<=finance.client,details:finance});
+  await evaluate("window.scrollTo(0,0)");
+  const refundImage=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+  await fs.writeFile(path.join(out,width+'-phase11-ad-refund-fixture.png'),Buffer.from(refundImage.data,'base64'));
+  await evaluate("page('orders','bukti',"+JSON.stringify(adId)+")");
+  const voucherReady=await until("!!document.querySelector('#jtP4Ticket')");
+  checks.push({viewport:width,check:'Phase11 A-D invoice print and provider voucher only (no stale canceled voucher)',passed:voucherReady&&await evaluate("document.querySelector('#jtP4Ticket').options.length===1&&document.querySelector('#jtP4Voucher').textContent.includes('FIXTURE-HOTEL-VOUCHER')&&!document.querySelector('#jtP4Voucher').textContent.includes('STALE-TEST-VOUCHER')&&!!document.querySelector('.jt-print-summary')&&document.querySelectorAll('.jt-receipt-item').length===3&&!document.querySelector('.jt-receipt-items').textContent.includes('STALE-TEST-VOUCHER')")});
+  await evaluate("page('orders')");
 
 
 

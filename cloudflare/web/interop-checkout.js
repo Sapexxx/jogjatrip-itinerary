@@ -248,6 +248,7 @@ function mount(){
     if(!preparationEnabled||prep.busy||root.JTPhase3Checkout&&root.JTPhase3Checkout.canPrepare()!==true||root.JTPhase2CheckoutBlocked?.()===true||!input||!live||!consent.checked||!price.checked||!prep.saved.checked||!prep.token)return;
     if(prep.signature!==canonical({scope:input.scope,items:input.items,quote:input.quote,revision:live.quoteRevision??0})){reset();return}
     const customer={name:doc.getElementById('ibName')?.value,phone:doc.getElementById('ibPhone')?.value,email:doc.getElementById('ibEmail')?.value};
+    if(root.JTCheckoutExperience?.customer(customer).valid===false){root.JTPhase3Checkout?.validateFields(true);return}
     prep.busy=true;submit.disabled=true;
     try{
      const result=await manager.prepareServer(input,{consent:consent.checked,priceAccepted:price.checked,approvedTotal:input.quote.total,strictPricing:root.JTContract03PricingEnabled===true,planToken:live.planToken,accessToken:prep.token,customer,...(root.JTProductionCheckoutEnabled===true?{production:true,paymentMode:'simulated'}:{}),...(simulatedPaymentEnabled&&prep.payMode.checked?{paymentMode:'simulated'}:{})},root.fetch.bind(root),token=>{tokenInput.value=token;orderInput.value=''});
@@ -284,7 +285,7 @@ function mount(){
     prep.review.textContent=(selected.length?Object.keys(counts).map(k=>names[k]+': '+counts[k]+' pilihan').join(' · '):'Belum ada layanan terpilih')+' · Stok belum ditahan. Total mengikuti harga yang diperiksa; tidak ada biaya layanan tambahan.';
     prep.amount.textContent=' Saya menyetujui total '+(input?.quote?'Rp '+input.quote.total.toLocaleString('id-ID'):'(belum tersedia)')+' (simulasi).';
     const blocked=!!problem||!!root.JTPhase3Checkout&&root.JTPhase3Checkout.canPrepare()!==true||root.JTPhase2CheckoutBlocked?.()===true||!input?.quote?.available||!!(prior&&LOCKED.has(prior.state))||prep.busy;
-    prep.payMode.disabled=blocked;prep.consent.disabled=blocked;prep.price.disabled=blocked;prep.makeToken.disabled=blocked;prep.saved.disabled=blocked||!prep.token;prep.recover.disabled=!(prior&&LOCKED.has(prior.state))||prep.busy;prep.submit.disabled=blocked||!prep.consent.checked||!prep.price.checked||!prep.saved.checked||!prep.token;
+    prep.payMode.disabled=blocked;prep.consent.disabled=blocked;prep.price.disabled=blocked;prep.makeToken.disabled=blocked;prep.saved.disabled=blocked||!prep.token;prep.recover.disabled=!(prior&&LOCKED.has(prior.state))||prep.busy;prep.submit.disabled=blocked||!prep.consent.checked||!prep.price.checked||!prep.saved.checked||!prep.token||root.JTCheckoutExperience?.readCustomer(doc).valid===false;
    }
    if(view.readOnly){action.disabled=true;detail.textContent=prior?description(prior.state):'Referensi lama hanya untuk pemeriksaan status.';}
    else if(prior&&LOCKED.has(prior.state)){
