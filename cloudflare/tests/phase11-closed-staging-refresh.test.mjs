@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {verifySource,verifyRuntime,verifyHealth,DB} from '../tools/phase11-closed-staging-refresh.mjs';
+import {verifySource,verifyRuntime,verifyHealth,smokeAssetPath,DB} from '../tools/phase11-closed-staging-refresh.mjs';
 const json=n=>JSON.parse(fs.readFileSync(new URL('../'+n,import.meta.url),'utf8'));
 const s=json('wrangler.phase3-staging.jsonc'),p=json('wrangler.jsonc'),e=json('docs/contract03-release-evidence.json');
 const m=fs.readdirSync(new URL('../migrations/',import.meta.url)).filter(x=>x.endsWith('.sql')).sort();
@@ -26,4 +26,14 @@ test('staging health requires explicit false flags including new production chec
  const keys=['bookingEnabled','bookingEventFeedEnabled','simulationCustomerEnabled','interopPreparationEnabled','simulatedPaymentPreparationEnabled','phase4DemoEnabled','contract03PricingEnabled','contract03CheckoutEnabled','contract03CancelEnabled','productionReleaseReady','productionCheckoutEnabled','productionPrerequisitesConfigured','interopMonitorEnabled','singleServiceBuilderEnabled'];
  const h={service:'JogjaTrip',status:'ok',...Object.fromEntries(keys.map(k=>[k,false]))};verifyHealth(h);
  for(const k of keys){assert.throws(()=>verifyHealth({...h,[k]:true}));assert.throws(()=>verifyHealth({...h,[k]:undefined}))}
+});
+
+test('smoke requests canonical HTML root while preserving strict asset paths',()=>{
+ assert.equal(smokeAssetPath('index.html'),'/');
+ for(const file of ['checkout.js','checkout-experience.js','checkout-simulation.js','pages/checkout-experience.css','pages/footer.css']){
+  assert.equal(smokeAssetPath(file),'/'+file);
+ }
+ for(const bad of ['other.html','../index.html','/checkout.js','//foreign.css','https://example.com/x.js','x.js?redirect=1']){
+  assert.throws(()=>smokeAssetPath(bad),bad);
+ }
 });
