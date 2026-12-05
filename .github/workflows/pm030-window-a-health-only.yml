@@ -1,0 +1,31 @@
+name: PM030 Window A public health only (NO DEPLOY)
+on:
+  push:
+    branches: [ops/window-a-health-only-20261205]
+    paths: ['.github/workflows/pm030-window-a-health-only.yml']
+permissions: {}
+jobs:
+  public-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Anonymous HTTPS health only (no secrets, no redirects)
+        shell: bash
+        run: |
+          set +e
+          date -u +%FT%TZ
+          failed=0
+          probe() {
+            local name="$1" url="$2" code rc
+            code=$(curl --silent --show-error --max-time 12 --output /dev/null --write-out '%{http_code}' --request GET "$url")
+            rc=$?
+            printf '%s HTTP %s curl_exit=%s\n' "$name" "$code" "$rc"
+            if [[ "$rc" != 0 || "$code" != 200 ]]; then failed=1; fi
+          }
+          probe STY_HEALTH https://jogjastay-interop-02.jogjawisata.workers.dev/api/v1/health
+          probe TRN_HEALTH https://jogjatrans-interop-02.jogjawisata.workers.dev/api/v1/health
+          probe WIS_HEALTH_NO_BYPASS https://jogjawisata-interop-staging.vercel.app/api/health
+          probe WIS_V1_HEALTH_NO_BYPASS https://jogjawisata-interop-staging.vercel.app/api/v1/health
+          probe TRIP_HEALTH https://jogjatrip-phase3-staging.azzahraghania110.workers.dev/api/health
+          echo 'Scope: public health only; no application tokens or Vercel bypass; not MATCH, READY or Window A PASS.'
+          exit "$failed"
