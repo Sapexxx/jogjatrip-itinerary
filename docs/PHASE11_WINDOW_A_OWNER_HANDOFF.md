@@ -62,3 +62,9 @@ Perhatikan: runner `partner` memakai pemeriksa bawaan `cloudflare/tools/check-ph
 - **Jika D1 baseline berubah:** hentikan dan audit perubahan sebelum rerun; pertahankan canonical events/journal/cursor (tidak reset).
 
 **Status dokumen saat dibuat:** usulan window 5 Des 2026 07:00–08:00 UTC belum diterima secara tertulis oleh seluruh owner dan PM. Tidak ada live authenticated GET, perubahan Worker, provider, secret atau release evidence pada tahap authoring dokumen ini.
+
+
+## JogjaTrip local approval hardening (5 December 2026)
+- A fresh owner-dispatched run from main is required (`GITHUB_RUN_ATTEMPT=1`, original and triggering actor both repository owner). Re-run jobs are intentionally rejected.
+- Provide three distinct direct approval comment URLs on JogjaTrip Issue #65. Reusing a comment across roles, linking another thread or repository, and nonstandard URL ports are rejected offline. This validates URL structure and distinctness only, NOT comment authorship, content, current provider runtime or actual authorization; the operator must still verify those independently.
+- No provider endpoints, tokens, runtime configuration, release manifest or deployment changed by this hardening. Window A stays blocked until fresh actual approvals and provider readiness. No approval is implied by this PR.
